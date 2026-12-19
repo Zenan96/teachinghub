@@ -284,6 +284,31 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     return (state.index && state.index.courses || []).find((c) => c.id === id) || null;
   }
 
+  function lessonPrintKey(courseId, lessonId) {
+    return 'lesson:' + String(courseId || '') + ':' + String(lessonId || '');
+  }
+
+  function findLessonSlot(schedules, courseId, lessonId) {
+    return (schedules || []).find((s) => s.course_id === courseId && s.lesson_id === lessonId) || null;
+  }
+
+  function filterLessonMaterials(materials, courseId, lessonId) {
+    return (materials || []).filter((m) => m.course === courseId && m.lesson_id === lessonId);
+  }
+
+  function filterLessonFeedback(entries, courseId, lessonId) {
+    return (entries || []).filter(
+      (e) => e.scope === 'lesson' && e.course_id === courseId && e.lesson_id === lessonId
+    );
+  }
+
+  window.TeachingHubLessonScope = {
+    lessonPrintKey,
+    findLessonSlot,
+    filterLessonMaterials,
+    filterLessonFeedback
+  };
+
   function audienceBadge(aud) {
     const a = aud || 'unknown';
     if (a === 'student') return '<span class="pill stu">' + esc(t('search.audience_student')) + '</span>';
@@ -393,7 +418,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         const kindCls = slot.kind === 'quiz' ? 'kind-quiz' : slot.kind === 'exam' ? 'kind-exam' : '';
         const topicTags = (slot.topics || []).map((tp) => '<span class="mini-tag">' + esc(tp) + '</span>').join('');
         return (
-          '<button type="button" class="lesson-card ' + kindCls + '" style="--course-color:' + esc(color) + '" data-lesson-id="' + esc(slot.lesson_id) + '">' +
+          '<button type="button" class="lesson-card ' + kindCls + '" style="--course-color:' + esc(color) + '" data-course-id="' + esc(slot.course_id) + '" data-lesson-id="' + esc(slot.lesson_id) + '">' +
             '<div class="lesson-meta"><span><strong>' + esc(course ? course.short : slot.course_id) + '</strong>' +
             (slot.period ? ' · ' + esc(slot.period) : '') + '</span><span>' + esc(t('kinds.' + slot.kind)) + '</span></div>' +
             '<div class="lesson-title">' + esc(slot.title) + '</div>' +
@@ -442,18 +467,19 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
       btn.onclick = () => { state.selectedCourse = btn.dataset.course || ''; renderView(); };
     });
     container.querySelectorAll('.lesson-card').forEach((card) => {
-      card.onclick = () => openLessonModal(card.dataset.lessonId);
+      card.onclick = () => openLessonModal(card.dataset.courseId, card.dataset.lessonId);
     });
   }
 
-  function openLessonModal(lessonId) {
-    const slot = (state.index.schedules || []).find((s) => s.lesson_id === lessonId);
+  function openLessonModal(courseId, lessonId) {
+    const slot = findLessonSlot(state.index.schedules, courseId, lessonId);
     if (!slot) return;
     const course = courseById(slot.course_id);
-    const linked = (state.index.materials || []).filter((m) => m.lesson_id === lessonId);
+    const linked = filterLessonMaterials(state.index.materials, slot.course_id, slot.lesson_id);
     const printItems = (state.operations && state.operations.print_state) || {};
-    const fbEntries = ((state.operations && state.operations.feedback) || []).filter((e) => e.lesson_id === lessonId);
-    const pState = printItems['lesson:' + lessonId] || {};
+    const fbEntries = filterLessonFeedback(state.operations && state.operations.feedback, slot.course_id, slot.lesson_id);
+    const pKey = lessonPrintKey(slot.course_id, slot.lesson_id);
+    const pState = printItems[pKey] || {};
 
     const matsHtml = linked.length
       ? linked.map((m) =>
@@ -485,7 +511,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         '<div>' +
           '<div class="muted">' + esc(course ? course.name : slot.course_id) + ' · ' + esc(slot.date) + (slot.period ? ' · ' + esc(slot.period) : '') + '</div>' +
           '<h2>' + esc(slot.title) + '</h2>' +
-          '<div class="muted mono">lesson_id=' + esc(slot.lesson_id) + ' (' + esc(slot.lesson_id_source) + ')</div>' +
+          '<div class="muted mono">course_id=' + esc(slot.course_id) + ' · lesson_id=' + esc(slot.lesson_id) + ' (' + esc(slot.lesson_id_source) + ')</div>' +
         '</div>' +
         '<button type="button" id="modal-close">' + esc(t('common.close')) + '</button>' +
       '</div>' +
@@ -508,26 +534,38 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     backdrop.classList.add('open');
     modal.querySelector('#modal-close').onclick = () => backdrop.classList.remove('open');
     modal.querySelector('#chk-ready').onchange = async (e) => {
-      await apiPost('/api/print-state', { item_key: 'lesson:' + lessonId, ready: e.target.checked });
-      await refreshOperations();
-      toast(t('common.saved'));
+      try {
+        await apiPost('/api/print-state', { item_key: pKey, ready: e.target.checked });
+        await refreshOperations();
+        toast(t('common.saved'));
+      } catch (err) {
+        toast(err.message);
+      }
     };
     modal.querySelector('#chk-printed').onchange = async (e) => {
-      await apiPost('/api/print-state', { item_key: 'lesson:' + lessonId, printed: e.target.checked });
-      await refreshOperations();
-      toast(t('common.saved'));
+      try {
+        await apiPost('/api/print-state', { item_key: pKey, printed: e.target.checked });
+        await refreshOperations();
+        toast(t('common.saved'));
+      } catch (err) {
+        toast(err.message);
+      }
     };
     modal.querySelectorAll('select[data-fb-status]').forEach((sel) => {
       sel.onchange = async () => {
-        await apiPost('/api/feedback', {
-          id: sel.dataset.fbStatus,
-          course_id: sel.dataset.fbCourse,
-          scope: 'lesson',
-          lesson_id: sel.dataset.fbLesson,
-          status: sel.value
-        });
-        await refreshOperations();
-        toast(t('common.saved'));
+        try {
+          await apiPost('/api/feedback', {
+            id: sel.dataset.fbStatus,
+            course_id: slot.course_id,
+            scope: 'lesson',
+            lesson_id: slot.lesson_id,
+            status: sel.value
+          });
+          await refreshOperations();
+          toast(t('common.saved'));
+        } catch (err) {
+          toast(err.message);
+        }
       };
     });
     modal.querySelector('#lesson-fb-form').onsubmit = async (e) => {
@@ -537,7 +575,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         await apiPost('/api/feedback', {
           course_id: slot.course_id,
           scope: 'lesson',
-          lesson_id: lessonId,
+          lesson_id: slot.lesson_id,
           status: 'open',
           misconception: fd.get('misconception') || '',
           material_action: fd.get('material_action') || '',
@@ -545,7 +583,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         });
         await refreshOperations();
         toast(t('common.saved'));
-        openLessonModal(lessonId);
+        openLessonModal(slot.course_id, slot.lesson_id);
       } catch (err) {
         toast(err.message);
       }
@@ -772,15 +810,19 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     };
     container.querySelectorAll('select[data-ops-fb]').forEach((sel) => {
       sel.onchange = async () => {
-        await apiPost('/api/feedback', {
-          id: sel.dataset.opsFb,
-          course_id: sel.dataset.course,
-          scope: sel.dataset.scope,
-          lesson_id: sel.dataset.lesson || null,
-          status: sel.value
-        });
-        await refreshOperations();
-        toast(t('common.saved'));
+        try {
+          await apiPost('/api/feedback', {
+            id: sel.dataset.opsFb,
+            course_id: sel.dataset.course,
+            scope: sel.dataset.scope,
+            lesson_id: sel.dataset.lesson || null,
+            status: sel.value
+          });
+          await refreshOperations();
+          toast(t('common.saved'));
+        } catch (err) {
+          toast(err.message);
+        }
       };
     });
   }

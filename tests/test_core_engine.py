@@ -10,7 +10,7 @@ from pathlib import Path
 
 from teachinghub.adapters import ScheduleAdapterError, load_all_schedules, load_holidays
 from teachinghub.config import ConfigError, inspect_schema_version, load_config
-from teachinghub.operations import OperationsError, OperationsStore
+from teachinghub.operations import OperationsCorruptError, OperationsError, OperationsStore
 from teachinghub.recent import build_recent_view
 from teachinghub.scanner import build_index_payload, classify_audience
 from teachinghub.search_catalog import build_search_catalog
@@ -381,6 +381,46 @@ class TestCoreEngine(unittest.TestCase):
             self.assertEqual(pstate["copies"], 32)
             self.assertTrue(store.audit_log_path.is_file())
             self.assertGreaterEqual(len(store.audit_log_path.read_text(encoding="utf-8").splitlines()), 3)
+
+    def test_operations_corrupt_or_invalid_ledgers_refuse_write_and_preserve_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            state_dir = ws / ".teachinghub"
+            state_dir.mkdir()
+            store = OperationsStore(ws)
+
+            # 1. Corrupt JSON in feedback.json: read & write fail closed, original bytes preserved.
+            corrupt_fb = b'{"schema_version": "teachinghub-feedback-1", "entries": [BROKEN'
+            fb_path = state_dir / "feedback.json"
+            fb_path.write_bytes(corrupt_fb)
+            with self.assertRaises(OperationsCorruptError):
+                store.list_feedback()
+            with self.assertRaises(OperationsCorruptError):
+                store.upsert_feedback(course_id="CALC1", scope="course", note="Must not overwrite")
+            self.assertEqual(fb_path.read_bytes(), corrupt_fb)
+
+            # 2. Invalid schema in feedback.json: fail closed, original bytes preserved.
+            bad_schema_fb = b'{"schema_version": "teachinghub-feedback-999", "entries": "bad"}\n'
+            fb_path.write_bytes(bad_schema_fb)
+            with self.assertRaises(OperationsCorruptError):
+                store.upsert_feedback(course_id="CALC1", scope="course", note="Still refused")
+            self.assertEqual(fb_path.read_bytes(), bad_schema_fb)
+
+            # 3. Corrupt JSON & invalid schema in print_state.json: fail closed, original bytes preserved.
+            corrupt_ps = b'{"schema_version": "teachinghub-print-state-1", "items": ['
+            ps_path = state_dir / "print_state.json"
+            ps_path.write_bytes(corrupt_ps)
+            with self.assertRaises(OperationsCorruptError):
+                store.get_print_state()
+            with self.assertRaises(OperationsCorruptError):
+                store.set_print_state(item_key="lesson:CALC1:L01", printed=True)
+            self.assertEqual(ps_path.read_bytes(), corrupt_ps)
+
+            bad_schema_ps = b'{"schema_version": "teachinghub-print-state-1", "items": []}\n'
+            ps_path.write_bytes(bad_schema_ps)
+            with self.assertRaises(OperationsCorruptError):
+                store.set_print_state(item_key="lesson:CALC1:L01", ready=True)
+            self.assertEqual(ps_path.read_bytes(), bad_schema_ps)
 
     def test_bilingual_i18n_bundles_have_identical_keys(self) -> None:
         i18n_dir = Path(__file__).resolve().parent.parent / "teachinghub" / "web" / "i18n"

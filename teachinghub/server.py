@@ -14,7 +14,7 @@ from typing import Any
 
 from teachinghub import __version__
 from teachinghub.config import ConfigError, WorkspaceConfig, load_config, validate_loopback_host
-from teachinghub.operations import OperationsError, OperationsStore
+from teachinghub.operations import OperationsCorruptError, OperationsError, OperationsStore
 from teachinghub.paths import PathSecurityError, resolve_workspace_path
 from teachinghub.qa import run_qa
 from teachinghub.recent import build_recent_view
@@ -119,16 +119,20 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
         return True
 
     def _csrf_ok(self) -> bool:
-        """Strict POST same-origin & JSON content-type guard."""
+        """Strict POST dual same-origin credential (Origin + Sec-Fetch-Site) & JSON guard."""
+        hosts = self.headers.get_all("Host", [])
         origins = self.headers.get_all("Origin", [])
         sites = self.headers.get_all("Sec-Fetch-Site", [])
         ctypes = self.headers.get_all("Content-Type", [])
-        if len(origins) > 1 or len(sites) > 1 or len(ctypes) != 1:
+        if len(hosts) != 1 or len(origins) != 1 or len(sites) != 1 or len(ctypes) != 1:
             return False
-        if origins and origins[0].strip().lower() not in self.server.allowed_origins:
+        host = hosts[0].strip().lower()
+        origin = origins[0].strip().lower()
+        if host not in self.server.allowed_hosts or origin not in self.server.allowed_origins:
             return False
-        site = sites[0].strip().lower() if sites else ""
-        if site and site != "same-origin":
+        if origin != f"http://{host}":
+            return False
+        if sites[0].strip().lower() != "same-origin":
             return False
         ctype = ctypes[0].split(";")[0].strip().lower()
         return ctype == "application/json"
@@ -285,7 +289,14 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/operations":
-            ops = self.server.operations.summary()
+            try:
+                ops = self.server.operations.summary()
+            except OperationsCorruptError as exc:
+                self._send_json(409, {"ok": False, "error": str(exc)})
+                return
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
+                return
             qa_report = run_qa(self.server.config, snapshot_store=self.server.snapshot_store)
             stale = False
             try:
@@ -298,12 +309,19 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/feedback":
-            entries = self.server.operations.list_feedback(
-                course_id=(query.get("course_id") or [None])[0],
-                lesson_id=(query.get("lesson_id") or [None])[0],
-                scope=(query.get("scope") or [None])[0],
-                status=(query.get("status") or [None])[0],
-            )
+            try:
+                entries = self.server.operations.list_feedback(
+                    course_id=(query.get("course_id") or [None])[0],
+                    lesson_id=(query.get("lesson_id") or [None])[0],
+                    scope=(query.get("scope") or [None])[0],
+                    status=(query.get("status") or [None])[0],
+                )
+            except OperationsCorruptError as exc:
+                self._send_json(409, {"ok": False, "error": str(exc)})
+                return
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
+                return
             self._send_json(200, {"ok": True, "entries": entries})
             return
 
@@ -395,6 +413,10 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                     note=str(body.get("note") or ""),
                 )
                 self._send_json(200, {"ok": True, "entry": entry})
+            except OperationsCorruptError as exc:
+                self._send_json(409, {"ok": False, "error": str(exc)})
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
             except OperationsError as exc:
                 self._send_json(400, {"ok": False, "error": str(exc)})
             return
@@ -409,6 +431,10 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                     note=body.get("note"),
                 )
                 self._send_json(200, {"ok": True, "state": state})
+            except OperationsCorruptError as exc:
+                self._send_json(409, {"ok": False, "error": str(exc)})
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
             except OperationsError as exc:
                 self._send_json(400, {"ok": False, "error": str(exc)})
             return

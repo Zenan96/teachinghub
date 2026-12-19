@@ -12,6 +12,7 @@ from pathlib import Path
 
 from tests.test_core_engine import build_synthetic_workspace
 from teachinghub.config import ConfigError, load_config
+from teachinghub.operations import OperationsStore
 from teachinghub.paths import PathSecurityError, resolve_workspace_path, sha256_file
 from teachinghub.qa import AuthorizedHook, QAHookSecurityError, run_qa
 from teachinghub.server import LoopbackBindingError, create_server
@@ -264,31 +265,98 @@ class TestSecurityAndServer(unittest.TestCase):
                 self.assertIn("attachment", hdrs.get("content-disposition", ""))
                 self.assertIn("sandbox", hdrs.get("content-security-policy", ""))
 
-                # 5. POST CSRF checks: bad Origin, bad Sec-Fetch-Site, wrong Content-Type rejected.
+                # 5. POST dual same-origin credential & CSRF checks.
                 payload = json.dumps({"course_id": "CALC1", "scope": "course", "note": "Check"}).encode("utf-8")
+                same_origin_headers = {
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+
+                # Missing Origin (even with Sec-Fetch-Site: same-origin) -> 403.
                 code, _, _ = _http_request(
                     port,
                     "POST",
                     "/api/feedback",
-                    headers={"Origin": "https://attacker.example", "Content-Type": "application/json"},
+                    headers={"Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"},
                     body=payload,
                 )
                 self.assertEqual(code, 403)
 
+                # Missing Sec-Fetch-Site (even with valid Origin) -> 403.
                 code, _, _ = _http_request(
                     port,
                     "POST",
                     "/api/feedback",
-                    headers={"Sec-Fetch-Site": "cross-site", "Content-Type": "application/json"},
+                    headers={"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"},
                     body=payload,
                 )
                 self.assertEqual(code, 403)
 
+                # Missing both Origin and Sec-Fetch-Site -> 403.
                 code, _, _ = _http_request(
                     port,
                     "POST",
                     "/api/feedback",
-                    headers={"Origin": f"http://127.0.0.1:{port}", "Content-Type": "text/plain"},
+                    headers={"Content-Type": "application/json"},
+                    body=payload,
+                )
+                self.assertEqual(code, 403)
+
+                # Wrong Origin -> 403.
+                code, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers={
+                        "Origin": "https://attacker.example",
+                        "Sec-Fetch-Site": "same-origin",
+                        "Content-Type": "application/json",
+                    },
+                    body=payload,
+                )
+                self.assertEqual(code, 403)
+
+                # Host/Origin mismatch (127.0.0.1 Host vs localhost Origin) -> 403.
+                code, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers={
+                        "Host": f"127.0.0.1:{port}",
+                        "Origin": f"http://localhost:{port}",
+                        "Sec-Fetch-Site": "same-origin",
+                        "Content-Type": "application/json",
+                    },
+                    body=payload,
+                )
+                self.assertEqual(code, 403)
+
+                # Non-same-origin Sec-Fetch-Site -> 403.
+                for bad_site in ("cross-site", "same-site", "none"):
+                    code, _, _ = _http_request(
+                        port,
+                        "POST",
+                        "/api/feedback",
+                        headers={
+                            "Origin": f"http://127.0.0.1:{port}",
+                            "Sec-Fetch-Site": bad_site,
+                            "Content-Type": "application/json",
+                        },
+                        body=payload,
+                    )
+                    self.assertEqual(code, 403, f"expected 403 for Sec-Fetch-Site={bad_site}")
+
+                # Wrong Content-Type -> 403.
+                code, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers={
+                        "Origin": f"http://127.0.0.1:{port}",
+                        "Sec-Fetch-Site": "same-origin",
+                        "Content-Type": "text/plain",
+                    },
                     body=payload,
                 )
                 self.assertEqual(code, 403)
@@ -298,30 +366,239 @@ class TestSecurityAndServer(unittest.TestCase):
                     port,
                     "POST",
                     "/api/feedback",
-                    headers={
-                        "Origin": f"http://127.0.0.1:{port}",
-                        "Sec-Fetch-Site": "same-origin",
-                        "Content-Type": "application/json",
-                    },
+                    headers=same_origin_headers,
                     body=payload,
                 )
                 self.assertEqual(code, 200)
                 self.assertTrue(json.loads(raw)["ok"])
 
-                # Rebuild endpoint succeeds and updates generation.
+                # Rebuild endpoint succeeds with dual same-origin headers and rejects missing Sec-Fetch-Site.
+                code, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/rebuild",
+                    headers={"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"},
+                    body=b"{}",
+                )
+                self.assertEqual(code, 403)
+
                 code, _, raw = _http_request(
                     port,
                     "POST",
                     "/api/rebuild",
-                    headers={
-                        "Origin": f"http://127.0.0.1:{port}",
-                        "Sec-Fetch-Site": "same-origin",
-                        "Content-Type": "application/json",
-                    },
+                    headers=same_origin_headers,
                     body=b"{}",
                 )
                 self.assertEqual(code, 200)
                 self.assertNotEqual(json.loads(raw)["generation_id"], idx["generation_id"])
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_managed_path_boundaries_symlink_defense_and_verified_generation_pruning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            outside = base / "outside_target"
+            outside.mkdir()
+            outside_sentinel = outside / "do_not_touch.txt"
+            outside_sentinel.write_text("original-outside-bytes\n", encoding="utf-8")
+
+            # Case A: symlinked .teachinghub pointing outside workspace fails closed for config, ops & snapshot.
+            ws_sym_root = build_synthetic_workspace(base / "ws_sym_root")
+            cfg_a = load_config(ws_sym_root)
+            os.symlink(outside, ws_sym_root / ".teachinghub")
+            with self.assertRaises(ConfigError):
+                load_config(ws_sym_root)
+            ops_a = OperationsStore(ws_sym_root)
+            with self.assertRaises(PathSecurityError):
+                ops_a.upsert_feedback(course_id="CALC1", scope="course", note="escape")
+            with self.assertRaises(PathSecurityError):
+                ops_a.set_print_state(item_key="lesson:CALC1:L01", ready=True)
+            with self.assertRaises(PathSecurityError):
+                ops_a.append_audit("test", {})
+            with self.assertRaises(PathSecurityError):
+                SnapshotStore(ws_sym_root).build_and_commit(cfg_a)
+            self.assertEqual(sorted(p.name for p in outside.iterdir()), ["do_not_touch.txt"])
+            self.assertEqual(outside_sentinel.read_text(encoding="utf-8"), "original-outside-bytes\n")
+
+            # Case B: symlinked .teachinghub/feedback.json and audit_log.jsonl fail closed.
+            ws_sym_file = build_synthetic_workspace(base / "ws_sym_file")
+            (ws_sym_file / ".teachinghub").mkdir()
+            os.symlink(outside_sentinel, ws_sym_file / ".teachinghub" / "feedback.json")
+            os.symlink(outside_sentinel, ws_sym_file / ".teachinghub" / "audit_log.jsonl")
+            ops_b = OperationsStore(ws_sym_file)
+            with self.assertRaises(PathSecurityError):
+                ops_b.upsert_feedback(course_id="CALC1", scope="course", note="symlink-file")
+            with self.assertRaises(PathSecurityError):
+                ops_b.append_audit("test", {})
+            self.assertEqual(outside_sentinel.read_text(encoding="utf-8"), "original-outside-bytes\n")
+
+            # Case C: symlinked .teachinghub/runtime/generations pointing outside workspace fails closed.
+            ws_sym_gen = build_synthetic_workspace(base / "ws_sym_gen")
+            (ws_sym_gen / ".teachinghub" / "runtime").mkdir(parents=True)
+            os.symlink(outside, ws_sym_gen / ".teachinghub" / "runtime" / "generations")
+            with self.assertRaises(PathSecurityError):
+                SnapshotStore(ws_sym_gen).build_and_commit(load_config(ws_sym_gen))
+            self.assertEqual(sorted(p.name for p in outside.iterdir()), ["do_not_touch.txt"])
+
+            # Case D: old generation pruning ONLY deletes verified tool-created generations,
+            # leaving unrelated dirs, unmarked hex dirs, and dirs with extra user files untouched.
+            ws_prune = build_synthetic_workspace(base / "ws_prune")
+            cfg_p = load_config(ws_prune)
+            store_p = SnapshotStore(ws_prune, keep_generations=1)
+            gen1 = store_p.build_and_commit(cfg_p)
+            gens_dir = ws_prune / ".teachinghub" / "runtime" / "generations"
+
+            unrelated_dir = gens_dir / "user_backup_notes"
+            unrelated_dir.mkdir()
+            (unrelated_dir / "keep.txt").write_text("keep-me\n", encoding="utf-8")
+
+            unmarked_hex = gens_dir / ("a" * 32)
+            unmarked_hex.mkdir()
+            (unmarked_hex / "index.json").write_text("{}\n", encoding="utf-8")
+
+            extra_file_hex = gens_dir / ("b" * 32)
+            extra_file_hex.mkdir()
+            (extra_file_hex / ".teachinghub-generation.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": "teachinghub-generation-marker-1",
+                        "creator": "teachinghub.snapshot",
+                        "generation_id": "b" * 32,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (extra_file_hex / "unexpected_user_note.txt").write_text("do-not-delete\n", encoding="utf-8")
+
+            gen2 = store_p.build_and_commit(cfg_p)
+            self.assertFalse((gens_dir / gen1.generation_id).exists())
+            self.assertTrue((gens_dir / gen2.generation_id).is_dir())
+            self.assertTrue((unrelated_dir / "keep.txt").is_file())
+            self.assertTrue((unmarked_hex / "index.json").is_file())
+            self.assertTrue((extra_file_hex / "unexpected_user_note.txt").is_file())
+
+    def test_cross_course_same_lesson_id_and_corrupt_ledger_http_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp))
+            # Give both CALC1 and PHYS1 the exact same lesson_id "L01".
+            (ws / "schedules" / "calc1.csv").write_text(
+                "lesson_id,date,period,title,kind,topics\n"
+                "L01,2026-09-07,P1,Calc Limits L01,lesson,1.1\n",
+                encoding="utf-8",
+            )
+            (ws / "schedules" / "phys1.json").write_text(
+                json.dumps(
+                    {
+                        "lessons": [
+                            {
+                                "lesson_id": "L01",
+                                "date": "2026-09-07",
+                                "period": "P2",
+                                "title": "Physics Kinematics L01",
+                                "kind": "lesson",
+                                "topics": ["1.1"],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (ws / "courses" / "Calc1" / "worksheets" / "L01_Calc_Handout_Student.md").write_text(
+                "Calc L01", encoding="utf-8"
+            )
+            (ws / "courses" / "Phys1" / "notes" / "L01_Phys_Handout_Student.md").write_text(
+                "Phys L01", encoding="utf-8"
+            )
+
+            server = create_server(ws, host="127.0.0.1", port=0, auto_build=True)
+            port = server.bound_port
+            same_origin = {
+                "Origin": f"http://127.0.0.1:{port}",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/json",
+            }
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                # Create lesson feedback for both courses using lesson_id="L01".
+                c1, _, r1 = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {"course_id": "CALC1", "scope": "lesson", "lesson_id": "L01", "note": "Calc L01 note"}
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c1, 200)
+                fb_calc_id = json.loads(r1)["entry"]["id"]
+
+                c2, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {"course_id": "PHYS1", "scope": "lesson", "lesson_id": "L01", "note": "Phys L01 note"}
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c2, 200)
+
+                # Updating CALC1's entry with course_id=PHYS1 must be rejected.
+                c_bad, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "id": fb_calc_id,
+                            "course_id": "PHYS1",
+                            "scope": "lesson",
+                            "lesson_id": "L01",
+                            "status": "addressed",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_bad, 400)
+
+                # Print states keyed by (course_id, lesson_id) remain isolated.
+                for key, printed in (("lesson:CALC1:L01", True), ("lesson:PHYS1:L01", False)):
+                    c_p, _, _ = _http_request(
+                        port,
+                        "POST",
+                        "/api/print-state",
+                        headers=same_origin,
+                        body=json.dumps({"item_key": key, "printed": printed, "ready": True}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_p, 200)
+
+                _, _, ops_raw = _http_request(port, "GET", "/api/operations")
+                ops_data = json.loads(ops_raw)["operations"]
+                self.assertTrue(ops_data["print_state"]["lesson:CALC1:L01"]["printed"])
+                self.assertFalse(ops_data["print_state"]["lesson:PHYS1:L01"]["printed"])
+
+                _, _, fb_calc_raw = _http_request(port, "GET", "/api/feedback?course_id=CALC1&lesson_id=L01")
+                fb_calc = json.loads(fb_calc_raw)["entries"]
+                self.assertEqual(len(fb_calc), 1)
+                self.assertEqual(fb_calc[0]["note"], "Calc L01 note")
+
+                # Corrupt feedback.json on disk -> HTTP 409 fail-closed & bytes preserved.
+                fb_file = ws / ".teachinghub" / "feedback.json"
+                corrupt_bytes = b"{CORRUPT_LEDGER_BYTES"
+                fb_file.write_bytes(corrupt_bytes)
+                c_corrupt_get, _, _ = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_corrupt_get, 409)
+                c_corrupt_post, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps({"course_id": "CALC1", "scope": "course", "note": "Should fail"}).encode("utf-8"),
+                )
+                self.assertEqual(c_corrupt_post, 409)
+                self.assertEqual(fb_file.read_bytes(), corrupt_bytes)
             finally:
                 server.shutdown()
                 server.server_close()

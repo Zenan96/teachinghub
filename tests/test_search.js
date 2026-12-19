@@ -156,3 +156,92 @@ test('index.html inline scripts parse cleanly with valid JavaScript syntax', () 
     assert.doesNotThrow(() => new vm.Script(m[1]));
   }
 });
+
+test('index.html scopes lesson lookup, materials, feedback, and print keys by (course_id, lesson_id)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'index.html'), 'utf8');
+  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  const appScript = matches[matches.length - 1][1];
+
+  // Ensure calendar cards emit both data-course-id and data-lesson-id and pass both to openLessonModal.
+  assert.ok(html.includes('data-course-id="'));
+  assert.ok(html.includes('openLessonModal(card.dataset.courseId, card.dataset.lessonId)'));
+
+  const noopEl = () => ({
+    textContent: '',
+    innerHTML: '',
+    placeholder: '',
+    value: '',
+    disabled: false,
+    dataset: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    querySelector: () => noopEl(),
+    querySelectorAll: () => [],
+    addEventListener() {}
+  });
+  const win = {
+    TeachingHubSearch: Search,
+    matchMedia: () => ({ matches: false })
+  };
+  const sandbox = {
+    window: win,
+    document: {
+      title: '',
+      documentElement: { lang: 'zh-CN', setAttribute() {}, getAttribute: () => 'auto' },
+      getElementById: () => noopEl(),
+      querySelectorAll: () => [],
+      addEventListener() {}
+    },
+    localStorage: { getItem: () => 'en', setItem() {} },
+    fetch: () => new Promise(() => {}),
+    URLSearchParams,
+    FormData: class {},
+    setTimeout,
+    clearTimeout
+  };
+  vm.runInNewContext(appScript, sandbox);
+
+  const scope = win.TeachingHubLessonScope;
+  assert.ok(scope, 'TeachingHubLessonScope must be exposed');
+
+  const schedules = [
+    { course_id: 'CALC1', lesson_id: 'L01', title: 'Calc Limits L01' },
+    { course_id: 'PHYS1', lesson_id: 'L01', title: 'Phys Kinematics L01' }
+  ];
+  const materials = [
+    { id: 'm1', course: 'CALC1', lesson_id: 'L01', name: 'Calc_L01.pdf' },
+    { id: 'm2', course: 'PHYS1', lesson_id: 'L01', name: 'Phys_L01.pdf' }
+  ];
+  const feedback = [
+    { id: 'f1', scope: 'lesson', course_id: 'CALC1', lesson_id: 'L01', note: 'Calc note' },
+    { id: 'f2', scope: 'lesson', course_id: 'PHYS1', lesson_id: 'L01', note: 'Phys note' },
+    { id: 'f3', scope: 'course', course_id: 'CALC1', lesson_id: null, note: 'General calc note' }
+  ];
+
+  assert.equal(scope.findLessonSlot(schedules, 'CALC1', 'L01').title, 'Calc Limits L01');
+  assert.equal(scope.findLessonSlot(schedules, 'PHYS1', 'L01').title, 'Phys Kinematics L01');
+
+  assert.deepEqual(
+    scope.filterLessonMaterials(materials, 'CALC1', 'L01').map((m) => m.id),
+    ['m1']
+  );
+  assert.deepEqual(
+    scope.filterLessonMaterials(materials, 'PHYS1', 'L01').map((m) => m.id),
+    ['m2']
+  );
+
+  assert.deepEqual(
+    scope.filterLessonFeedback(feedback, 'CALC1', 'L01').map((f) => f.id),
+    ['f1']
+  );
+  assert.deepEqual(
+    scope.filterLessonFeedback(feedback, 'PHYS1', 'L01').map((f) => f.id),
+    ['f2']
+  );
+
+  assert.equal(scope.lessonPrintKey('CALC1', 'L01'), 'lesson:CALC1:L01');
+  assert.equal(scope.lessonPrintKey('PHYS1', 'L01'), 'lesson:PHYS1:L01');
+  assert.notEqual(scope.lessonPrintKey('CALC1', 'L01'), scope.lessonPrintKey('PHYS1', 'L01'));
+});

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
-import shutil
+import os
+import re
+import stat
 import threading
 import uuid
 from contextlib import contextmanager
@@ -16,6 +18,8 @@ from teachinghub.paths import (
     PathSecurityError,
     atomic_write_bytes,
     atomic_write_json,
+    ensure_safe_managed_dir,
+    resolve_safe_write_target,
     resolve_workspace_path,
     sha256_bytes,
 )
@@ -24,6 +28,15 @@ from teachinghub.search_catalog import build_search_catalog
 
 SNAPSHOT_HEAD_SCHEMA = "teachinghub-snapshot-head-1"
 SNAPSHOT_HEAD_FILENAME = "SNAPSHOT_HEAD.json"
+RUNTIME_REL = ".teachinghub/runtime"
+GENERATIONS_REL = ".teachinghub/runtime/generations"
+HEAD_REL = f"{RUNTIME_REL}/{SNAPSHOT_HEAD_FILENAME}"
+
+GEN_MARKER_FILENAME = ".teachinghub-generation.json"
+GEN_MARKER_SCHEMA = "teachinghub-generation-marker-1"
+GEN_MARKER_CREATOR = "teachinghub.snapshot"
+GEN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+TOOL_GENERATION_FILES = frozenset({"index.json", "search_index.json", GEN_MARKER_FILENAME})
 
 
 class SnapshotIntegrityError(RuntimeError):
@@ -110,15 +123,32 @@ class SnapshotStore:
         self.rw_lock = ReadWriteLock()
 
     def exists(self) -> bool:
-        return self.head_path.is_file() and not self.head_path.is_symlink()
+        try:
+            head = resolve_workspace_path(
+                self.workspace_root, HEAD_REL, allow_missing=False, forbid_symlinks=True
+            )
+            st = os.lstat(head)
+            return stat.S_ISREG(st.st_mode)
+        except (PathSecurityError, OSError):
+            return False
 
     def _load_pair_unlocked(self) -> SnapshotPair:
-        if self.head_path.is_symlink():
-            raise SnapshotIntegrityError("SNAPSHOT_HEAD.json symlink rejected")
-        if not self.head_path.is_file():
-            raise SnapshotIntegrityError("SNAPSHOT_HEAD.json does not exist yet")
         try:
-            head = json.loads(self.head_path.read_bytes().decode("utf-8"))
+            head_file = resolve_workspace_path(
+                self.workspace_root, HEAD_REL, allow_missing=False, forbid_symlinks=True
+            )
+        except PathSecurityError as exc:
+            raise SnapshotIntegrityError(f"SNAPSHOT_HEAD.json missing or unsafe: {exc}") from exc
+
+        try:
+            st = os.lstat(head_file)
+        except OSError as exc:
+            raise SnapshotIntegrityError(f"SNAPSHOT_HEAD.json stat failed: {exc}") from exc
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            raise SnapshotIntegrityError("SNAPSHOT_HEAD.json must be a regular non-symlink file")
+
+        try:
+            head = json.loads(head_file.read_bytes().decode("utf-8"))
         except Exception as exc:
             raise SnapshotIntegrityError(f"SNAPSHOT_HEAD.json unreadable: {exc}") from exc
         if not isinstance(head, dict) or head.get("schema_version") != SNAPSHOT_HEAD_SCHEMA:
@@ -129,9 +159,17 @@ class SnapshotStore:
                 raise SnapshotIntegrityError(f"SNAPSHOT_HEAD.json missing required field {req!r}")
 
         try:
-            index_path = resolve_workspace_path(self.runtime_dir, head["index_rel"], allow_missing=False)
+            index_path = resolve_workspace_path(
+                self.workspace_root,
+                f"{RUNTIME_REL}/{head['index_rel']}",
+                allow_missing=False,
+                forbid_symlinks=True,
+            )
             search_path = resolve_workspace_path(
-                self.runtime_dir, head["search_index_rel"], allow_missing=False
+                self.workspace_root,
+                f"{RUNTIME_REL}/{head['search_index_rel']}",
+                allow_missing=False,
+                forbid_symlinks=True,
             )
         except PathSecurityError as exc:
             raise SnapshotIntegrityError(f"snapshot path invalid or missing: {exc}") from exc
@@ -170,6 +208,74 @@ class SnapshotStore:
         with self.rw_lock.read_lock():
             return self._load_pair_unlocked()
 
+    def _inspect_tool_generation(self, gen_name: str) -> tuple[Path, list[Path]] | None:
+        """Return `(gen_dir, verified_files)` ONLY if `gen_name` is a verified tool-owned generation."""
+        if not GEN_ID_RE.fullmatch(gen_name):
+            return None
+        gen_rel = f"{GENERATIONS_REL}/{gen_name}"
+        try:
+            gen_dir = resolve_workspace_path(
+                self.workspace_root, gen_rel, allow_missing=False, forbid_symlinks=True
+            )
+            st_dir = os.lstat(gen_dir)
+        except (PathSecurityError, OSError):
+            return None
+        if stat.S_ISLNK(st_dir.st_mode) or not stat.S_ISDIR(st_dir.st_mode):
+            return None
+
+        marker_path = gen_dir / GEN_MARKER_FILENAME
+        try:
+            st_marker = os.lstat(marker_path)
+        except OSError:
+            return None
+        if stat.S_ISLNK(st_marker.st_mode) or not stat.S_ISREG(st_marker.st_mode):
+            return None
+        try:
+            marker = json.loads(marker_path.read_bytes().decode("utf-8"))
+        except Exception:
+            return None
+        if (
+            not isinstance(marker, dict)
+            or marker.get("schema_version") != GEN_MARKER_SCHEMA
+            or marker.get("creator") != GEN_MARKER_CREATOR
+            or marker.get("generation_id") != gen_name
+        ):
+            return None
+
+        verified_files: list[Path] = []
+        try:
+            entries = list(gen_dir.iterdir())
+        except OSError:
+            return None
+        for entry in entries:
+            if entry.name not in TOOL_GENERATION_FILES:
+                # Never delete a directory that holds any unexpected/unrelated file or subdir.
+                return None
+            try:
+                st_entry = os.lstat(entry)
+            except OSError:
+                return None
+            if stat.S_ISLNK(st_entry.st_mode) or not stat.S_ISREG(st_entry.st_mode):
+                return None
+            verified_files.append(entry)
+        return gen_dir, verified_files
+
+    def _remove_verified_tool_generation(self, gen_name: str) -> bool:
+        inspected = self._inspect_tool_generation(gen_name)
+        if inspected is None:
+            return False
+        gen_dir, verified_files = inspected
+        for fpath in verified_files:
+            try:
+                fpath.unlink()
+            except OSError:
+                return False
+        try:
+            gen_dir.rmdir()
+        except OSError:
+            return False
+        return True
+
     def build_and_commit(
         self,
         config: WorkspaceConfig,
@@ -178,6 +284,11 @@ class SnapshotStore:
         pre_commit_hook: Callable[[Path, dict[str, Any]], None] | None = None,
     ) -> SnapshotPair:
         """Build a new generation, verify both files, then atomically switch SNAPSHOT_HEAD."""
+        if config.workspace_root.resolve() != self.workspace_root:
+            raise PathSecurityError("config.workspace_root does not match SnapshotStore workspace_root")
+        # Validate managed runtime/generations path boundaries BEFORE reading/writing anything.
+        ensure_safe_managed_dir(self.workspace_root, GENERATIONS_REL)
+
         previous_search: dict[str, Any] | None = None
         if self.exists():
             try:
@@ -186,10 +297,22 @@ class SnapshotStore:
                 previous_search = None
 
         gen_id = uuid.uuid4().hex
-        gen_dir = self.generations_dir / gen_id
-        gen_dir.mkdir(parents=True, exist_ok=True)
+        gen_rel = f"{GENERATIONS_REL}/{gen_id}"
+        gen_dir = ensure_safe_managed_dir(self.workspace_root, gen_rel)
         committed = False
         try:
+            marker_target = resolve_safe_write_target(
+                self.workspace_root, f"{gen_rel}/{GEN_MARKER_FILENAME}"
+            )
+            atomic_write_json(
+                marker_target,
+                {
+                    "schema_version": GEN_MARKER_SCHEMA,
+                    "creator": GEN_MARKER_CREATOR,
+                    "generation_id": gen_id,
+                },
+            )
+
             index_payload = build_index_payload(config)
             index_raw = _canonical_json_bytes(index_payload)
             index_sha = sha256_bytes(index_raw)
@@ -209,8 +332,8 @@ class SnapshotStore:
             if search_payload.get("document_count") != len(search_payload.get("documents", [])):
                 raise SnapshotIntegrityError("staged search_index document_count inconsistent")
 
-            index_file = gen_dir / "index.json"
-            search_file = gen_dir / "search_index.json"
+            index_file = resolve_safe_write_target(self.workspace_root, f"{gen_rel}/index.json")
+            search_file = resolve_safe_write_target(self.workspace_root, f"{gen_rel}/search_index.json")
             atomic_write_bytes(index_file, index_raw)
             atomic_write_bytes(search_file, search_raw)
 
@@ -233,23 +356,40 @@ class SnapshotStore:
                 pre_commit_hook(gen_dir, dict(head_payload))
 
             with self.rw_lock.write_lock():
-                atomic_write_json(self.head_path, head_payload)
+                head_target = resolve_safe_write_target(self.workspace_root, HEAD_REL)
+                atomic_write_json(head_target, head_payload)
                 committed = True
                 pair = self._load_pair_unlocked()
                 self._prune_old_generations_unlocked(active_gen_id=gen_id)
                 return pair
         finally:
-            if not committed and gen_dir.exists():
-                shutil.rmtree(gen_dir, ignore_errors=True)
+            if not committed:
+                self._remove_verified_tool_generation(gen_id)
 
     def _prune_old_generations_unlocked(self, *, active_gen_id: str) -> None:
-        if not self.generations_dir.is_dir():
+        try:
+            gens_dir = resolve_workspace_path(
+                self.workspace_root, GENERATIONS_REL, allow_missing=False, forbid_symlinks=True
+            )
+        except PathSecurityError:
             return
-        candidates = [
-            p
-            for p in self.generations_dir.iterdir()
-            if p.is_dir() and not p.is_symlink() and p.name != active_gen_id
-        ]
-        candidates.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
-        for stale in candidates[max(0, self.keep_generations - 1) :]:
-            shutil.rmtree(stale, ignore_errors=True)
+        if not gens_dir.is_dir():
+            return
+
+        verified_candidates: list[tuple[int, str]] = []
+        for entry in gens_dir.iterdir():
+            if entry.name == active_gen_id:
+                continue
+            inspected = self._inspect_tool_generation(entry.name)
+            if inspected is None:
+                continue
+            gen_dir, _ = inspected
+            try:
+                mtime_ns = os.lstat(gen_dir).st_mtime_ns
+            except OSError:
+                continue
+            verified_candidates.append((mtime_ns, entry.name))
+
+        verified_candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        for _, stale_name in verified_candidates[max(0, self.keep_generations - 1) :]:
+            self._remove_verified_tool_generation(stale_name)

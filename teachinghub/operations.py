@@ -2,13 +2,20 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from teachinghub.paths import atomic_write_json
+from teachinghub.paths import (
+    atomic_write_json,
+    resolve_safe_write_target,
+    resolve_workspace_path,
+    safe_append_text_line,
+)
 
 ALLOWED_FEEDBACK_STATUSES = frozenset({"open", "addressed", "declined"})
 ALLOWED_FEEDBACK_SCOPES = frozenset({"lesson", "course"})
@@ -17,9 +24,20 @@ FEEDBACK_FILENAME = "feedback.json"
 PRINT_STATE_FILENAME = "print_state.json"
 AUDIT_LOG_FILENAME = "audit_log.jsonl"
 
+FEEDBACK_REL = f"{OPERATIONS_DIRNAME}/{FEEDBACK_FILENAME}"
+PRINT_STATE_REL = f"{OPERATIONS_DIRNAME}/{PRINT_STATE_FILENAME}"
+AUDIT_LOG_REL = f"{OPERATIONS_DIRNAME}/{AUDIT_LOG_FILENAME}"
+
+FEEDBACK_SCHEMA_VERSION = "teachinghub-feedback-1"
+PRINT_STATE_SCHEMA_VERSION = "teachinghub-print-state-1"
+
 
 class OperationsError(ValueError):
     """Raised when an invalid operations update is requested."""
+
+
+class OperationsCorruptError(OperationsError):
+    """Raised fail-closed when an existing operations ledger is corrupt or invalid."""
 
 
 def _utc_now() -> str:
@@ -37,27 +55,99 @@ class OperationsStore:
         self.audit_log_path = self.state_dir / AUDIT_LOG_FILENAME
         self._lock = threading.RLock()
 
-    def _read_json(self, path: Path, default: dict[str, Any]) -> dict[str, Any]:
-        if not path.is_file():
-            return dict(default)
+    def _load_existing_or_init(self, rel_path: str, *, default: dict[str, Any]) -> dict[str, Any]:
+        """Read an existing ledger strictly; initialize ONLY when the file does not exist."""
+        target = resolve_workspace_path(
+            self.workspace_root,
+            rel_path,
+            allow_missing=True,
+            forbid_symlinks=True,
+        )
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
+            st = os.lstat(target)
+        except FileNotFoundError:
             return dict(default)
-        return data if isinstance(data, dict) else dict(default)
+        if stat.S_ISLNK(st.st_mode):
+            raise OperationsCorruptError(f"refusing to read symlink ledger: {rel_path}")
+        if not stat.S_ISREG(st.st_mode):
+            raise OperationsCorruptError(f"operations ledger is not a regular file: {rel_path}")
+        try:
+            raw_text = target.read_bytes().decode("utf-8")
+            data = json.loads(raw_text)
+        except Exception as exc:
+            raise OperationsCorruptError(
+                f"corrupt JSON in {rel_path}; refusing to overwrite existing bytes: {exc}"
+            ) from exc
+        if not isinstance(data, dict):
+            raise OperationsCorruptError(
+                f"invalid root structure in {rel_path}; expected JSON object"
+            )
+        return data
+
+    def _load_feedback_ledger(self) -> dict[str, Any]:
+        data = self._load_existing_or_init(
+            FEEDBACK_REL,
+            default={"schema_version": FEEDBACK_SCHEMA_VERSION, "entries": []},
+        )
+        if data.get("schema_version") != FEEDBACK_SCHEMA_VERSION:
+            raise OperationsCorruptError(
+                f"unsupported schema_version in {FEEDBACK_REL}: {data.get('schema_version')!r}"
+            )
+        entries = data.get("entries")
+        if not isinstance(entries, list):
+            raise OperationsCorruptError(f"invalid 'entries' field in {FEEDBACK_REL}; expected list")
+        validated: list[dict[str, Any]] = []
+        for idx, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                raise OperationsCorruptError(f"feedback entry[{idx}] in {FEEDBACK_REL} must be an object")
+            if (
+                not isinstance(entry.get("id"), str)
+                or not entry["id"].strip()
+                or not isinstance(entry.get("course_id"), str)
+                or not entry["course_id"].strip()
+                or entry.get("scope") not in ALLOWED_FEEDBACK_SCOPES
+                or entry.get("status") not in ALLOWED_FEEDBACK_STATUSES
+            ):
+                raise OperationsCorruptError(f"feedback entry[{idx}] in {FEEDBACK_REL} has invalid schema")
+            if entry["scope"] == "lesson" and (
+                not isinstance(entry.get("lesson_id"), str) or not entry["lesson_id"].strip()
+            ):
+                raise OperationsCorruptError(
+                    f"lesson-scoped feedback entry[{idx}] in {FEEDBACK_REL} missing lesson_id"
+                )
+            validated.append(dict(entry))
+        return {"schema_version": FEEDBACK_SCHEMA_VERSION, "entries": validated}
+
+    def _load_print_state_ledger(self) -> dict[str, Any]:
+        data = self._load_existing_or_init(
+            PRINT_STATE_REL,
+            default={"schema_version": PRINT_STATE_SCHEMA_VERSION, "items": {}},
+        )
+        if data.get("schema_version") != PRINT_STATE_SCHEMA_VERSION:
+            raise OperationsCorruptError(
+                f"unsupported schema_version in {PRINT_STATE_REL}: {data.get('schema_version')!r}"
+            )
+        items = data.get("items")
+        if not isinstance(items, dict):
+            raise OperationsCorruptError(f"invalid 'items' field in {PRINT_STATE_REL}; expected object")
+        validated: dict[str, dict[str, Any]] = {}
+        for k, v in items.items():
+            if not isinstance(k, str) or not k.strip() or not isinstance(v, dict):
+                raise OperationsCorruptError(
+                    f"invalid print_state entry for key {k!r} in {PRINT_STATE_REL}"
+                )
+            validated[k] = dict(v)
+        return {"schema_version": PRINT_STATE_SCHEMA_VERSION, "items": validated}
 
     def append_audit(self, action: str, details: dict[str, Any]) -> None:
         with self._lock:
-            self.state_dir.mkdir(parents=True, exist_ok=True)
             record = {
                 "timestamp_utc": _utc_now(),
                 "action": action,
                 "details": details,
             }
             line = json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n"
-            with self.audit_log_path.open("a", encoding="utf-8") as fh:
-                fh.write(line)
-                fh.flush()
+            safe_append_text_line(self.workspace_root, AUDIT_LOG_REL, line)
 
     def list_feedback(
         self,
@@ -68,11 +158,8 @@ class OperationsStore:
         status: str | None = None,
     ) -> list[dict[str, Any]]:
         with self._lock:
-            data = self._read_json(
-                self.feedback_path,
-                {"schema_version": "teachinghub-feedback-1", "entries": []},
-            )
-            entries = [e for e in data.get("entries", []) if isinstance(e, dict)]
+            data = self._load_feedback_ledger()
+            entries = data["entries"]
         out: list[dict[str, Any]] = []
         for entry in entries:
             if course_id and entry.get("course_id") != course_id:
@@ -99,11 +186,13 @@ class OperationsStore:
         material_action: str = "",
         note: str = "",
     ) -> dict[str, Any]:
-        if not course_id or not isinstance(course_id, str):
+        if not course_id or not isinstance(course_id, str) or not course_id.strip():
             raise OperationsError("course_id is required")
+        clean_course = course_id.strip()
         if scope not in ALLOWED_FEEDBACK_SCOPES:
             raise OperationsError(f"scope must be one of {sorted(ALLOWED_FEEDBACK_SCOPES)}")
-        if scope == "lesson" and not (lesson_id and str(lesson_id).strip()):
+        clean_lesson = str(lesson_id).strip() if lesson_id is not None else ""
+        if scope == "lesson" and not clean_lesson:
             raise OperationsError("lesson_id is required when scope == 'lesson'")
         if status not in ALLOWED_FEEDBACK_STATUSES:
             raise OperationsError(f"status must be one of {sorted(ALLOWED_FEEDBACK_STATUSES)}")
@@ -112,34 +201,35 @@ class OperationsStore:
 
         now = _utc_now()
         with self._lock:
-            data = self._read_json(
-                self.feedback_path,
-                {"schema_version": "teachinghub-feedback-1", "entries": []},
-            )
-            entries = [e for e in data.get("entries", []) if isinstance(e, dict)]
-            target: dict[str, Any] | None = None
+            data = self._load_feedback_ledger()
+            entries = data["entries"]
+            target_entry: dict[str, Any] | None = None
             if entry_id:
                 for entry in entries:
                     if entry.get("id") == entry_id:
-                        target = entry
+                        target_entry = entry
                         break
-                if target is None:
+                if target_entry is None:
                     raise OperationsError(f"feedback entry not found: {entry_id}")
-                target["status"] = status
+                if target_entry.get("course_id") != clean_course:
+                    raise OperationsError("feedback entry course_id mismatch")
+                if target_entry.get("scope") == "lesson" and clean_lesson and target_entry.get("lesson_id") != clean_lesson:
+                    raise OperationsError("feedback entry lesson_id mismatch")
+                target_entry["status"] = status
                 if misconception:
-                    target["misconception"] = misconception.strip()
+                    target_entry["misconception"] = misconception.strip()
                 if material_action:
-                    target["material_action"] = material_action.strip()
+                    target_entry["material_action"] = material_action.strip()
                 if note:
-                    target["note"] = note.strip()
-                target["updated_at"] = now
+                    target_entry["note"] = note.strip()
+                target_entry["updated_at"] = now
                 action = "feedback.update"
             else:
-                target = {
+                target_entry = {
                     "id": f"fb-{uuid.uuid4().hex[:12]}",
                     "scope": scope,
-                    "course_id": course_id.strip(),
-                    "lesson_id": str(lesson_id).strip() if scope == "lesson" else None,
+                    "course_id": clean_course,
+                    "lesson_id": clean_lesson if scope == "lesson" else None,
                     "status": status,
                     "misconception": str(misconception or "").strip(),
                     "material_action": str(material_action or "").strip(),
@@ -147,32 +237,26 @@ class OperationsStore:
                     "created_at": now,
                     "updated_at": now,
                 }
-                entries.append(target)
+                entries.append(target_entry)
                 action = "feedback.create"
 
-            data["schema_version"] = "teachinghub-feedback-1"
-            data["entries"] = entries
-            atomic_write_json(self.feedback_path, data)
+            write_target = resolve_safe_write_target(self.workspace_root, FEEDBACK_REL)
+            atomic_write_json(write_target, data)
             self.append_audit(
                 action,
                 {
-                    "id": target["id"],
-                    "scope": target["scope"],
-                    "course_id": target["course_id"],
-                    "lesson_id": target["lesson_id"],
-                    "status": target["status"],
+                    "id": target_entry["id"],
+                    "scope": target_entry["scope"],
+                    "course_id": target_entry["course_id"],
+                    "lesson_id": target_entry["lesson_id"],
+                    "status": target_entry["status"],
                 },
             )
-            return dict(target)
+            return dict(target_entry)
 
     def get_print_state(self) -> dict[str, Any]:
         with self._lock:
-            data = self._read_json(
-                self.print_state_path,
-                {"schema_version": "teachinghub-print-state-1", "items": {}},
-            )
-            items = data.get("items") if isinstance(data.get("items"), dict) else {}
-            return {"schema_version": "teachinghub-print-state-1", "items": dict(items)}
+            return self._load_print_state_ledger()
 
     def set_print_state(
         self,
@@ -183,14 +267,14 @@ class OperationsStore:
         copies: int | None = None,
         note: str | None = None,
     ) -> dict[str, Any]:
-        if not item_key or not isinstance(item_key, str) or len(item_key) > 256:
+        if not item_key or not isinstance(item_key, str) or not item_key.strip() or len(item_key) > 256:
             raise OperationsError("item_key must be a non-empty string (<= 256 chars)")
         if copies is not None and (type(copies) is not int or copies < 0 or copies > 10000):
             raise OperationsError("copies must be an integer between 0 and 10000")
 
         now = _utc_now()
         with self._lock:
-            data = self.get_print_state()
+            data = self._load_print_state_ledger()
             items = data["items"]
             current = dict(items.get(item_key) or {})
             if printed is not None:
@@ -207,7 +291,8 @@ class OperationsStore:
                 current["note"] = str(note).strip()
             current["updated_at"] = now
             items[item_key] = current
-            atomic_write_json(self.print_state_path, data)
+            write_target = resolve_safe_write_target(self.workspace_root, PRINT_STATE_REL)
+            atomic_write_json(write_target, data)
             self.append_audit(
                 "print_state.update",
                 {"item_key": item_key, "printed": current.get("printed"), "ready": current.get("ready")},

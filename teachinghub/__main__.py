@@ -8,6 +8,7 @@ from pathlib import Path
 
 from teachinghub import __version__
 from teachinghub.config import ConfigError, load_config
+from teachinghub.paths import PathSecurityError
 from teachinghub.qa import AuthorizedHook, QAHookSecurityError, run_qa
 from teachinghub.search_catalog import detect_pdf_backend
 from teachinghub.server import LoopbackBindingError, create_server
@@ -154,7 +155,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (ConfigError, LoopbackBindingError, QAHookSecurityError, SnapshotIntegrityError) as exc:
+    except (
+        ConfigError,
+        LoopbackBindingError,
+        PathSecurityError,
+        QAHookSecurityError,
+        SnapshotIntegrityError,
+    ) as exc:
         sys.stderr.write(f"ERROR: {exc}\n")
         return 2
 
