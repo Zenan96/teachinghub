@@ -20,6 +20,7 @@ import os
 import re
 import secrets
 import socket
+import socketserver
 import stat
 import threading
 import time
@@ -308,6 +309,14 @@ class ProjectionStageServer(ThreadingHTTPServer):
         self.sessions = StageSessionRegistry()
         super().__init__(server_address, ProjectionStageHandler)
         self.bound_port = int(self.server_address[1])
+
+    def server_bind(self) -> None:
+        # Skip HTTPServer.server_bind()'s socket.getfqdn() reverse-DNS lookup, which can
+        # stall for tens of seconds on hosts with slow resolvers (e.g. macOS CI runners).
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
     @property
     def config(self) -> WorkspaceConfig:

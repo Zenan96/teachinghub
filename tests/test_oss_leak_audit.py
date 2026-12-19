@@ -447,6 +447,14 @@ class TestOssLeakAuditNegativeControls(unittest.TestCase):
             self.assertNotIn(flag, e2e_text, f"Chrome native sandbox must stay enabled: {flag}")
             self.assertNotIn(flag, ci_text, f"CI must not disable Chrome sandbox: {flag}")
 
+        gitattributes_path = REPO_ROOT / ".gitattributes"
+        self.assertTrue(gitattributes_path.is_file(), "missing required file: .gitattributes")
+        gitattributes_text = gitattributes_path.read_text(encoding="utf-8")
+        self.assertIn("*.pdf binary", gitattributes_text)
+        self.assertIn("eol=lf", gitattributes_text)
+        self.assertIn("timeout-minutes", ci_text)
+        self.assertIn("cancel-in-progress: true", ci_text)
+
 
 if __name__ == "__main__":
     unittest.main()

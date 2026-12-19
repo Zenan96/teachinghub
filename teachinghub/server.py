@@ -6,6 +6,7 @@ import json
 import mimetypes
 import re
 import socket
+import socketserver
 import threading
 import urllib.parse
 from datetime import date
@@ -64,6 +65,14 @@ class TeachingHubServer(ThreadingHTTPServer):
         self._stage_thread: threading.Thread | None = None
         super().__init__(server_address, TeachingHubHandler)
         self.bound_port = int(self.server_address[1])
+
+    def server_bind(self) -> None:
+        # Skip HTTPServer.server_bind()'s socket.getfqdn() reverse-DNS lookup, which can
+        # stall for tens of seconds on hosts with slow resolvers (e.g. macOS CI runners).
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
     def attach_stage_server(self, stage_server: ProjectionStageServer) -> None:
         self.stage_server = stage_server

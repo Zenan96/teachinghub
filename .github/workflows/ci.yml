@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   PYTHONUTF8: "1"
 
@@ -16,6 +20,7 @@ jobs:
   leak-and-provenance-audit:
     name: Full History Leak & Asset Provenance Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout full Git history (non-shallow required)
         uses: actions/checkout@v4
@@ -38,11 +43,12 @@ jobs:
   test-matrix:
     name: Test Matrix (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: "3.9"
           - os: ubuntu-latest
             python-version: "3.12"
@@ -84,6 +90,7 @@ jobs:
   browser-e2e-isolation:
     name: Real Chrome CDP E2E & Isolation (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

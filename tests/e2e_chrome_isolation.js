@@ -124,9 +124,18 @@ async function launchChrome() {
   }
   const proc = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
 
+  const killChrome = () => {
+    if (proc.exitCode === null && proc.signalCode === null) {
+      if (process.platform === 'win32') proc.kill();
+      else proc.kill('SIGKILL');
+    }
+  };
   let stderrBuf = '';
   const wsBrowserUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Chrome CDP startup timeout: ' + stderrBuf)), 15000);
+    const timer = setTimeout(() => {
+      killChrome();
+      reject(new Error('Chrome CDP startup timeout: ' + stderrBuf));
+    }, 15000);
     proc.stderr.on('data', (chunk) => {
       stderrBuf += chunk.toString('utf8');
       const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
@@ -190,10 +199,19 @@ async function startTeachingHub(args) {
     env: { ...process.env, PYTHONPATH: REPO_ROOT },
     stdio: ['ignore', 'pipe', 'pipe']
   });
+  const killProc = () => {
+    if (proc.exitCode === null && proc.signalCode === null) {
+      if (process.platform === 'win32') proc.kill();
+      else proc.kill('SIGKILL');
+    }
+  };
   let outBuf = '';
   let errBuf = '';
   const banner = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`TeachingHub startup timeout: ${outBuf} ${errBuf}`)), 10000);
+    const timer = setTimeout(() => {
+      killProc();
+      reject(new Error(`TeachingHub startup timeout: ${outBuf} ${errBuf}`));
+    }, 10000);
     proc.stdout.on('data', (chunk) => {
       outBuf += chunk.toString('utf8');
       if (outBuf.includes('\n')) {
@@ -212,6 +230,9 @@ async function startTeachingHub(args) {
 
   const hubMatch = banner.match(/http:\/\/127\.0\.0\.1:(\d+)\//);
   const stageMatch = banner.match(/stage=http:\/\/127\.0\.0\.1:(\d+)\//);
+  if (!hubMatch) {
+    killProc();
+  }
   assert.ok(hubMatch, `Cannot parse hub port from banner: ${banner}`);
   return {
     hubPort: Number(hubMatch[1]),

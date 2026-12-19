@@ -61,6 +61,7 @@ REQUIRED_ASSET_FIELDS = frozenset(
 CORE_ROOT_FILES = frozenset(
     {
         ".gitignore",
+        ".gitattributes",
         "pyproject.toml",
         "README.md",
         "README.zh-CN.md",
