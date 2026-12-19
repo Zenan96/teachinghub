@@ -324,8 +324,14 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
         if path == "/favicon.ico":
             self._send(204, b"", content_type="image/x-icon")
             return
-        if path in {"/", "/index.html", "/calendar", "/materials", "/recent"}:
+        if path in {"/", "/index.html", "/calendar"}:
             self._serve_web_file("index.html", "text/html; charset=utf-8", is_html=True)
+            return
+        if path in {"/classic", "/classic.html", "/materials", "/recent"}:
+            self._serve_web_file("classic.html", "text/html; charset=utf-8", is_html=True)
+            return
+        if path == "/adapter.js":
+            self._serve_web_file("adapter.js", "application/javascript; charset=utf-8")
             return
         if path in {"/projection", "/projection_shell.html"}:
             if not self.server.config.projection.enabled:

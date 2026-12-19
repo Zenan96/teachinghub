@@ -149,7 +149,7 @@ test('index.html inline scripts parse cleanly with valid JavaScript syntax', () 
   const fs = require('node:fs');
   const path = require('node:path');
   const vm = require('node:vm');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html'), 'utf8');
   const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.ok(matches.length >= 2);
   for (const m of matches) {
@@ -161,7 +161,7 @@ test('index.html scopes lesson lookup, materials, feedback, and print keys by (c
   const fs = require('node:fs');
   const path = require('node:path');
   const vm = require('node:vm');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html'), 'utf8');
   const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
   const appScript = matches[matches.length - 1][1];
 
@@ -396,7 +396,7 @@ function loadIndexAppInVm() {
   const fs = require('node:fs');
   const path = require('node:path');
   const vm = require('node:vm');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html'), 'utf8');
   const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
   const appScript = matches[matches.length - 1][1];
   const noopEl = () => ({
@@ -716,7 +716,7 @@ test('index.html local civil date fixes positive/negative timezone week rollover
       'console.log(JSON.stringify({ today, weekStart: u.startOfWeekIso(today) }));'
     ].join('\n');
     const path = require('node:path');
-    const idxPath = path.join(__dirname, '..', 'teachinghub', 'web', 'index.html');
+    const idxPath = path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html');
 
     // Beijing Monday 07:30 (UTC 2026-12-20T23:30:00Z) -> today 2026-12-21, weekStart 2026-12-21.
     const sh = JSON.parse(
@@ -1014,4 +1014,90 @@ test('partitionLessonRecords isolates slot_derived history (including legacy suf
   assert.deepEqual(Array.from(partExp.currentFeedback.map((e) => e.id)), ['fb-exp', 'fb-exp-sha']);
   assert.deepEqual(Array.from(partExp.historyFeedback), []);
   assert.deepEqual(Array.from(partExp.historyPrint), []);
+});
+
+test('ported index.html inline scripts parse cleanly with valid JavaScript syntax', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'index.html'), 'utf8');
+  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  assert.ok(matches.length >= 2, 'Expected theme bootstrap and main inline scripts in index.html');
+  for (const m of matches) {
+    assert.doesNotThrow(() => new vm.Script(m[1]));
+  }
+});
+
+test('adapter.js maps OSS index immutably while preserving lesson IDs, fingerprints, full units, and course CSS vars', () => {
+  const Adapter = require('../teachinghub/web/adapter.js');
+  const sha = 'c'.repeat(64);
+  const raw = {
+    schema_version: 'teachinghub-index-1',
+    built_at: '2026-09-07T08:00:00Z',
+    workspace_name: 'Demo',
+    locale: 'zh-CN',
+    courses: [
+      { id: 'CALC1', name: 'Calculus I', short: 'Calc I', color: '#2C5D82', topics: { '1.1': 'Limits' } },
+      { id: 'PHYS1', name: 'Physics I', short: 'Phys I', color: '#2E6F56', topics: { '2.1': 'Energy' } }
+    ],
+    taxonomy: { kinds: ['slides', 'ws', 'hw'], audiences: ['student', 'teacher', 'unknown'] },
+    schedules: [
+      {
+        course_id: 'CALC1',
+        lesson_id: 'CALC1@2026-09-07@P1',
+        lesson_id_source: 'slot_derived',
+        lesson_content_sha256: sha,
+        date: '2026-09-07',
+        period: 'P1',
+        start_time: '08:30',
+        end_time: '09:20',
+        title: 'Limits Intro',
+        kind: 'lesson',
+        topics: ['1.1', '2.3'],
+        notes: 'Use graph'
+      }
+    ],
+    holidays: [{ date: '2026-10-01', name: 'Autumn Break', kind: 'holiday' }],
+    materials: [
+      {
+        id: 'mat-1',
+        course: 'CALC1',
+        rel: 'courses/Calc1/U1_Limits.pdf',
+        name: 'U1_Limits.pdf',
+        ext: 'pdf',
+        kind: 'slides',
+        audience: 'teacher',
+        status: 'current',
+        units: [1, 2],
+        topics: ['1.1'],
+        lesson_id: 'CALC1@2026-09-07@P1'
+      }
+    ],
+    fingerprint: { hash: 'f'.repeat(64), file_count: 1 }
+  };
+  const before = JSON.parse(JSON.stringify(raw));
+  const legacy = Adapter.toLegacyIndex(raw);
+
+  assert.deepEqual(raw, before, 'adapter must never mutate input object');
+  assert.equal(legacy.schedule.length, 1);
+  assert.equal(legacy.schedules.length, 1);
+  assert.equal(legacy.schedule[0].lesson_id, 'CALC1@2026-09-07@P1');
+  assert.equal(legacy.schedule[0].lesson_id_source, 'slot_derived');
+  assert.equal(legacy.schedule[0].lesson_content_sha256, sha);
+  assert.deepEqual(legacy.schedule[0].units, [1, 2]);
+  assert.equal(legacy.schedule[0].unit, 1);
+  assert.equal(legacy.schedule[0].course, 'CALC1');
+  assert.equal(legacy.schedule[0].focus, 'Limits Intro');
+  assert.equal(legacy.schedule[0].time, '08:30–09:20');
+  assert.deepEqual(legacy.schedule[0].materials, ['mat-1']);
+  assert.deepEqual(legacy.materials[0].units, [1, 2]);
+  assert.equal(legacy.materials[0].unit, 1);
+  assert.equal(legacy.calendar_adjustments.school_closures.length, 1);
+  assert.equal(legacy.calendar_adjustments.school_closures[0].label, 'Autumn Break');
+
+  const vars = Adapter.courseCssVars(raw);
+  assert.equal(vars['--CALC1'], '#2C5D82');
+  assert.equal(vars['--CALC1-soft'], 'rgba(44,93,130,0.09)');
+  assert.equal(vars['--CALC1-bd'], 'rgba(44,93,130,0.22)');
+  assert.equal(vars['--PHYS1'], '#2E6F56');
 });

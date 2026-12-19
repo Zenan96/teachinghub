@@ -189,6 +189,15 @@
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
       "bytes": 1649,
       "sha256": "a077b28b95dd4f9908a2c4b236ed006b2989d7940e0836fbe4c426f7b6da60ab"
+    },
+    {
+      "path": "teachinghub/web/classic.html",
+      "asset_class": "other_asset",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub OSS clean-room UI retained at /classic during 5-step live UI port (renamed from teachinghub/web/index.html)",
+      "bytes": 59739,
+      "sha256": "9dcf0462401202514490aa7874552e4943cc6b4a9c4a0504b8b7de295c29bb7f"
     }
   ]
 }

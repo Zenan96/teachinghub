@@ -3,22 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:,">
-<title>TeachingHub</title>
-<script>
-(function () {
-  try {
-    var t = localStorage.getItem('th-theme') || 'auto';
-    var resolved = (t === 'light' || t === 'dark')
-      ? t
-      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    document.documentElement.setAttribute('data-theme', t);
-    document.documentElement.setAttribute('data-resolved-theme', resolved);
-  } catch (_) {}
-})();
-</script>
+<title>教学资料检索台</title>
+<script type="text/javascript">(function(){try{
+  var sp=new URLSearchParams(location.search);
+  var t=sp.get('theme')||localStorage.getItem('th-ui-theme')||'auto';
+  var r=(t==='light'||t==='dark')?t:(window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+  var de=document.documentElement;
+  if(t==='light'||t==='dark')de.setAttribute('data-theme',t);
+  de.setAttribute('data-resolved-theme',r);
+}catch(_){}})();</script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+/* ==================== WARM PAPER PALETTE (暖纸书卷 · 浅色) ==================== */
 :root{
   --bg:#f5f2eb;
   --panel:#fdfcf9;
@@ -27,6 +23,7 @@
   --hover:#ebe6da;
   --line:#e6e0d4;
   --line-strong:#d4ccbc;
+  --col-line:rgba(120,104,78,.09);
   --tx:#1f1d1a;
   --tx-2:#464038;
   --dim:#756c5e;
@@ -34,1254 +31,1429 @@
   --accent:#2c5d82;
   --accent-hover:#1f4866;
   --accent-soft:rgba(44,93,130,.10);
-  --accent-ring:rgba(44,93,130,.22);
-  --today-bg:#eef4f8;
-  --quiz-bg:#fbf2dc; --quiz-bd:#c88a1e; --quiz-tx:#684208;
-  --exam-bg:#f9ebe9; --exam-bd:#b84a45; --exam-tx:#6c1e1b;
-  --holiday-bg:#edf5ef; --holiday-bd:#3c7d63; --holiday-tx:#1f523e;
+  --accent-ring:rgba(44,93,130,.20);
+  --accent-bd:rgba(44,93,130,.22);
+  --today-bg:#f0f4f7;
+  --p-bg:#f4f0e8; --p-bd:#e2dbd0; --p-tx:#4b443b;
+  --proj:#2c5d82; --proj-soft:#f3efe6; --proj-bd:#ddd6c7; --proj-tx:#5c5346;
+  --proj-hbg:#2c5d82; --proj-hbd:#2c5d82; --proj-htx:#fdfcf9;
+  --quiz-bg:#fbf2dc; --quiz-bd:#c88a1e; --quiz-edge:#e7cf96; --quiz-tx:#684208; --quiz-pill:#a66c0c;
+  --exam-bg:#f9ebe9; --exam-bd:#b84a45; --exam-edge:#e3b9b6; --exam-tx:#6c1e1b; --exam-pill:#9e332e;
   --ok:#2e6f56; --ok-soft:#ebf5f0; --ok-tx:#215440; --ok-bd:#c1dfd1;
   --warn:#b45309; --warn-soft:#f9f0d8; --warn-tx:#7f550d; --warn-bd:#e5ca8c;
   --err:#b84a45; --err-soft:#f9ebe9; --err-tx:#8e2c27; --err-bd:#e8c4bf;
   --stu-bg:#ebf5f0; --stu-tx:#245c46; --stu-bd:#c1dfd1;
   --tea-bg:#f9ecea; --tea-tx:#8e2c27; --tea-bd:#e8c4bf;
-  --unk-bg:#f3efe6; --unk-tx:#5c5346; --unk-bd:#d4ccbc;
+  --auth-bg:#edf3f7; --auth-tx:#234d6d; --auth-bd:#c5d7e5;
   --shadow-xs:0 1px 2px rgba(45,38,26,.04);
-  --shadow-sm:0 1px 2px rgba(45,38,26,.05),0 3px 10px rgba(45,38,26,.04);
+  --shadow-sm:0 1px 2px rgba(45,38,26,.045),0 3px 10px rgba(45,38,26,.035);
+  --shadow-md:0 6px 20px rgba(45,38,26,.11),0 1px 3px rgba(45,38,26,.05);
   --shadow-lg:0 18px 46px rgba(38,31,20,.18),0 4px 12px rgba(38,31,20,.08);
-  --radius-sm:6px; --radius:9px; --radius-lg:12px;
+  --glass-bar:rgba(253,252,249,.95);
+  --glass-sub:rgba(245,242,235,.95);
+  --gh-bg:#f4f0e8; --gh-tx:#756c5e; --gh-size:10.5px; --gh-ls:.06em; --gh-tt:uppercase;
+  --dc-bg:#f8f5ee;
+  --radius-sm:6px;
+  --radius:9px;
+  --radius-lg:11px;
   --max-w:1180px;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Helvetica Neue",Arial,sans-serif;
+  --font-display:"New York",Georgia,"Songti SC","STSong",serif;
   --mono:ui-monospace,"SF Mono",Menlo,Monaco,Consolas,monospace;
+  --body-size:14.5px;
+  --wk-size:17px;
+  --lesson-size:13px;
 }
+
+/* ==================== WARM PAPER PALETTE (暖咖炭黑 · 深色) ==================== */
 html[data-resolved-theme="dark"]{
   --bg:#151310; --panel:#1e1b17; --panel-elev:#26221d; --subtle:#191613; --hover:#2b2620;
-  --line:#312b24; --line-strong:#433b31;
+  --line:#312b24; --line-strong:#433b31; --col-line:rgba(230,220,200,.06);
   --tx:#efeae0; --tx-2:#cfc6b8; --dim:#9d9384; --muted:#70675a;
   --accent:#78a9cc; --accent-hover:#5d93ba; --accent-soft:rgba(120,169,204,.16); --accent-ring:rgba(120,169,204,.30);
-  --today-bg:rgba(120,169,204,.10);
-  --quiz-bg:rgba(217,155,46,.16); --quiz-bd:#d99b2e; --quiz-tx:#f5d896;
-  --exam-bg:rgba(204,92,86,.18); --exam-bd:#d66e68; --exam-tx:#f5c2bf;
-  --holiday-bg:rgba(114,181,154,.16); --holiday-bd:#72b59a; --holiday-tx:#a2d9c2;
+  --accent-bd:rgba(120,169,204,.30);
+  --today-bg:rgba(120,169,204,.09);
+  --p-bg:#25211c; --p-bd:#3a332a; --p-tx:#cfc6b8;
+  --proj:#78a9cc; --proj-soft:#25211c; --proj-bd:#3a332a; --proj-tx:#cfc6b8;
+  --proj-hbg:#78a9cc; --proj-hbd:#78a9cc; --proj-htx:#151310;
+  --quiz-bg:rgba(217,155,46,.16); --quiz-bd:#d99b2e; --quiz-edge:rgba(217,155,46,.34); --quiz-tx:#f5d896; --quiz-pill:#b57b16;
+  --exam-bg:rgba(204,92,86,.18); --exam-bd:#d66e68; --exam-edge:rgba(214,110,104,.34); --exam-tx:#f5c2bf; --exam-pill:#b04540;
   --ok:#72b59a; --ok-soft:rgba(114,181,154,.14); --ok-tx:#8ecab2; --ok-bd:rgba(114,181,154,.28);
   --warn:#d99b2e; --warn-soft:rgba(217,155,46,.14); --warn-tx:#ecc36c; --warn-bd:rgba(217,155,46,.28);
   --err:#d66e68; --err-soft:rgba(214,110,104,.15); --err-tx:#f0a6a1; --err-bd:rgba(214,110,104,.30);
   --stu-bg:rgba(114,181,154,.15); --stu-tx:#8ecab2; --stu-bd:rgba(114,181,154,.28);
   --tea-bg:rgba(214,110,104,.15); --tea-tx:#f0a6a1; --tea-bd:rgba(214,110,104,.30);
-  --unk-bg:#25211c; --unk-tx:#cfc6b8; --unk-bd:#433b31;
+  --auth-bg:rgba(120,169,204,.16); --auth-tx:#a2c6df; --auth-bd:rgba(120,169,204,.32);
+  --shadow-xs:0 1px 2px rgba(0,0,0,.35); --shadow-sm:0 2px 8px rgba(0,0,0,.32);
+  --shadow-md:0 6px 20px rgba(0,0,0,.44); --shadow-lg:0 22px 54px rgba(0,0,0,.62);
+  --glass-bar:rgba(28,25,21,.94); --glass-sub:rgba(21,19,16,.94);
+  --gh-bg:#1a1713; --gh-tx:#9d9384; --dc-bg:#1a1713;
 }
+
+html.theme-switching *,html.theme-switching *::before,html.theme-switching *::after{transition:none!important}
 html,body{min-height:100%}
-body{background:var(--bg);color:var(--tx);font:14.5px/1.5 var(--font);-webkit-font-smoothing:antialiased}
+body{background:var(--bg);color:var(--tx);font:var(--body-size)/1.5 var(--font);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--accent);text-decoration:none}
+
 button,.btn{
-  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;
-  font-size:13px;font-weight:500;line-height:1.2;padding:6px 11px;border-radius:var(--radius-sm);
-  border:1px solid var(--line-strong);background:var(--panel);color:var(--tx);cursor:pointer;white-space:nowrap;
+  appearance:none;-webkit-appearance:none;
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  font-size:13px;font-weight:500;line-height:1.2;
+  padding:5.5px 10.5px;border-radius:var(--radius-sm);
+  border:1px solid var(--line-strong);background:var(--panel);color:var(--tx);
+  cursor:pointer;white-space:nowrap;
+  transition:background .08s ease,border-color .08s ease,color .08s ease,transform .06s ease;
 }
+button:active:not(:disabled),.btn:active{transform:scale(.98)}
 button:hover:not(:disabled),.btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.48;cursor:not-allowed}
 button.on,button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 button.on:hover:not(:disabled),button.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
-button:disabled{opacity:.5;cursor:not-allowed}
+button.soft{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+button.soft:hover:not(:disabled){background:var(--accent-ring);border-color:var(--accent-bd)}
+button.ghost{border-color:transparent;background:transparent;color:var(--dim)}
+button.ghost:hover:not(:disabled){background:var(--hover);color:var(--tx);border-color:transparent}
+.ic{width:15px;height:15px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ic-xs{width:13px;height:13px}
 
-/* Sticky top chrome + single-line prep/QA strip */
-#hub-chrome{position:sticky;top:0;z-index:30;background:var(--panel);border-bottom:1px solid var(--line);box-shadow:var(--shadow-xs)}
-.topbar{max-width:var(--max-w);margin:0 auto;min-height:52px;padding:6px 16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.brand{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
-.brand-mark{width:26px;height:26px;border-radius:var(--radius-sm);background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
-.brand h1{font-size:14.5px;font-weight:650;letter-spacing:-.01em;white-space:nowrap}
-.nav{display:inline-flex;align-items:center;gap:2px;background:var(--subtle);border:1px solid var(--line);border-radius:var(--radius);padding:2px}
-.nav button{border:none;background:transparent;color:var(--dim);padding:5px 9px;border-radius:calc(var(--radius) - 2px)}
-.nav button:hover{background:var(--hover);color:var(--tx)}
-.nav button.on{background:var(--panel);color:var(--tx);font-weight:600;box-shadow:var(--shadow-xs)}
-.search-wrap{flex:1 1 150px;min-width:140px;max-width:230px;position:relative;margin-left:auto}
-.search-wrap input{width:100%;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--subtle);font-size:13px}
-.search-wrap input:focus{background:var(--panel);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring);outline:none}
-.top-actions{display:inline-flex;align-items:center;gap:6px}
+/* ==================== TOP CHROME (52px) ==================== */
+#hub-chrome{
+  position:sticky;top:0;z-index:30;
+  background:var(--panel);
+  border-bottom:1px solid var(--line);
+  box-shadow:var(--shadow-xs);
+}
+.topbar{
+  max-width:var(--max-w);margin:0 auto;
+  min-height:50px;padding:6px 20px;
+  display:flex;align-items:center;gap:8px;
+}
+.brand{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;cursor:pointer;user-select:none}
+.brand-mark{
+  width:25px;height:25px;border-radius:var(--radius-sm);
+  background:var(--accent);
+  color:#fff;display:grid;place-items:center;flex:0 0 auto;
+}
+.brand h1{font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.sandbox-tag{
+  display:none;font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;
+  background:var(--subtle);color:var(--dim);border:1px solid var(--line);
+}
+.sandbox-tag.show{display:inline-flex;align-items:center;gap:3px}
 
-.prep-strip{background:var(--subtle);border-top:1px solid var(--line)}
-.prep-strip-inner{max-width:var(--max-w);margin:0 auto;padding:5px 20px;display:flex;align-items:center;gap:10px;font-size:12.5px;overflow-x:auto;white-space:nowrap}
-.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-size:12px;font-weight:500}
-.pill.ok{background:var(--ok-soft);color:var(--ok-tx);border-color:var(--ok-bd)}
-.pill.warn{background:var(--warn-soft);color:var(--warn-tx);border-color:var(--warn-bd)}
-.pill.err{background:var(--err-soft);color:var(--err-tx);border-color:var(--err-bd)}
-.pill.stu{background:var(--stu-bg);color:var(--stu-tx);border-color:var(--stu-bd)}
-.pill.tea{background:var(--tea-bg);color:var(--tea-tx);border-color:var(--tea-bd)}
-.pill.unk{background:var(--unk-bg);color:var(--unk-tx);border-color:var(--unk-bd)}
-.mono{font-family:var(--mono);font-size:11.5px}
+#hub-primary-nav{
+  display:inline-flex;align-items:center;gap:1px;
+  background:var(--subtle);border:1px solid var(--line);
+  border-radius:var(--radius);padding:2px;flex:0 0 auto;
+}
+#hub-primary-nav button{
+  border:none;background:transparent;color:var(--dim);
+  padding:5px 10px;border-radius:calc(var(--radius) - 2px);font-size:13px;font-weight:500;gap:5px;
+}
+#hub-primary-nav button:hover:not(:disabled){background:var(--hover);color:var(--tx)}
+#hub-primary-nav button.on{background:var(--panel);color:var(--tx);font-weight:600;box-shadow:var(--shadow-xs)}
+.nav-cnt{
+  font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums;
+  padding:0.5px 5.5px;border-radius:999px;background:var(--hover);color:var(--dim);
+}
+.nav-cnt.urgent{background:var(--err-soft);color:var(--err-tx)}
+.nav-cnt.warn{background:var(--warn-soft);color:var(--warn-tx)}
 
-main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
-.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
-.toolbar-group{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.course-dot{width:8px;height:8px;border-radius:999px;display:inline-block;flex:0 0 auto}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;box-shadow:var(--shadow-xs)}
+.search-wrap{position:relative;flex:1 1 125px;max-width:215px;min-width:104px;margin:0 auto;display:flex;align-items:center}
+.search-wrap .search-ic{position:absolute;left:9px;color:var(--muted);pointer-events:none}
+#q{
+  width:100%;height:32px;padding:0 40px 0 28px;
+  border:1px solid var(--line);border-radius:var(--radius-sm);
+  background:var(--subtle);color:var(--tx);font-size:13px;
+}
+#q::placeholder{color:var(--muted)}
+#q:focus{background:var(--panel);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring);outline:none}
+.search-right{position:absolute;right:5px;display:flex;align-items:center;gap:3px}
+#q-clear{display:none;width:20px;height:20px;padding:0;border-radius:5px;border:none;background:var(--hover);color:var(--dim);font-size:13px}
+#q-clear.show{display:inline-flex}
+.kbd-hint{font:600 10.5px var(--mono);color:var(--muted);padding:1px 5px;border-radius:4px;border:1px solid var(--line-strong);background:var(--panel);pointer-events:none}
 
-/* Calendar grid */
-.cal-grid{display:grid;gap:10px}
-.cal-grid.cols-5{grid-template-columns:repeat(5,minmax(0,1fr))}
-.cal-grid.cols-7{grid-template-columns:repeat(7,minmax(0,1fr))}
-.cal-grid.cols-1{grid-template-columns:1fr}
-@media (max-width:900px){.cal-grid.cols-5,.cal-grid.cols-7{grid-template-columns:1fr}}
-.day-col{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px;min-height:170px;display:flex;flex-direction:column;gap:8px}
-.day-col.today{background:var(--today-bg);border-color:var(--accent)}
-.day-head{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:6px}
-.day-head strong{font-size:13.5px}
-.day-head span{font-size:12px;color:var(--dim)}
-.holiday-banner{background:var(--holiday-bg);border-left:3px solid var(--holiday-bd);color:var(--holiday-tx);padding:6px 8px;border-radius:var(--radius-sm);font-size:12.5px;font-weight:600}
-.lesson-card{width:100%;border:1px solid var(--line);border-left:4px solid var(--course-color,var(--accent));background:var(--panel-elev);border-radius:var(--radius-sm);padding:9px 10px;cursor:pointer;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;text-align:left;white-space:normal;overflow-wrap:anywhere}
-.lesson-card:hover{border-color:var(--accent);box-shadow:var(--shadow-sm)}
-.lesson-card.kind-quiz{background:var(--quiz-bg);border-color:var(--quiz-bd);color:var(--quiz-tx)}
-.lesson-card.kind-exam{background:var(--exam-bg);border-color:var(--exam-bd);color:var(--exam-tx)}
-.lesson-meta{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;color:var(--dim)}
-.lesson-title{font-size:13px;font-weight:600;line-height:1.35}
-.tag-row{display:flex;flex-wrap:wrap;gap:4px}
-.mini-tag{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--subtle);border:1px solid var(--line);color:var(--tx-2)}
+#bar{margin-left:0;display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.course-seg{display:inline-flex;align-items:center;background:var(--subtle);border:1px solid var(--line);border-radius:var(--radius-sm);padding:2px;gap:1px}
+.course-seg button{border:none;background:transparent;padding:3.5px 7.5px;border-radius:calc(var(--radius-sm) - 2px);font-size:12px;font-weight:600;color:var(--muted);gap:4px}
+.course-seg button.on{background:var(--panel);color:var(--tx);box-shadow:var(--shadow-xs)}
+.course-seg button .cd{width:7px;height:7px;border-radius:50%;opacity:.32}
+.course-seg button.on .cd{opacity:1}
 
-/* Lists & grids */
-.stack{display:flex;flex-direction:column;gap:10px}
-.row-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elev);flex-wrap:wrap}
-.row-main{display:flex;flex-direction:column;gap:3px;min-width:220px;flex:1}
-.muted{color:var(--dim);font-size:12.5px}
-.empty{text-align:center;padding:34px 16px;color:var(--dim);border:1px dashed var(--line-strong);border-radius:var(--radius)}
-.two-col{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
-@media (max-width:860px){.two-col{grid-template-columns:1fr}}
+.pop-anchor{position:relative;display:inline-flex;align-items:center}
+.popover{
+  position:absolute;top:calc(100% + 7px);right:0;z-index:80;
+  background:var(--panel-elev);border:1px solid var(--line-strong);
+  border-radius:11px;box-shadow:var(--shadow-lg);padding:6px;min-width:215px;
+}
+.pop-item{width:100%;justify-content:flex-start;gap:8px;border:none;background:transparent;color:var(--tx);padding:7px 10px;border-radius:7px;font-size:13px;font-weight:500}
+.pop-item:hover:not(:disabled){background:var(--hover);color:var(--tx);border-color:transparent}
+.pop-item .pi-r{margin-left:auto;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+.pop-item .pi-badge{margin-left:auto;font-size:11px;font-weight:700;padding:1px 6.5px;border-radius:999px;background:var(--warn-soft);color:var(--warn-tx);border:1px solid var(--warn-bd)}
+.pop-sep{height:1px;background:var(--line);margin:4px 6px}
+.pop-head{padding:5px 9px 4px;font-size:11.5px;font-weight:700;color:var(--muted);display:flex;align-items:center;justify-content:space-between}
+.filter-popover{width:min(500px,calc(100vw - 24px));padding:12px 14px;display:grid;gap:10px}
+.filterrow{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.filterrow b{flex:0 0 100%;color:var(--dim);font-size:11.5px;font-weight:700}
+.filterrow button{font-size:12px;padding:4px 8.5px}
 
-/* Modal */
-.modal-backdrop{position:fixed;inset:0;background:rgba(15,13,10,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
-.modal-backdrop.open{display:flex}
-.modal{background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);width:100%;max-width:680px;max-height:85vh;overflow-y:auto;padding:18px}
-.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:10px}
-.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
-.field label{font-size:12.5px;color:var(--dim);font-weight:500}
-.field input,.field select,.field textarea{padding:7px 9px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--panel-elev)}
-.toast{position:fixed;bottom:18px;right:18px;background:var(--tx);color:var(--panel);padding:8px 14px;border-radius:var(--radius-sm);font-size:13px;display:none;z-index:60}
-.toast.show{display:block}
+.fb-trigger{padding:4.5px 8.5px;font-size:12.5px;border-color:var(--line);color:var(--tx-2);gap:5px}
+.fb-trigger.has{border-color:var(--line-strong);background:var(--panel);color:var(--tx-2);font-weight:500}
+.fb-trigger.has:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+#status{padding:6px 6px;border-color:transparent;background:transparent;color:var(--dim)}
+#status:hover{background:var(--hover);border-color:transparent}
+#status .sdot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+#status .sdot.busy{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.rebuild-btn{padding:4.5px 8.5px;font-size:12.5px;gap:4px;white-space:nowrap;border-color:var(--line);color:var(--tx-2)}
+.rebuild-btn.stale{border-color:var(--warn-bd);background:var(--warn-soft);color:var(--warn-tx);font-weight:600}
+.rebuild-btn.busy .ic{animation:spin 1s linear infinite}
+
+/* ==================== MAIN WORKSPACE ==================== */
+main{max-width:var(--max-w);margin:0 auto;padding:12px 20px 80px}
+.stale{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;border-radius:var(--radius);font-size:13px;background:var(--warn-soft);border:1px solid var(--warn-bd);color:var(--warn-tx)}
+.stale .stale-actions{margin-left:auto;display:flex;gap:6px}
+.stale button{border-color:currentColor;color:inherit;background:transparent}
+.active-filter-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:6px 11px;border-radius:8px;background:var(--accent-soft);border:1px solid var(--accent-bd);font-size:12.5px;color:var(--accent)}
+.active-filter-strip button{margin-left:auto;padding:2.5px 9px;font-size:12px}
+
+/* ==================== CALENDAR STICKY SUB-CHROME (QA BAR + WEEK STRIP) ==================== */
+.cal-sticky{
+  position:sticky;top:var(--hub-chrome-height,50px);z-index:22;
+  background:var(--bg);
+  margin:0 0 12px;padding:6px 0 7px;
+  border-bottom:1px solid var(--line);
+  display:flex;flex-direction:column;gap:5px;
+}
+/* 1-row (max 2-row) sticky QA / 14-day prep bar */
+#calendar-preparation{
+  display:flex;align-items:center;gap:8px;
+  padding:4.5px 9px;border-radius:var(--radius-sm);
+  background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow-xs);
+}
+.prep-lead{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font-size:12px;font-weight:600;color:var(--tx-2)}
+.prep-cnt{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;background:var(--subtle);border:1px solid var(--line);color:var(--dim)}
+.prep-cnt.urgent{background:var(--err-soft);border-color:var(--err-bd);color:var(--err-tx)}
+.prep-chips{
+  flex:1;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  max-height:58px;overflow-y:auto;scrollbar-width:thin;
+}
+.calopchip{
+  display:inline-flex;align-items:center;gap:5px;padding:2.5px 7.5px;
+  border:1px solid var(--line);border-radius:6px;background:var(--subtle);
+  cursor:pointer;font-size:12px;max-width:100%;line-height:1.25;
+}
+.calopchip:hover{border-color:var(--accent);background:var(--accent-soft)}
+.calopchip b{font-size:10.5px;color:#fff;border-radius:4px;padding:1px 5px;flex:0 0 auto}
+.calopchip .d{font-variant-numeric:tabular-nums;font-weight:700;flex:0 0 auto}
+.calopchip .n{max-width:19ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx-2)}
+.calopchip .s{font-size:10.5px;font-weight:700;padding:0.5px 5.5px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--dim);flex:0 0 auto}
+.calopchip.urg-critical .s,.calopchip.urg-overdue .s{background:var(--err-soft);border-color:var(--err-bd);color:var(--err-tx)}
+.calopchip.urg-warning .s{background:var(--warn-soft);border-color:var(--warn-bd);color:var(--warn-tx)}
+.prep-acts{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px}
+.prep-acts button{padding:3.5px 8.5px;font-size:12px}
+
+.cal-week-row{display:flex;align-items:center;gap:8px}
+.calnav{display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
+.calnav::-webkit-scrollbar{display:none}
+.calnav a{
+  flex:0 0 auto;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;
+  padding:2.5px 7.5px;border-radius:var(--radius-sm);border:1px solid transparent;
+  color:var(--dim);cursor:pointer;
+}
+.calnav a:hover{background:var(--panel);border-color:var(--line);color:var(--tx)}
+.calnav a.now{background:var(--accent);color:#fff;font-weight:600}
+
+/* ==================== CALENDAR GRID ==================== */
+.wk{
+  margin-bottom:20px;
+  scroll-margin-top:calc(var(--hub-chrome-height,50px) + var(--hub-calendar-nav-height,76px) + 12px);
+}
+.wkbar{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 3px 6px}
+.wkbar .n{font-family:var(--font-display);font-size:var(--wk-size);font-weight:600;letter-spacing:-.01em;display:inline-flex;align-items:center;gap:6px}
+.wkbar .n-now{font-family:var(--font);font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;background:var(--accent);color:#fff}
+.wkbar .r{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.wkbar .u{margin-left:auto;display:flex;gap:14px;flex-wrap:wrap}
+.wkbar .cu{font-size:11.5px;font-weight:500;color:var(--dim)}
+.wkbar .cu b{font-weight:600;margin-right:3px}
+
+.grid-scroll{overflow-x:auto;border-radius:var(--radius-lg);box-shadow:var(--shadow-sm)}
+.grid{display:grid;min-width:680px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden}
+.grid>div{padding:6px 10px;border-bottom:1px solid var(--line);min-width:0}
+.grid>div.last{border-bottom:none}
+.grid .gh{background:var(--gh-bg);font-size:var(--gh-size);font-weight:600;color:var(--gh-tx);letter-spacing:var(--gh-ls);text-transform:var(--gh-tt);padding:7px 10px;border-left:1px solid var(--col-line);display:flex;align-items:center;gap:6px}
+.grid .gh.gh-date{border-left:none;border-right:1px solid var(--line);color:var(--dim)}
+.grid .dc{font-variant-numeric:tabular-nums;cursor:pointer;background:var(--dc-bg);border-right:1px solid var(--line);padding:6.5px 9px;display:flex;flex-direction:column;justify-content:flex-start;gap:1px}
+.grid .dc:hover{background:var(--accent-soft)}
+.grid .dc-top{display:flex;align-items:center;gap:4px}
+.grid .dc b{font-family:var(--font-display);font-size:13.5px;font-weight:600;line-height:1.25}
+.grid .dc em{font-style:normal;font-size:11.5px;color:var(--dim);line-height:1.2}
+.grid .dc:hover b{color:var(--accent)}
+.grid .dc.td{background:var(--today-bg);box-shadow:inset 3px 0 0 var(--accent)}
+.td-badge{font-family:var(--font);font-size:9.5px;font-weight:600;color:#fff;background:var(--accent);padding:0.5px 4px;border-radius:3.5px;line-height:1.25}
+.swap{display:inline-block;margin-top:3px;font-size:9.5px;font-weight:600;padding:0.5px 4.5px;border-radius:4px;background:var(--warn-soft);color:var(--warn-tx);border:1px solid var(--warn-bd);line-height:1.25;align-self:flex-start}
+.grid .cc{border-left:1px solid var(--col-line);display:flex;flex-direction:column;gap:3px;justify-content:flex-start}
+.grid .cc.td{background:var(--today-bg)}
+
+/* Lesson Row (Top-Aligned, Single-Line + Cohesive High-Contrast Quiz / Exam) */
+.grp{display:flex;gap:6px;align-items:flex-start;padding:1.5px 3px;margin:0 -3px;border-radius:var(--radius-sm)}
+.grp+.grp{margin-top:1.5px}
+.grp.is-quiz{
+  background:var(--quiz-bg);border:1px solid var(--quiz-edge,var(--quiz-bd));
+  border-left:3px solid var(--quiz-bd);
+  padding:3.5px 6px;margin:1px -4px;border-radius:var(--radius-sm);
+}
+.grp.is-quiz .pill .t,.grp.is-quiz .pill .t i{font-weight:600;color:var(--quiz-tx)!important}
+.grp.is-exam{
+  background:var(--exam-bg);border:1px solid var(--exam-edge,var(--exam-bd));
+  border-left:3px solid var(--exam-bd);
+  padding:3.5px 6px;margin:1px -4px;border-radius:var(--radius-sm);
+}
+.grp.is-exam .pill .t,.grp.is-exam .pill .t i{font-weight:600;color:var(--exam-tx)!important}
+.assess-tag{
+  flex:0 0 auto;font-size:9.5px;font-weight:700;letter-spacing:.03em;color:#fff;
+  padding:1px 4.5px;border-radius:3.5px;line-height:1.3;margin-right:2px;
+}
+.assess-tag.quiz{background:var(--quiz-pill)}
+.assess-tag.exam{background:var(--exam-pill)}
+
+.grp .p{
+  flex:0 0 auto;font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums;
+  padding:1px 5px;border-radius:4px;line-height:1.3;margin-top:2px;
+  background:var(--p-bg);color:var(--p-tx);
+  border:1px solid var(--p-bd);
+}
+.grp.is-quiz .p,.grp.is-exam .p{background:var(--panel);border-color:var(--line);color:var(--tx-2)}
+.grp .segs{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.grp-acts{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;padding-top:1px}
+
+.proj-btn{
+  height:21px;padding:0 6px;border-radius:4.5px;font-size:11px;font-weight:500;gap:3px;
+  border:1px solid var(--proj-bd);background:var(--proj-soft);color:var(--proj-tx);
+}
+.proj-btn:hover{background:var(--proj-hbg);border-color:var(--proj-hbd);color:var(--proj-htx)}
+.proj-btn.idle{padding:0 3.5px;border-color:transparent;background:transparent;color:var(--muted);opacity:.26}
+.grp:hover .proj-btn.idle{opacity:.78;border-color:var(--line);background:var(--subtle)}
+.proj-btn.idle:hover{border-color:var(--proj-bd);background:var(--proj-soft);color:var(--proj-tx);opacity:1}
+
+.calfb{
+  width:20px;height:20px;padding:0;border-radius:4.5px;font-size:11.5px;font-weight:500;
+  border:1px solid transparent;background:transparent;color:var(--muted);opacity:.34;
+}
+.grp:hover .calfb,.calfb:focus-visible{opacity:1;border-color:var(--line);background:var(--panel)}
+.calfb:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.calfb.saved{opacity:1;background:var(--ok-soft);border-color:var(--ok-bd);color:var(--ok-tx)}
+
+.pill{display:flex;align-items:center;gap:4px;padding:1.5px 4px;margin:0 -3px;border-radius:5px;cursor:pointer;line-height:1.35}
+.pill:hover{background:var(--accent-soft)}
+.grp.is-quiz .pill:hover,.grp.is-exam .pill:hover{background:rgba(127,127,127,.09)}
+.pill .t{flex:1;min-width:0;font-size:var(--lesson-size);color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill .t i{font-style:normal;font-weight:600}
+.pill.todo .t{color:var(--dim)}
+.pill-miss{flex:0 0 auto;font-size:10px;font-weight:500;padding:0 4px;border-radius:3.5px;background:var(--panel);border:1px dashed var(--line-strong);color:var(--dim)}
+
+.pill.pin{
+  display:inline-flex;align-items:center;gap:4px;max-width:100%;
+  padding:0.5px 3px;margin:1px 0 0 -2px;border-radius:4px;
+  background:transparent;border:none;
+}
+.pill.pin:hover{background:var(--warn-soft)}
+.pill.pin .t{font-size:11.5px;color:var(--dim);font-weight:500}
+.ptag{display:inline-block;flex:0 0 auto;font-size:9.5px;font-weight:600;padding:0 4px;margin-right:4px;vertical-align:1px;border-radius:3px;background:var(--warn-soft);color:var(--warn-tx);border:1px solid var(--warn-bd)}
+
+.calopline{
+  display:inline-flex;align-items:center;gap:3px;align-self:flex-start;
+  margin-top:1px;padding:1.5px 6.5px;border-radius:5px;font-size:10.5px;font-weight:700;
+  background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-bd);cursor:pointer;
+}
+.calopline.state-printed{background:var(--ok-soft);color:var(--ok-tx);border-color:var(--ok-bd)}
+.calopline.state-missing,.calopline.state-stale{background:var(--warn-soft);color:var(--warn-tx);border-color:var(--warn-bd)}
+
+.nada{color:var(--muted);font-size:12.5px;opacity:.55}
+.calendar-day-closure{
+  display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+  min-height:38px;padding:6px 12px!important;
+  background:repeating-linear-gradient(-45deg,var(--subtle),var(--subtle) 7px,var(--bg) 7px,var(--bg) 14px);
+}
+.calendar-day-closure.kind-exam{
+  background:repeating-linear-gradient(-45deg,var(--exam-bg),var(--exam-bg) 8px,var(--panel) 8px,var(--panel) 16px);
+}
+.calendar-day-closure.kind-exam .calendar-closure-label{color:var(--exam-tx)}
+.calendar-closure-label{font-size:13.5px;font-weight:600;color:var(--tx-2)}
+.calendar-closure-note{font-size:12px;color:var(--dim)}
+.calendar-closure-inline{padding:3px 6px;border-radius:6px;background:var(--subtle);border:1px dashed var(--line-strong)}
+.calendar-event-material{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+
+/* Instant Hover Preview Card (replaces slow native title tooltip!) */
+#hover-card{
+  display:none;position:fixed;z-index:120;pointer-events:none;
+  width:min(420px,calc(100vw - 24px));
+  background:var(--panel-elev);border:1px solid var(--line-strong);
+  border-radius:11px;box-shadow:var(--shadow-lg);padding:10px 13px;
+}
+#hover-card.show{display:block}
+.hc-top{display:flex;align-items:center;gap:6px;margin-bottom:5px;font-size:12px;color:var(--dim)}
+.hc-title{font-size:14.5px;font-weight:700;line-height:1.4;color:var(--tx);word-break:break-word}
+.hc-meta{margin-top:6px;padding-top:6px;border-top:1px solid var(--line);display:grid;gap:3px;font-size:12px;color:var(--dim)}
+.hc-meta b{color:var(--tx-2);font-weight:600}
+.hc-meta .hc-proj{color:var(--proj);font-weight:600}
+
+/* ==================== RECENT PUBLICATIONS (14/30/90d + FUZZY CATEGORY) ==================== */
+.recent-bar{
+  display:flex;flex-direction:column;gap:8px;
+  margin-bottom:12px;padding:10px 13px;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow-xs);
+}
+.recent-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.recent-pills{display:inline-flex;align-items:center;gap:2px;background:var(--subtle);border:1px solid var(--line);border-radius:8px;padding:2px}
+.recent-pills button{border:none;background:transparent;padding:4.5px 11px;border-radius:6px;font-size:13px;color:var(--dim);font-weight:600}
+.recent-pills button.on{background:var(--panel);color:var(--accent);font-weight:700;box-shadow:var(--shadow-xs)}
+.recent-custom{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.recent-custom[hidden]{display:none}
+.recent-bar input,.recent-bar select{height:31px;padding:0 9px;border:1px solid var(--line-strong);border-radius:7px;background:var(--subtle);color:var(--tx);font-size:13px}
+.recent-bar input[type=number]{width:70px}
+.recent-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.recent-cats{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding-top:7px;border-top:1px solid var(--line)}
+.cat-label{font-size:12px;font-weight:700;color:var(--dim);margin-right:3px}
+.cat-pill{
+  padding:3.5px 10px;border-radius:999px;font-size:12.5px;font-weight:600;gap:5px;
+  border:1px solid var(--line-strong);background:var(--subtle);color:var(--tx-2);
+}
+.cat-pill:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.cat-pill.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.cat-pill .ccnt{font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
+.cat-pill.on .ccnt{opacity:.92}
+.recent-error{color:var(--err-tx);font-size:12.5px;font-weight:600}
+.recent-error:empty{display:none}
+.sr-only-select{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+.date-bucket{margin-bottom:16px}
+.date-bucket-head{display:flex;align-items:center;gap:8px;margin:0 2px 7px;font-size:13.5px;font-weight:600;color:var(--tx-2);font-variant-numeric:tabular-nums}
+.date-bucket-head .db-dot{width:7.5px;height:7.5px;border-radius:50%;background:var(--accent)}
+.date-bucket-head .db-sub{font-size:12px;font-weight:500;color:var(--dim)}
+.date-bucket-head .db-line{flex:1;height:1px;background:var(--line)}
+
+.search-group{margin:7px 0;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden;box-shadow:var(--shadow-xs)}
+.search-group:hover{border-color:var(--line-strong)}
+.search-group.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.search-group>summary{cursor:pointer;padding:10px 14px;display:flex;gap:10px;align-items:center;list-style:none}
+.search-group>summary::-webkit-details-marker{display:none}
+.search-group>summary::before{content:'▸';color:var(--muted);font-size:12px;width:13px;text-align:center}
+.search-group[open]>summary::before{content:'▾';color:var(--accent)}
+.search-group .group-copy{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.group-title{font-size:15px;font-weight:600;color:var(--tx)}
+.group-meta{font-size:12px;color:var(--dim)}
+.quick-ed{display:inline-flex;align-items:center;gap:4.5px;margin-left:4px;flex:0 0 auto}
+.ed-btn{padding:3px 9px;border-radius:6px;font-size:12px;font-weight:700;line-height:1.25;border:1px solid var(--line-strong);background:var(--subtle);color:var(--tx-2)}
+.ed-btn.stu{background:var(--stu-bg);border-color:var(--stu-bd);color:var(--stu-tx)}
+.ed-btn.stu:hover{background:var(--ok);border-color:var(--ok);color:#fff}
+.ed-btn.tea{background:var(--tea-bg);border-color:var(--tea-bd);color:var(--tea-tx)}
+.ed-btn.tea:hover{background:var(--exam-pill);border-color:var(--exam-pill);color:#fff}
+.ed-btn.gen:hover{background:var(--accent);border-color:var(--accent);color:#fff}
+.group-count{white-space:nowrap;font-size:12px;font-weight:600;color:var(--dim);padding:2.5px 9px;border-radius:999px;background:var(--subtle);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.group-files{padding:4px 13px 11px;border-top:1px solid var(--line);background:var(--subtle)}
+.group-file{display:flex;gap:9px;align-items:center;padding:8px 11px;margin-top:6px;border-radius:8px;background:var(--panel);border:1px solid var(--line)}
+.group-file-copy{flex:1;min-width:0}
+.group-file-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.group-file-copy b{font-size:13px;font-weight:600}
+.group-file-name{font-size:12.5px;color:var(--tx-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;margin-top:1px}
+.group-file-extra{margin-top:3px;font-size:11.5px;color:var(--dim)}
+.group-file-extra summary{cursor:pointer;display:inline;color:var(--muted)}
+.group-file button{flex-shrink:0;padding:4.5px 10px;font-size:12.5px}
+.publication-children{padding:4px 12px 9px 22px;border-top:1px solid var(--line);background:var(--subtle)}
+.publication-children>.search-group{box-shadow:none;margin:6px 0}
+.publication-children .group-title{font-size:14px}
+.publication-children>details>summary{padding:8.5px 12px}
+.publication-folder>summary .group-title{font-weight:600}
+
+.fold{margin-top:7px}
+.fold>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--tx-2);padding:6.5px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel);list-style:none;user-select:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::before{content:'▸ ';color:var(--muted)}
+.fold[open]>summary::before{content:'▾ ';color:var(--accent)}
+
+/* ==================== TODAY VIEW ==================== */
+.day-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;padding:11px 15px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-xs)}
+.day-bar-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.day-bar h2{font-family:var(--font-display);font-size:17px;font-weight:600;display:flex;align-items:center;gap:7px}
+.daynav{display:inline-flex;align-items:center;gap:4px}
+.daynav input[type=date]{height:31px;padding:0 8px;border:1px solid var(--line-strong);border-radius:7px;background:var(--subtle);color:var(--tx);font-size:13px}
+.daynav button{height:31px;padding:0 9px}
+.density-seg{display:inline-flex;background:var(--panel);border:1px solid var(--line-strong);border-radius:7px;padding:1.5px;gap:1px}
+.density-seg button{border:none;background:transparent;padding:3px 9px;border-radius:5px;font-size:12px;color:var(--dim)}
+.density-seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:700}
+
+.course{margin-bottom:18px}
+.chead{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:700;font-size:15.5px}
+.dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
+.lesson{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c-fg,var(--accent));border-radius:var(--radius);padding:12px 15px;margin-bottom:10px;box-shadow:var(--shadow-xs)}
+.lesson.is-quiz{background:var(--quiz-bg);border-color:var(--quiz-edge,var(--quiz-bd));border-left-color:var(--quiz-bd)}
+.lesson.is-exam{background:var(--exam-bg);border-color:var(--exam-edge,var(--exam-bd));border-left-color:var(--exam-bd)}
+.lesson.is-quiz .focus i{color:var(--quiz-tx)!important}
+.lesson.is-exam .focus i{color:var(--exam-tx)!important}
+.lesson.noclass{opacity:.6;border-left-color:var(--muted)}
+.lhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.per{font-weight:600;font-size:12.5px;padding:2.5px 8px;border-radius:5px;background:var(--c-soft,var(--accent-soft));color:var(--c-fg,var(--accent));border:1px solid var(--c-bd,var(--accent-bd))}
+.tm{color:var(--dim);font-size:12.5px;font-variant-numeric:tabular-nums}
+.focus{font-weight:600;font-size:14.5px;flex:1;min-width:180px}
+.phase{color:var(--dim);font-size:11.5px;padding:1.5px 7px;border-radius:5px;background:var(--subtle);border:1px solid var(--line)}
+.fbbtn{font-size:12.5px;padding:4.5px 10px}
+.fbbtn.saved{background:var(--ok-soft);border-color:var(--ok-bd);color:var(--ok-tx);font-weight:600}
+.day-proj-btn{font-size:12.5px;padding:4.5px 10px;border-color:var(--proj-bd);background:var(--proj-soft);color:var(--proj-tx);font-weight:600}
+.day-proj-btn:hover{background:var(--proj-hbg);border-color:var(--proj-hbd);color:var(--proj-htx)}
+.day-proj-btn.idle{font-size:12px;padding:4.5px 8.5px;border-color:transparent;background:transparent;color:var(--dim);font-weight:500}
+.day-proj-btn.idle:hover{background:var(--hover);border-color:var(--line);color:var(--tx)}
+
+.journal-box{margin:0 0 8px;padding:8px 11px;border-radius:7px;background:var(--ok-soft);border:1px solid var(--ok-bd);font-size:13px;display:grid;gap:3px}
+.journal-box.has-issue{background:var(--warn-soft);border-color:var(--warn-bd)}
+.journal-line{display:flex;gap:8px;white-space:pre-wrap}
+.journal-line b{flex:0 0 64px;font-size:12px;color:var(--tx-2)}
+
+.kindrow{display:flex;gap:9px;align-items:flex-start;padding:6.5px 0;border-top:1px solid var(--line)}
+.kindrow:first-of-type{border-top:none;padding-top:1px}
+.klabel{flex:0 0 74px;color:var(--dim);font-size:12.5px;font-weight:600;padding-top:5px}
+.files{display:flex;gap:6.5px;flex-wrap:wrap;flex:1;min-width:0}
+.f{display:inline-flex;align-items:center;gap:5.5px;padding:5px 10px;border:1px solid var(--line-strong);border-radius:7px;background:var(--subtle);cursor:pointer;font-size:13px;max-width:100%}
+.f:hover{border-color:var(--accent);background:var(--accent-soft)}
+.f .tag{font-size:10.5px;font-weight:700;padding:1px 5.5px;border-radius:4px;background:var(--panel);border:1px solid var(--line);color:var(--dim)}
+.f .tag.stu{background:var(--stu-bg);color:var(--stu-tx);border-color:var(--stu-bd)}
+.f .tag.tea{background:var(--tea-bg);color:var(--tea-tx);border-color:var(--tea-bd)}
+.f .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:44ch;font-weight:500}
+.f .rv{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:4px;color:var(--muted)}
+.f .rv:hover{background:var(--panel);color:var(--accent)}
+.auth-badge{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:var(--auth-bg);color:var(--auth-tx);border:1px solid var(--auth-bd);white-space:nowrap}
+.auth-badge.primary{background:var(--ok-soft);color:var(--ok-tx);border-color:var(--ok-bd)}
+
+/* ==================== OPS & QA VIEW ==================== */
+.ops-head-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.ops-kpi-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.kpi-chip{display:inline-flex;align-items:baseline;gap:7px;padding:7px 13px;border-radius:9px;background:var(--panel);border:1px solid var(--line);border-left:3.5px solid var(--kpi-c,var(--line-strong));box-shadow:var(--shadow-xs)}
+.kpi-chip span{font-size:12.5px;color:var(--dim);font-weight:600}
+.kpi-chip b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.ops-head-acts{display:flex;gap:7px;align-items:center}
+
+.qa-report{margin-bottom:14px;padding:13px 15px;border-radius:var(--radius);background:var(--panel);border:1px solid var(--line-strong);box-shadow:var(--shadow-xs)}
+.qa-report.status-pass{border-left:4px solid var(--ok)}.qa-report.status-warn{border-left:4px solid var(--warn)}.qa-report.status-fail{border-left:4px solid var(--err)}
+.qa-report-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.qa-report-head h3{font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:7px}
+.qa-sys-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.qa-sys-tile{padding:9px 11px;border-radius:8px;background:var(--subtle);border:1px solid var(--line)}
+.qa-sys-tile .st-top{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:2px}
+.qa-sys-tile .st-name{font-size:13px;font-weight:700}
+.qa-sys-tile .st-cnt{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.qa-sys-tile .st-fail{margin-top:4px;font-size:11.5px;color:var(--err-tx);word-break:break-word}
+.qa-sub{font-size:12.5px;color:var(--tx-2);margin:0 0 8px}
+.qa-err{font-size:13px;color:var(--err-tx);background:var(--err-soft);border:1px solid var(--err-bd);border-radius:7px;padding:7px 10px;margin:0 0 8px;word-break:break-word}
+.qa-note{font-size:11.5px;color:var(--dim);margin-top:8px}
+
+.oplist{display:grid;gap:10px}
+.opcard{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line-strong);border-radius:var(--radius);padding:12px 15px;box-shadow:var(--shadow-xs)}
+.opcard.critical{border-left-color:var(--err)}.opcard.warning{border-left-color:var(--warn)}.opcard.ready{border-left-color:var(--accent)}.opcard.done{border-left-color:var(--ok)}.opcard.overdue{border-left-color:var(--exam-pill)}
+.optop{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.opdate{font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;padding:1.5px 7.5px;border-radius:5px;background:var(--subtle);border:1px solid var(--line)}
+.opcourse{font-size:11px;font-weight:600;color:#fff;border-radius:5px;padding:2px 7px}
+.opname{font-weight:700;font-size:14.5px;flex:1;min-width:180px}
+.opbadge{font-size:11.5px;font-weight:700;border-radius:999px;padding:2.5px 9px;background:var(--subtle);border:1px solid var(--line);white-space:nowrap}
+.opbadge.critical,.opbadge.overdue{background:var(--err-soft);color:var(--err-tx);border-color:var(--err-bd)}
+.opbadge.warning{background:var(--warn-soft);color:var(--warn-tx);border-color:var(--warn-bd)}
+.opbadge.ready{background:var(--auth-bg);color:var(--auth-tx);border-color:var(--auth-bd)}
+.opbadge.done{background:var(--ok-soft);color:var(--ok-tx);border-color:var(--ok-bd)}
+.opmeta{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.opmeta span{padding:1.5px 7.5px;border-radius:5px;background:var(--subtle);border:1px solid var(--line)}
+.opact{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+.opact button{font-size:12.5px;padding:5.5px 11px}
+.ops-empty{color:var(--dim);padding:18px;border:1px dashed var(--line-strong);border-radius:var(--radius);background:var(--panel);font-size:13.5px}
+
+/* ==================== BOOKLETS & LIBRARY ==================== */
+.bkhead{display:flex;align-items:center;gap:8px;margin:0 0 8px 2px}
+.bkhead .n{font-family:var(--font-display);font-size:var(--wk-size);font-weight:600}
+.bkhead .r{font-size:12.5px;color:var(--dim)}
+.bkgrid{display:grid;grid-template-columns:166px 78px 1fr 1fr;min-width:660px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden;box-shadow:var(--shadow-sm)}
+.bkgrid>div{padding:8.5px 12px;border-bottom:1px solid var(--line);min-width:0}
+.bkgrid>div.last{border-bottom:none}
+.bkgrid .gh{background:var(--subtle);font-size:12px;font-weight:700;color:var(--dim);padding:8px 12px}
+.bkgrid .sc{font-weight:700;font-size:13.5px;border-right:1px solid var(--line);background:var(--subtle)}
+.bkgrid .kd{font-size:12.5px;color:var(--dim);font-weight:600;border-right:1px solid var(--line);white-space:nowrap}
+.bk{padding:5.5px 8.5px;margin:-3px -5px;border-radius:7px;cursor:pointer;border:1px solid transparent}
+.bk:hover{background:var(--accent-soft);border-color:var(--accent-bd)}
+.bk .bn{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bk .bm{font-size:11.5px;color:var(--dim);margin-top:1.5px;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:5px}
+.bk .rv{margin-left:auto;opacity:.55;padding:1px 4px;border-radius:4px}
+.bk .rv:hover{opacity:1;color:var(--accent);background:var(--panel)}
+.fold .bkgrid{margin-top:8px}
+.old-badge{display:inline-block;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;background:var(--subtle);border:1px solid var(--line-strong);color:var(--dim);margin-top:3px}
+
+.lib-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.quickkinds{display:flex;gap:5.5px;flex-wrap:wrap}
+.quickkinds button{border-radius:999px;padding:4.5px 11px;font-size:12.5px}
+.pacing-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin-bottom:18px}
+.pcard{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--c-fg,var(--accent));border-radius:var(--radius);padding:12px 14px;box-shadow:var(--shadow-xs);display:flex;flex-direction:column;gap:7px}
+.pcard-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.pcard-course{font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.pcard-name{font-size:13.5px;font-weight:600;cursor:pointer;word-break:break-word}
+.pcard-name:hover{color:var(--accent)}
+.pcard-acts{display:flex;gap:6px;margin-top:auto}
+.libsection{margin:0 0 20px}
+.libhead{display:flex;gap:8px;align-items:baseline;margin:0 2px 7px}
+.libhead h2{font-size:15px;font-weight:600}
+.libhead span{color:var(--dim);font-size:12.5px}
+table.res{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow-xs)}
+table.res td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:middle}
+table.res tr:first-child td{border-top:none}
+table.res tr:hover{background:var(--hover)}
+.c-badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 7px;border-radius:5px;color:#fff;white-space:nowrap}
+.k-badge{font-size:11.5px;color:var(--dim);white-space:nowrap;padding:1.5px 6.5px;border-radius:4px;background:var(--subtle);border:1px solid var(--line)}
+.nm2{font-size:14px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nm2:hover{color:var(--accent)}
+.path{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60ch;display:block;font-family:var(--mono);margin-top:1.5px}
+.hint{color:var(--dim);font-size:13px;margin:2px 0 9px}
+.count{color:var(--dim);font-size:12.5px;font-variant-numeric:tabular-nums}
+.empty{color:var(--dim);font-size:14px;padding:22px;text-align:center;background:var(--panel);border:1px dashed var(--line-strong);border-radius:var(--radius)}
+
+/* ==================== MODALS & INSPECTOR & TOAST ==================== */
+.modalbg{display:none;position:fixed;inset:0;background:rgba(24,20,15,.46);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:100;align-items:center;justify-content:center;padding:18px}
+.modalbg.show{display:flex}
+.modal{width:min(620px,100%);max-height:90vh;overflow:auto;background:var(--panel-elev);border:1px solid var(--line-strong);border-radius:14px;box-shadow:var(--shadow-lg);padding:20px 22px}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.modal h2{font-size:17px;font-weight:600}
+.modal .sub{color:var(--dim);font-size:13px;margin-bottom:13px}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.field{display:grid;gap:5px}.field.full{grid-column:1/-1}
+.field label{font-size:12.5px;font-weight:600;color:var(--tx-2)}
+.field select,.field input,.field textarea{font-size:14px;padding:8.5px 10.5px;border:1px solid var(--line-strong);border-radius:8px;background:var(--subtle);color:var(--tx);width:100%}
+.field select:focus,.field input:focus,.field textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring);outline:none;background:var(--panel)}
+.field textarea{min-height:84px;resize:vertical}
+#fbactual{min-height:124px}#fbissues{min-height:98px}
+#fblegacybody{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55;padding:8px 2px 0;color:var(--tx-2)}
+.gflist{display:grid;gap:8px;margin-top:11px}
+.gfitem{padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--subtle)}
+.gfitem .gftop{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--dim);margin-bottom:3px}
+.gfitem .gftext{font-size:13.5px;margin-top:2px;white-space:pre-wrap}
+.gfhigh{font-weight:600;color:var(--warn-tx);background:var(--warn-soft);padding:0.5px 5.5px;border-radius:4px;border:1px solid var(--warn-bd)}
+.modalact{display:flex;justify-content:flex-end;gap:8px;margin-top:15px;flex-wrap:wrap}
+#feedbackaction{z-index:115}#feedbackaction .modal{width:min(480px,100%)}#feedbackaction [hidden]{display:none}
+
+#file-inspector{display:none;position:fixed;right:16px;bottom:16px;z-index:95;width:min(440px,calc(100vw - 32px));background:var(--panel-elev);border:1px solid var(--line-strong);border-radius:13px;box-shadow:var(--shadow-lg);padding:14px 16px}
+#file-inspector.show{display:block}
+.fi-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+.fi-badge{font-size:11px;font-weight:700;padding:2px 7.5px;border-radius:999px;background:var(--warn-soft);color:var(--warn-tx);border:1px solid var(--warn-bd)}
+.fi-badge.proj{background:var(--proj-soft);color:var(--proj);border-color:var(--proj-bd)}
+.fi-name{font-size:14px;font-weight:700;word-break:break-word;margin-bottom:4px}
+.fi-path{font-size:11.5px;font-family:var(--mono);color:var(--dim);word-break:break-all;padding:6px 8px;border-radius:7px;background:var(--subtle);border:1px solid var(--line);margin-bottom:9px}
+.fi-acts{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+
+#toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,8px);background:#221e19;color:#efeae0;padding:8px 15px;border-radius:9px;font-size:13px;font-weight:500;box-shadow:var(--shadow-md);opacity:0;pointer-events:none;z-index:130;transition:opacity .16s ease,transform .16s ease}
+html[data-resolved-theme="dark"] #toast{background:#efeae0;color:#1f1d1a}
+#toast.s{opacity:.96;transform:translate(-50%,0)}
+
+@media(max-width:1040px){
+  .topbar{flex-wrap:wrap;gap:6px;padding:6px 12px}
+  .search-wrap{order:3;flex:1 1 100%;max-width:none;margin:0}
+  #bar{margin-left:auto}
+  .qa-sys-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pacing-cards{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  main{padding:8px 10px 60px}
+  .fgrid{grid-template-columns:1fr}.field.full{grid-column:auto}
+}
+@media print{
+  #hub-chrome,.cal-sticky,#toast,#file-inspector,#hover-card{display:none!important}
+  main{padding:0;max-width:none}.wk{break-inside:avoid;margin-bottom:12px}
+  body{background:#fff}.grid{box-shadow:none}
+}
+#bar .lang-btn{padding:4.5px 8px;font-size:12px;font-weight:600;border-color:var(--line);color:var(--tx-2)}
 </style>
+
+<style id="th-course-vars"></style>
 </head>
 <body>
-<header id="hub-chrome">
-  <div class="topbar">
-    <div class="brand" id="brand-home">
-      <span class="brand-mark">TH</span>
-      <h1 id="workspace-title">TeachingHub</h1>
+<div id="hub-chrome">
+  <header class="topbar">
+    <div class="brand" onclick="setView('cal')" title="教学资料检索台">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h5"/>
+        </svg>
+      </div>
+      <h1 id="brand-title">检索台</h1>
+      <span id="sandbox-tag" class="sandbox-tag">预览</span>
     </div>
-    <nav class="nav" id="primary-nav">
-      <button data-tab="calendar" class="on" id="nav-calendar"></button>
-      <button data-tab="search" id="nav-search"></button>
-      <button data-tab="recent" id="nav-recent"></button>
-      <button data-tab="operations" id="nav-operations"></button>
+
+    <nav id="hub-primary-nav" class="primarynav" aria-label="主要导航">
+      <button class="on" aria-pressed="true" disabled>教学日历</button>
+      <button aria-pressed="false" disabled>最近发布</button>
+      <button aria-pressed="false" disabled>WS/HW 合册</button>
+      <button aria-pressed="false" disabled>准备 &amp; QA</button>
     </nav>
+
     <div class="search-wrap">
-      <input id="global-search" type="search" autocomplete="off">
+      <svg class="ic search-ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="q" placeholder="搜索课题 / 关键词…" autocomplete="off" aria-label="搜索教学资料">
+      <div class="search-right">
+        <button id="q-clear" type="button" onclick="clearSearch()" title="清空">×</button>
+        <span class="kbd-hint">/</span>
+      </div>
     </div>
-    <div class="top-actions">
-      <a class="btn" id="btn-projection" href="/projection"></a>
-      <button id="btn-lang" type="button"></button>
-      <button id="btn-theme" type="button"></button>
-      <button id="btn-rebuild" type="button"></button>
-    </div>
-  </div>
-  <div class="prep-strip">
-    <div class="prep-strip-inner" id="prep-strip"></div>
-  </div>
-</header>
 
-<main id="app-main"></main>
-
-<div class="modal-backdrop" id="modal-backdrop" role="dialog" aria-modal="true">
-  <div class="modal" id="modal-body"></div>
+    <div id="bar" role="group" aria-label="课程与工具"><button id="rebuild" type="button" class="rebuild-btn" onclick="triggerRebuild()" title="重建索引（⌘⇧R）">重建索引</button></div>
+  </header>
 </div>
-<div class="toast" id="toast"></div>
 
-<script src="/search.js"></script>
+<main>
+  <div id="stale"></div>
+  <div id="active-filters"></div>
+  <div id="view"></div>
+</main>
+
+<div id="hover-card" role="tooltip" aria-hidden="true"></div>
+<div id="toast"></div>
+<script src="/adapter.js"></script>
 <script>
-(function () {
-  'use strict';
+let D=null, O=null, MB={}, SB={}, SWAP={}, FB={}, PROJ={}, COURSES=[], CN={}, mode='cal',
+    view='cal', cur='', openMenu='', filtersOpen=false, dayLayout='course';
+let locale='zh-CN', I18N_UI={}, PREVIEW_SANDBOX=false;
 
-  function formatLocalIsoDate(d) {
-    const dt = d instanceof Date ? d : new Date();
-    const y = String(dt.getFullYear()).padStart(4, '0');
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const day = String(dt.getDate()).padStart(2, '0');
-    return y + '-' + m + '-' + day;
+const FALLBACK_ZH_UI={
+  page_title:'教学资料检索台', brand:'检索台', preview_tag:'预览',
+  nav_cal:'教学日历', nav_recent:'最近发布', nav_book:'WS/HW 合册', nav_ops:'准备 & QA',
+  nav_primary_aria:'主要导航', search_placeholder:'搜索课题 / 关键词…', search_aria:'搜索教学资料',
+  clear:'清空', bar_aria:'课程与工具', course_filter_aria:'课程筛选',
+  feedback:'反馈', feedback_menu_title:'课程总体反馈',
+  rebuild:'重建索引', rebuilding:'重建中…', rebuild_title:'重建索引（⌘⇧R）',
+  more:'更多 ▾', more_aria:'更多功能', more_title:'今日课次、资料库、外观切换',
+  today_lessons:'今日课次', lessons_unit:'节', library_pacing:'资料库与 Pacing',
+  theme_mode:'明暗模式', theme_light:'浅色', theme_dark:'深色', theme_auto:'跟随系统',
+  theme_light_toast:'浅色外观', theme_dark_toast:'深色外观', theme_auto_toast:'跟随系统外观',
+  lang_btn:'EN', lang_title:'切换界面语言', classic_link:'经典界面',
+  migrating_toast:'该视图将在后续步骤迁移',
+  status_checking:'校对中', status_building:'重建中', status_fresh:'索引最新', status_stale:'资料变动', status_error:'校对失败',
+  status_tip_suffix:'点击重新校对磁盘', materials_count:'{count} 份资料', indexed_at:'索引于',
+  stale_title:'资料有变动', stale_desc:'当前索引可能已过期。', dismiss:'忽略',
+  filter_prefix:'筛选：', filter_clear:'清除', filter_course:'课程：', filter_none:'无',
+  prep_14d:'14天准备', prep_all:'全部', prep_empty:'暂无待打印特殊材料',
+  this_week:'本周', date_col:'日期', today_short:'今', today_badge:'今天',
+  click_day_title:'点击查看当日资料', no_regular_classes:'无常规排课',
+  select_course:'请在顶部开启至少一门课程', no_schedule:'暂无排课',
+  proj_btn:'投屏', proj_launch_btn:'启动投屏', proj_unlinked:'暂未关联投屏课件',
+  pill_miss:'待补', no_slides_yet:'尚未关联课件', hc_linked_file:'关联文件：', hc_proj:'可一键投屏：',
+  day_timeline:'时间轴', day_course:'按课程', day_no_class:'当日无课', go_date:'前往',
+  pinned:'置顶', pacing_fold:'课程 Pacing 进度表与单元计划（展开）',
+  rebuild_done:'索引已重建完成', rebuild_fail:'重建失败', rebuild_err:'重建异常',
+  load_fail:'资料读取失败：', jump_day_toast:'暂无课件，已跳转当天资料',
+  fb_btn_title:'授课与材料记录（后续步骤迁入）', fb_btn_label:'记录',
+  week_label:'Week ', weekdays:['周日','周一','周二','周三','周四','周五','周六'],
+  timetable_suffix:' 课表', projection_page:'投屏控制台'
+};
+
+function t(key, vars){
+  const val = (I18N_UI && Object.prototype.hasOwnProperty.call(I18N_UI, key)) ? I18N_UI[key] : FALLBACK_ZH_UI[key];
+  if (Array.isArray(val)) return val;
+  let out = String(val !== undefined ? val : key);
+  if (vars && typeof vars === 'object') {
+    for (const [k, v] of Object.entries(vars)) out = out.split('{' + k + '}').join(String(v));
   }
-
-  function createLessonModalController() {
-    let seq = 0;
-    let active = null;
-    return {
-      open(courseId, lessonId) {
-        seq += 1;
-        active = { seq, courseId: String(courseId || ''), lessonId: String(lessonId || '') };
-        return { ...active };
-      },
-      close() {
-        seq += 1;
-        active = null;
-        return seq;
-      },
-      isCurrent(token) {
-        return Boolean(
-          active &&
-          token &&
-          active.seq === token.seq &&
-          active.courseId === token.courseId &&
-          active.lessonId === token.lessonId
-        );
-      },
-      current() {
-        return active ? { ...active } : null;
+  return out;
+}
+function weekdaysArr(){
+  const w = t('weekdays');
+  return Array.isArray(w) && w.length === 7 ? w : FALLBACK_ZH_UI.weekdays;
+}
+async function loadUiLocale(lang){
+  const target = lang === 'en' ? 'en' : 'zh-CN';
+  try {
+    const r = await fetch('/i18n/' + target + '.json', { cache: 'no-store' });
+    if (r.ok) {
+      const data = await r.json();
+      if (data && data.ui && typeof data.ui === 'object') {
+        I18N_UI = data.ui;
+        locale = target;
       }
-    };
+    }
+  } catch (_) {}
+  if (!Object.keys(I18N_UI).length) {
+    locale = 'zh-CN';
+    I18N_UI = { ...FALLBACK_ZH_UI };
   }
+  try { localStorage.setItem('th-locale', locale); } catch (_) {}
+  if (document.documentElement) document.documentElement.lang = locale;
+  syncStaticChrome();
+}
+function syncStaticChrome(){
+  document.title = t('page_title');
+  const bt = $('#brand-title'); if (bt) bt.textContent = t('brand');
+  const brand = document.querySelector('.brand'); if (brand) brand.title = t('page_title');
+  const stag = $('#sandbox-tag'); if (stag) stag.textContent = t('preview_tag');
+  const nav = $('#hub-primary-nav'); if (nav) nav.setAttribute('aria-label', t('nav_primary_aria'));
+  const qi = $('#q'); if (qi) { qi.placeholder = t('search_placeholder'); qi.setAttribute('aria-label', t('search_aria')); }
+  const qc = $('#q-clear'); if (qc) qc.title = t('clear');
+  const bar = $('#bar'); if (bar) bar.setAttribute('aria-label', t('bar_aria'));
+}
+async function toggleLang(){
+  const next = locale === 'zh-CN' ? 'en' : 'zh-CN';
+  await loadUiLocale(next);
+  if (D) render();
+}
 
-  const lessonModalCtrl = createLessonModalController();
+const HOL='(^|[^a-z-])holiday(?!\\s*re-?entry)';
+const NOCLASS=new RegExp('\\bno class\\b|\\bschool exam\\b|放假|无课|不上课|'+HOL,'i');
+const isNoClass=s=>NOCLASS.test((s.focus||'')+' '+(s.phase||''));
+function DEFAULT_F(){return {courses:new Set(COURSES.map(c=>c.id)), kinds:new Set(), aud:'', arch:false, src:false};}
+let F={courses:new Set(), kinds:new Set(), aud:'', arch:false, src:false};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const js=s=>esc(JSON.stringify(s));
+const cssId=id=>window.TeachingHubAdapter?window.TeachingHubAdapter.sanitizeCssIdent(id):String(id||'').replace(/[^A-Za-z0-9_-]/g,'-');
 
-  const state = {
-    locale: localStorage.getItem('th-locale') || '',
-    dict: {},
-    tab: 'calendar',
-    index: null,
-    searchCatalog: null,
-    preparedSearch: [],
-    operations: null,
-    qa: null,
-    stale: false,
-    // Calendar filters
-    calMode: 'week',
-    calAnchor: formatLocalIsoDate(),
-    selectedCourse: '',
-    hideWeekends: true,
-    // Search filters
-    query: '',
-    searchAudience: '',
-    searchKinds: [],
-    includeSource: false,
-    includeArchive: false,
-    // Recent filters
-    recentDays: 30,
-    recentFilter: ''
+const ICONS={
+  proj:'<svg class="ic ic-xs" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><polygon points="10 7.5 15 10 10 12.5 10 7.5" fill="currentColor" stroke="none"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+  filter:'<svg class="ic ic-xs" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+  folder:'<svg class="ic ic-xs" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+  qa:'<svg class="ic ic-xs" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+  refresh:'<svg class="ic ic-xs" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></svg>',
+  print:'<svg class="ic ic-xs" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>'
+};
+
+/* ---- Theme (Warm Paper Light / Dark) ---- */
+const _sp0=new URLSearchParams(location.search);
+const _sysDark=window?.matchMedia?window.matchMedia('(prefers-color-scheme:dark)'):null;
+let themePref=(()=>{try{return _sp0.get('theme')||localStorage.getItem('th-ui-theme')||'auto';}catch(_){return 'auto';}})();
+function resolvedTheme(){return (themePref==='light'||themePref==='dark')?themePref:(_sysDark&&_sysDark.matches?'dark':'light');}
+function applyTheme(){
+  const root=document?.documentElement;
+  root?.classList?.add?.('theme-switching');
+  if(themePref==='light'||themePref==='dark')root?.setAttribute?.('data-theme',themePref);
+  else root?.removeAttribute?.('data-theme');
+  root?.setAttribute?.('data-resolved-theme',resolvedTheme());
+  if(root)void root.offsetWidth;
+  root?.classList?.remove?.('theme-switching');
+}
+function cycleTheme(){
+  themePref=themePref==='auto'?'light':themePref==='light'?'dark':'auto';
+  try{localStorage.setItem('th-ui-theme',themePref);}catch(_){}
+  applyTheme(); openMenu=''; if(D)render();
+  toast(themePref==='dark'?t('theme_dark_toast'):themePref==='light'?t('theme_light_toast'):t('theme_auto_toast'));
+}
+_sysDark?.addEventListener?.('change',()=>{if(themePref==='auto')applyTheme();});
+applyTheme();
+
+function injectCourseVars(rawIndex){
+  const el=document.getElementById('th-course-vars');
+  if(!el||!window.TeachingHubAdapter)return;
+  const vars=window.TeachingHubAdapter.courseCssVars(rawIndex);
+  const decls=Object.entries(vars).map(([k,v])=>`${k}:${v};`).join('');
+  el.textContent=decls?`:root{${decls}}`:'';
+}
+
+/* ---- Local civil date (preserves timezone rollover fix from OSS classic) ---- */
+function formatLocalIsoDate(d){
+  const dt=d instanceof Date?d:new Date();
+  const y=String(dt.getFullYear()).padStart(4,'0');
+  const m=String(dt.getMonth()+1).padStart(2,'0');
+  const day=String(dt.getDate()).padStart(2,'0');
+  return y+'-'+m+'-'+day;
+}
+function todayISO(){if(O&&O.today)return O.today;return formatLocalIsoDate();}
+
+let toastTimer=null;
+function toast(msg){const e=$('#toast');if(!e)return;e.textContent=msg;e.className='s';if(typeof clearTimeout==='function')clearTimeout(toastTimer);if(typeof setTimeout==='function')toastTimer=setTimeout(()=>e.className='',2200);}
+function renderBarOnly(){if(!D)return;$('#bar').innerHTML=renderBar();}
+function toggleMenu(name,ev){if(ev)ev.stopPropagation();openMenu=openMenu===name?'':name;filtersOpen=openMenu==='filter';renderBarOnly();}
+document?.addEventListener?.('click',()=>{if(openMenu||filtersOpen){openMenu='';filtersOpen=false;renderBarOnly();}});
+
+/* ---- Safe redirect helper for Step 2/3 views still hosted in /classic ---- */
+function openClassicView(targetView, extra){
+  toast(t('migrating_toast'));
+  const params=new URLSearchParams();
+  if(targetView)params.set('view',targetView);
+  if(extra&&typeof extra==='object'){
+    for(const [k,v] of Object.entries(extra)){if(v!==undefined&&v!==null&&v!=='')params.set(k,String(v));}
+  }
+  const url='/classic'+(params.toString()?'?'+params.toString():'');
+  setTimeout(()=>{location.href=url;},160);
+}
+
+/* ---- Safe read-only preview via OSS /api/file (no /api/open or /api/reveal) ---- */
+function openFile(rel){
+  if(!rel)return;
+  const url='/api/file?rel='+encodeURIComponent(rel);
+  window.open(url,'_blank','noopener');
+}
+
+/* ---- Assessment / Non-Regular Lesson Classifier ---- */
+function lessonKind(s){
+  if(!s)return 'regular';
+  const k=String(s.kind||'').toLowerCase();
+  if(k==='exam')return 'exam';
+  if(k==='quiz')return 'quiz';
+  const f=String(s.focus||''), p=String(s.phase||''), aid=String(s.assessment_id||''), txt=f+' '+p;
+  if(typeof s.assessment_minutes==='number'&&s.assessment_minutes>0){
+    if(/\bquiz\b|小测|测验|checkpoint/i.test(txt)&&!/mock|exam|midterm|final/i.test(txt))return 'quiz';
+    return 'exam';
+  }
+  if(!/^folded\b|review|strategy|复习|策略|讲评|correction|reflection/i.test(f)){
+    if(/\bmini[- ]?mock\b|\btimed[- ]?mock\b|\bmock\s*\d*\b|\bmidterm\s*exam\b|\bfinal\s*exam\b|\bschool\s*exam\b/i.test(f))return 'exam';
+    if(/\bquiz\s*\d*|\bpop\s*quiz\b|\bcheckpoint\b|\bdiagnostic\b|\bplacement\b|小测|测验/i.test(f))return 'quiz';
+  }
+  return 'regular';
+}
+
+function projectionForLesson(s){
+  if(!s)return null;
+  if(s.projection_rel)return {rel:s.projection_rel,label:s.projection_label||t('proj_btn')};
+  return null;
+}
+function launchProjection(scheduleId,ev){
+  if(ev)ev.stopPropagation();
+  location.href='/projection';
+}
+
+/* ---- Instant Hover Full-Title Card ---- */
+let hoverScrollY=0;
+function showHoverCard(el,scheduleId,segIdx){
+  const card=$('#hover-card'), s=SB[scheduleId];
+  if(!card||!s)return;
+  const seg=lessonSegs(s)[segIdx]||'';
+  const full=calendarTranslateStatus(seg);
+  const mat=materialForSeg(s,seg);
+  const proj=projectionForLesson(s);
+  const kind=lessonKind(s);
+  const fb=FB[s.id];
+  const badge=kind==='exam'?'<span class="assess-tag exam">EXAM</span>':kind==='quiz'?'<span class="assess-tag quiz">QUIZ</span>':'';
+  let meta='';
+  meta+=mat?`<div><b>${esc(t('hc_linked_file'))}</b>${esc(mat.name)}</div>`:`<div style="color:var(--warn-tx)">${esc(t('no_slides_yet'))}</div>`;
+  if(proj)meta+=`<div class="hc-proj">${esc(t('hc_proj'))}${esc(proj.label)}</div>`;
+  if(fb&&fb.actual_taught)meta+=`<div>${esc(fb.actual_taught.slice(0,90))}</div>`;
+  card.innerHTML=`<div class="hc-top"><span class="c-badge" style="background:var(--${cssId(s.course)})">${esc(s.course)}</span><b>${esc(s.period||'')}</b>${s.time?`<span>${esc(s.time)}</span>`:''}<span>${esc(s.date)}</span>${badge}</div><div class="hc-title">${esc(full)}</div><div class="hc-meta">${meta}</div>`;
+  card.classList.add('show');
+  card.setAttribute('aria-hidden','false');
+  hoverScrollY=window.scrollY;
+  positionHoverCard(el,card);
+}
+function positionHoverCard(el,card){
+  if(!el||!card)return;
+  const r=el.getBoundingClientRect(), cw=card.offsetWidth||360, ch=card.offsetHeight||120;
+  let left=Math.min(Math.max(12,r.left),window.innerWidth-cw-12);
+  let top=r.bottom+8;
+  if(top+ch>window.innerHeight-12)top=Math.max(12,r.top-ch-8);
+  card.style.left=Math.round(left)+'px';
+  card.style.top=Math.round(top)+'px';
+}
+function hideHoverCard(){
+  const card=$('#hover-card');
+  if(card){card.classList.remove('show');card.setAttribute('aria-hidden','true');}
+}
+window?.addEventListener?.('scroll',()=>{if(Math.abs(window.scrollY-hoverScrollY)>18)hideHoverCard();},{passive:true});
+
+/* ---- Calendar helpers ---- */
+function cur_q(){return ($('#q')&&$('#q').value)||'';}
+function calendarScheduledDates(){ensureScheduleIndex();return SCHED_DATES_CACHE||[];}
+function nearestDay(from){const days=calendarScheduledDates();return days.find(d=>d>=from)||days[days.length-1]||from;}
+function shiftDay(dir){const days=calendarScheduledDates();const adj=dir<0?days.filter(d=>d<cur).pop():days.find(d=>d>cur);if(adj)cur=adj;}
+const tbase=x=>String(x||'').replace(/[a-d]$/i,''), audOK=(m,a)=>!a||m.audience===a||!m.audience, kindOK=(m,ks)=>!ks.size||ks.has(m.kind);
+function lessonSegs(s){return (s.focus||s.phase||'').replace(/\d+\s*min:\s*/g,'').split('|').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);}
+const CODE=/\d{1,2}\.\d{1,2}[A-D]?(?:\s*[\u2013-]\s*\d{1,2}\.\d{1,2}[A-D]?)?/g, NAMED=/^([^:：—·]{2,42})([:：—·][\s\S]+)$/, HASCODE=/\d{1,2}\.\d{1,2}/;
+function hl(x,c){
+  const e=esc(x), tint=tx=>`<i style="color:var(--${cssId(c)})">${tx}</i>`, tintCodes=tx=>tx.replace(CODE,tint);
+  const m=e.match(NAMED);
+  if(m&&!HASCODE.test(m[1])){const name=m[1].replace(/\s+$/,'');return tint(name)+(/\s$/.test(m[1])?' ':'')+tintCodes(m[2]);}
+  if(HASCODE.test(e))return tintCodes(e);
+  return e.length<=42?tint(e):e;
+}
+const MD=iso=>(+iso.slice(5,7))+'/'+(+iso.slice(8,10));
+function slidesOf(s){return (s.materials||[]).map(i=>MB[i]).filter(m=>m&&m.kind==='slides'&&m.ext!=='tex'&&m.status!=='archive');}
+function assessmentFilesOf(s){return (s.materials||[]).map(i=>MB[i]).filter(m=>m&&['quiz','exam'].includes(m.kind)&&m.ext==='pdf'&&m.status!=='archive');}
+const pickSlide=l=>l.find(m=>m.audience==='teacher')||l.find(m=>!m.audience)||l[0]||null;
+const pickAssessment=l=>l.find(m=>m.audience==='student')||l.find(m=>!m.audience)||l.find(m=>m.audience==='teacher')||null;
+function slideFor(s){return pickSlide(slidesOf(s));}
+function assessmentFor(s){return pickAssessment(assessmentFilesOf(s));}
+function slideForSeg(s,seg){
+  const ms=slidesOf(s);
+  if(!ms.length)return null;
+  const code=(seg.match(/\d{1,2}\.\d{1,2}[A-D]?/)||[])[0];
+  if(code){
+    let hit=ms.filter(m=>(m.topics||[]).includes(code));
+    if(!hit.length)hit=ms.filter(m=>(m.topics||[]).some(tp=>tbase(tp)===tbase(code)));
+    return hit.length?pickSlide(hit):null;
+  }
+  const ws=(seg.toLowerCase().match(/[a-z]{4,}/g)||[]);
+  if(ws.length){const hit=ms.filter(m=>{const n=(m.name+' '+m.rel).toLowerCase();return ws.every(w=>n.includes(w));});if(hit.length)return pickSlide(hit);}
+  return slideFor(s);
+}
+function materialForSeg(s,seg){
+  const lk=lessonKind(s);
+  if(lk==='exam'||lk==='quiz'){const af=assessmentFor(s);if(af)return af;}
+  return slideForSeg(s,seg)||((s.materials||[]).map(i=>MB[i]).find(m=>m&&m.status!=='archive'&&m.ext!=='tex')||null);
+}
+function openSeg(id,si){
+  const s=SB[id];if(!s)return;
+  const seg=lessonSegs(s)[si]||'';
+  const m=materialForSeg(s,seg);
+  if(m)openFile(m.rel);
+  else{cur=s.date;view='day';render();scrollTo(0,0);toast(t('jump_day_toast'));}
+}
+
+/* ---- Pre-indexed Lookup Caches ---- */
+let SCHED_BY_DATE=null, SCHED_DATES_CACHE=null, NON_TEACH_IDS=null;
+let CLOSURE_CACHE=new Map(), WHOLE_CLOSURE_CACHE=new Map(), TIMETABLE_CACHE=new Map();
+function invalidateDataCaches(){
+  SCHED_BY_DATE=null;SCHED_DATES_CACHE=null;NON_TEACH_IDS=null;
+  CLOSURE_CACHE.clear();WHOLE_CLOSURE_CACHE.clear();TIMETABLE_CACHE.clear();
+}
+function ensureScheduleIndex(){
+  if(SCHED_BY_DATE)return;
+  SCHED_BY_DATE=new Map();NON_TEACH_IDS=new Set();
+  for(const s of (D?.schedule||[])){
+    let arr=SCHED_BY_DATE.get(s.date);if(!arr){arr=[];SCHED_BY_DATE.set(s.date,arr);}
+    arr.push(s);
+    if(calendarNonTeachingRaw(s))NON_TEACH_IDS.add(s.id);
+  }
+  SCHED_DATES_CACHE=[...SCHED_BY_DATE.keys()].sort();
+}
+function scheduleRowsOnDate(iso){ensureScheduleIndex();return SCHED_BY_DATE.get(iso)||[];}
+function calJump(i){
+  teacherTookOverPosition();const week=document.getElementById('w'+i);if(!week)return;
+  const mon=week.getAttribute('data-mon');if(mon)calFocus=mon;
+  scrollWindowTo(week);
+}
+const CALENDAR_WEEKDAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function calendarCivilDate(iso,days){const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
+function calendarWeekday(iso){return new Date(iso+'T12:00:00Z').getUTCDay();}
+function calendarTimetableName(v){const s=String(v||'').trim(),cn={'周一':'Monday','周二':'Tuesday','周三':'Wednesday','周四':'Thursday','周五':'Friday','周六':'Saturday','周日':'Sunday','星期一':'Monday','星期二':'Tuesday','星期三':'Wednesday','星期四':'Thursday','星期五':'Friday','星期六':'Saturday','星期日':'Sunday'};if(cn[s])return cn[s];return CALENDAR_WEEKDAYS.find(d=>new RegExp('^'+d.slice(0,3),'i').test(s))||'';}
+function calendarTimetableDay(iso){
+  if(TIMETABLE_CACHE.has(iso))return TIMETABLE_CACHE.get(iso);
+  const ex=((D?.calendar_adjustments||{}).timetable_days||{})[iso];
+  const res=[ex,(SWAP||{})[iso],...scheduleRowsOnDate(iso).map(s=>s.swap)].map(calendarTimetableName).find(Boolean)||'';
+  TIMETABLE_CACHE.set(iso,res);return res;
+}
+function calendarNonTeachingRaw(s){
+  if(typeof s.assessment_minutes==='number'&&s.assessment_minutes>0)return false;
+  if(String(s.kind||'').toLowerCase()==='holiday')return true;
+  const p=String(s.phase||''),txt=String(s.focus||'')+' '+p;
+  if(/\bno[ -]?class\b|\bno regular class(?:es)?\b|\bschool exam\b|\bschool event\b|放假|无课|不上课/i.test(txt))return true;
+  if(/^(?:sports meeting|运动会|school field trip|midterm exam(?: period)?|final exam(?: period)?)$/i.test(p.trim()))return true;
+  if(/homework|re-?entry|pre[ -]holiday|post[ -]holiday|reactivation/i.test(txt))return false;
+  return /(?:^|[^a-z-])holiday\b|^运动会|^中秋|^国庆假期/i.test(txt);
+}
+function calendarNonTeaching(s){if(!s)return true;if(NON_TEACH_IDS)return NON_TEACH_IDS.has(s.id);return calendarNonTeachingRaw(s);}
+function calendarIsSchoolWeekend(iso){if(calendarWeekday(iso)!==0&&calendarWeekday(iso)!==6)return false;return !!calendarTimetableDay(iso)||scheduleRowsOnDate(iso).some(s=>!calendarNonTeaching(s));}
+function calendarDisplayWeek(iso){const m=calendarCivilDate(iso,-((calendarWeekday(iso)+6)%7));return calendarWeekday(iso)===0&&calendarIsSchoolWeekend(iso)?calendarCivilDate(m,7):m;}
+function calendarWeekMap(){
+  ensureScheduleIndex();
+  const rows=D?.schedule||[],dates=SCHED_DATES_CACHE||[],weeks=new Map();if(!dates.length)return weeks;
+  const keys=dates.map(calendarDisplayWeek).sort();
+  for(let mo=keys[0];mo<=keys[keys.length-1];mo=calendarCivilDate(mo,7)){
+    const days=new Map(),sun=calendarCivilDate(mo,-1),sat=calendarCivilDate(mo,5);
+    if(calendarIsSchoolWeekend(sun))days.set(sun,[]);
+    for(let i=0;i<5;i++)days.set(calendarCivilDate(mo,i),[]);
+    if(calendarIsSchoolWeekend(sat))days.set(sat,[]);
+    weeks.set(mo,days);
+  }
+  for(const row of rows){if(!F.courses.has(row.course))continue;const day=weeks.get(calendarDisplayWeek(row.date))?.get(row.date);if(day)day.push(row);}
+  return weeks;
+}
+function calendarTranslateStatus(v){return String(v||'').replace(/中秋[／/]秋假[／/]国庆假期/g,'Mid-Autumn / Autumn / National Day Holiday').replace(/运动会/g,'Sports Meeting').replace(/学校假期/g,'School Holiday').replace(/无排课/g,'No Scheduled Class').replace(/[（]/g,' (').replace(/[）]/g,')').replace(/、/g,', ');}
+function calendarDayEvent(iso){
+  if(CLOSURE_CACHE.has(iso))return CLOSURE_CACHE.get(iso);
+  const meta=(D&&D.calendar_adjustments)||{},sports=meta.sports_meeting||{};
+  let res=null;
+  if((sports.dates||[]).includes(iso))res={label:'Sports Meeting'+(sports.selection_state==='tentative'?' (Tentative)':''),kind:'event'};
+  else{
+    const cl=(meta.school_closures||[]).find(e=>e.start<=iso&&iso<=e.end);
+    if(cl)res={label:calendarTranslateStatus(cl.label)||'School Holiday',kind:cl.kind||'holiday'};
+    else{
+      const inact=scheduleRowsOnDate(iso).filter(calendarNonTeaching);
+      if(inact.length){const lbs=[...new Set(inact.map(calendarRowClosureLabel))];res={label:lbs.length===1?lbs[0]:'No Regular Classes',kind:'event'};}
+    }
+  }
+  CLOSURE_CACHE.set(iso,res);return res;
+}
+function calendarRowClosureLabel(r){const txt=String(r.focus||'')+' '+String(r.phase||'');if(/national day|国庆/i.test(txt))return 'National Day Holiday';if(/mid[ -]?autumn|中秋/i.test(txt))return 'Mid-Autumn Holiday';if(/autumn|秋假/i.test(txt))return 'Autumn Holiday';if(/new year|元旦/i.test(txt))return 'New Year Holiday';if(/sports meeting|运动会/i.test(txt))return 'Sports Meeting';if(/field trip/i.test(txt))return 'School Field Trip';if(/midterm/i.test(txt))return 'Midterm Exam Period';if(/final|mock/i.test(txt))return 'Final Exam / Mock Period';if(/holiday|放假/i.test(txt))return 'School Holiday';return 'No Regular Classes';}
+function calendarWholeDayClosure(iso){
+  if(WHOLE_CLOSURE_CACHE.has(iso))return WHOLE_CLOSURE_CACHE.get(iso);
+  const ev=calendarDayEvent(iso);
+  const res=ev&&!scheduleRowsOnDate(iso).some(s=>!calendarNonTeaching(s))?ev:null;
+  WHOLE_CLOSURE_CACHE.set(iso,res);return res;
+}
+function calendarClosureMarkup(ev){return `${ev.kind==='exam'?'<span class="assess-tag exam">EXAM</span>':''}<span class="calendar-closure-label">${esc(ev.label)}</span><span class="calendar-closure-note">${esc(t('no_regular_classes'))}</span>`;}
+function calendarEmptyCell(iso){const ev=calendarDayEvent(iso);return ev?`<div class="calendar-closure-inline">${calendarClosureMarkup(ev)}</div>`:'<span class="nada">—</span>';}
+function calendarOpsMarker(){return '';}
+function weekTag(s){const txt=String(s.focus||'')+' '+String(s.phase||'');if(calendarNonTeaching(s))return /exam/i.test(txt)?'Exam':/holiday|放假/i.test(txt)?'Holiday':'Event';if(/midterm review/i.test(txt))return 'Midterm Review';if(/final review/i.test(txt))return 'Final Review';if(/\bmock\b/i.test(txt))return 'Mock';return /review|repair|clinic|synthesis/i.test(txt)?'Review':'';}
+function calendarPinnedMaterials(s,segs){
+  const shown=new Set(segs.map(seg=>materialForSeg(s,seg)?.rel).filter(Boolean));
+  return (s.pinned||[]).map(id=>MB[id]).filter(m=>{
+    if(!m||m.course!==s.course||m.ext==='tex'||m.status==='archive'||m.status==='source')return false;
+    if(!m.rel||shown.has(m.rel))return false;
+    shown.add(m.rel);return true;
+  });
+}
+function calendarFeedbackButton(s){
+  return `<button class="calfb" type="button" onclick="event.stopPropagation();openClassicView('operations')" title="${esc(t('fb_btn_title'))}">✎</button>`;
+}
+function feedbackButton(s){
+  return `<button class="fbbtn" type="button" onclick="openClassicView('operations')" title="${esc(t('fb_btn_title'))}">${esc(t('fb_btn_label'))}</button>`;
+}
+function calendarLessonGroup(s,c){
+  const segs=lessonSegs(s), lk=lessonKind(s);
+  const lkCls=lk==='exam'?' is-exam':lk==='quiz'?' is-quiz':'';
+  const lkTag=lk==='exam'?'<span class="assess-tag exam">EXAM</span>':lk==='quiz'?'<span class="assess-tag quiz">QUIZ</span>':'';
+  const rows=segs.map((seg,si)=>{
+    const mat=materialForSeg(s,seg), cls=mat?'':'todo', text=calendarTranslateStatus(seg);
+    const tip=[text,mat?'→ '+mat.name:t('no_slides_yet')].join('\n');
+    return `<div class="pill ${cls}" onclick="openSeg(${s.id},${si})" onmouseenter="showHoverCard(this,${s.id},${si})" onmouseleave="hideHoverCard()" title="${esc(tip)}">${si===0?lkTag:''}<span class="t">${hl(text,c)}</span>${mat?'':`<span class="pill-miss">${esc(t('pill_miss'))}</span>`}</div>`;
+  }).join('')+calendarPinnedMaterials(s,segs).map(m=>
+    `<div class="pill pin" onclick="openFile(${js(m.rel)})" title="${esc(t('pinned')+'\n'+m.rel)}"><span class="t"><span class="ptag">${esc(t('pinned'))}</span>${esc(m.name)}</span></div>`).join('');
+  const proj=projectionForLesson(s);
+  const projHtml=proj
+    ?`<button type="button" class="proj-btn" data-proj-slot="${s.id}" data-lesson-id="${esc(s.lesson_id||'')}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_launch_btn')+'：'+proj.label)}">${ICONS.proj}<span>${esc(t('proj_btn'))}</span></button>`
+    :(lk==='regular'?`<button type="button" class="proj-btn idle" data-proj-slot="${s.id}" data-lesson-id="${esc(s.lesson_id||'')}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_unlinked'))}">${ICONS.proj}</button>`:'');
+  return `<div class="grp${lkCls}" data-schedule-id="${s.id}" data-course-id="${esc(s.course_id||c)}" data-lesson-id="${esc(s.lesson_id||'')}" style="--c-fg:var(--${cssId(c)});--c-soft:var(--${cssId(c)}-soft);--c-bd:var(--${cssId(c)}-bd)">
+    <span class="p">${esc(s.period||'—')}</span>
+    <div class="segs">${rows}</div>
+    <div class="grp-acts">${projHtml}${calendarFeedbackButton(s)}</div></div>`;
+}
+function calendarCourseCell(date,course,rows){
+  const taught=rows.filter(s=>!calendarNonTeaching(s)), inactive=rows.filter(calendarNonTeaching);
+  let html=taught.map(s=>calendarLessonGroup(s,course)).join('');
+  if(inactive.length)html+=`<div class="calendar-closure-inline">${calendarClosureMarkup({label:calendarDayEvent(date)?.label||calendarRowClosureLabel(inactive[0])})}</div>`;
+  if(!rows.length)html=calendarEmptyCell(date);
+  return html+calendarOpsMarker(date,course);
+}
+function renderStickyPrepBar(){
+  return `<div id="calendar-preparation" role="region" aria-label="${esc(t('prep_14d'))}"><span class="prep-lead">${ICONS.print}<span>${esc(t('prep_14d'))}</span></span><div class="prep-chips"><span class="count">${esc(t('prep_empty'))}</span></div><div class="prep-acts"><button class="soft" type="button" onclick="openClassicView('operations')">${esc(t('prep_all'))}</button><button type="button" onclick="openClassicView('operations')">${ICONS.qa}<span>QA</span></button></div></div>`;
+}
+function renderCal(){
+  const cs=COURSES.map(c=>c.id).filter(c=>F.courses.has(c));
+  if(!cs.length)return `<div class="empty">${esc(t('select_course'))}</div>`;
+  const weeks=[...calendarWeekMap().entries()].sort();
+  if(!weeks.length)return `<div class="empty">${esc(t('no_schedule'))}</div>`;
+  const td=todayISO(), tdMon=calendarDisplayWeek(td), wds=weekdaysArr();
+  let nav=`<div class="cal-sticky">${renderStickyPrepBar()}<div class="cal-week-row"><div class="calnav">`;
+  weeks.forEach(([mo,dm],i)=>{const ds=[...dm.keys()].sort();nav+=`<a class="${mo===tdMon?'now':''}" title="${esc(t('week_label')+(i+1)+' ('+MD(ds[0])+'–'+MD(ds[ds.length-1])+')')}" onclick="calJump(${i+1})">W${i+1}</a>`;});
+  nav+=`</div><button type="button" style="padding:3px 9px;font-size:12px;flex:0 0 auto" onclick="calFocus=calendarFocusDate();locateCalendar(true)">${esc(t('this_week'))}</button></div></div>`;
+
+  let h=nav;
+  weeks.forEach(([mo,dm],wi)=>{
+    const ds=[...dm.keys()].sort(), isNow=mo===tdMon;
+    const units=cs.map(c=>{
+      const rows=ds.flatMap(dt=>(dm.get(dt)||[]).filter(x=>x.course===c));
+      const us=[...new Set(rows.filter(x=>!weekTag(x)&&x.unit).map(x=>x.unit))].sort((a,b)=>a-b);
+      let tags=[...new Set(rows.map(weekTag).filter(Boolean))];
+      if(tags.some(tg=>!['Review','Holiday','Event'].includes(tg)))tags=tags.filter(tg=>tg!=='Review');
+      const parts=us.length?['U'+us.join('/')]:[];parts.push(...tags);
+      return parts.length?`<span class="cu"><b style="color:var(--${cssId(c)})">${esc(c)}</b>${esc(parts.join(' · '))}</span>`:'';
+    }).filter(Boolean).join('');
+
+    h+=`<section class="wk" id="w${wi+1}" data-mon="${mo}"><div class="wkbar"><span class="n">${esc(t('week_label')+(wi+1))}${isNow?`<span class="n-now">${esc(t('this_week'))}</span>`:''}</span><span class="r">${MD(ds[0])}–${MD(ds[ds.length-1])}</span><span class="u">${units}</span></div>
+      <div class="grid-scroll"><div class="grid" style="grid-template-columns:70px repeat(${cs.length},minmax(0,1fr))"><div class="gh gh-date">${esc(t('date_col'))}</div>`;
+    cs.forEach(c=>{h+=`<div class="gh"><span class="dot" style="background:var(--${cssId(c)})"></span>${esc(CN[c]||c)}</div>`;});
+    ds.forEach((dt,di)=>{
+      const last=di===ds.length-1?' last':'',isTd=dt===td,sw=calendarTimetableDay(dt),event=calendarWholeDayClosure(dt);
+      h+=`<div class="dc${isTd?' td':''}${last}" data-date="${dt}" onclick="teacherTookOverPosition();cur='${dt}';view='day';render();scrollTo(0,0)" title="${esc(t('click_day_title'))}"><div class="dc-top"><b>${MD(dt)}</b>${isTd?`<span class="td-badge">${esc(t('today_short'))}</span>`:''}</div><em>${esc(wds[calendarWeekday(dt)])}</em>${sw?`<span class="swap">${esc(sw.slice(0,3))}</span>`:''}</div>`;
+      if(event){
+        h+=`<div class="cc calendar-day-closure${event.kind==='exam'?' kind-exam':''}${isTd?' td':''}${last}" data-closure-date="${dt}" style="grid-column:span ${cs.length}">${calendarClosureMarkup(event)}</div>`;
+      }else for(const c of cs){
+        const rows=(dm.get(dt)||[]).filter(x=>x.course===c).sort((a,b)=>Number(String(a.period||'').replace(/\D/g,''))-Number(String(b.period||'').replace(/\D/g,'')));
+        h+=`<div class="cc${isTd?' td':''}${last}" data-course="${esc(c)}">${calendarCourseCell(dt,c,rows)}</div>`;
+      }
+    });
+    h+='</div></div></section>';
+  });
+  return h;
+}
+function calendarDisplayWeekNumber(iso){return [...calendarWeekMap().keys()].indexOf(calendarDisplayWeek(iso))+1;}
+
+/* ---- Day view ---- */
+function fileChip(m){
+  const aud=m.audience==='student'?'<span class="tag stu">S</span>':m.audience==='teacher'?'<span class="tag tea">T</span>':'';
+  const ex=m.ext!=='pdf'?`<span class="tag">${esc(m.ext)}</span>`:'', ar=m.status==='archive'?'<span class="tag">A</span>':'';
+  return `<span class="f" onclick="openFile(${js(m.rel)})" title="${esc(m.rel)}">${aud}${ex}${ar}<span class="nm">${esc(m.name)}</span></span>`;
+}
+function lessonStartSort(s){const m=String(s.time||'').normalize('NFKC').match(/(\d{1,2}):(\d{2})/);if(m)return +m[1]*60+ +m[2];const p=Number(String(s.period||'').replace(/\D/g,''));return p?1000+p:9999;}
+function renderLessonCard(s,showC=false){
+  const c=s.course,nc=isNoClass(s),proj=projectionForLesson(s),lk=lessonKind(s);
+  const lkCls=lk==='exam'?' is-exam':lk==='quiz'?' is-quiz':'';
+  const lkBadge=lk==='exam'?'<span class="assess-tag exam">EXAM</span>':lk==='quiz'?'<span class="assess-tag quiz">QUIZ</span>':'';
+  const projBtn=proj?`<button type="button" class="day-proj-btn" data-proj-slot="${s.id}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_launch_btn')+'：'+proj.label)}">${ICONS.proj}<span>${esc(t('proj_launch_btn'))}</span></button>`
+    :(lk==='regular'&&!nc?`<button type="button" class="day-proj-btn idle ghost" data-proj-slot="${s.id}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_unlinked'))}">${ICONS.proj}<span>${esc(t('proj_btn'))}</span></button>`:'');
+  let h=`<div class="lesson${nc?' noclass':''}${lkCls}" data-course="${esc(c)}" data-schedule-id="${s.id}" data-lesson-id="${esc(s.lesson_id||'')}" style="--c-fg:var(--${cssId(c)});--c-soft:var(--${cssId(c)}-soft);--c-bd:var(--${cssId(c)}-bd)"><div class="lhead">
+    ${showC?`<span class="c-badge" style="background:var(--${cssId(c)})">${esc(c)}</span>`:''}
+    <span class="per">${esc(s.period||'—')}</span>${s.time?`<span class="tm">${esc(s.time)}</span>`:''}${lkBadge}
+    <span class="focus">${lessonSegs(s).map(x=>hl(calendarTranslateStatus(x),c)).join(' · ')}</span>
+    ${s.unit?`<span class="phase">U${esc(s.unit)}</span>`:''}${projBtn}${feedbackButton(s)}</div>`;
+  const all=(s.materials||[]).map(i=>MB[i]).filter(m=>m&&(F.src||(m.ext!=='tex'&&m.status!=='source'))&&(F.arch||m.status!=='archive'));
+  const pin=(s.pinned||[]).map(i=>MB[i]).filter(Boolean), pinIds=new Set(pin.map(m=>m.id));
+  if(pin.length)h+=`<div class="kindrow"><div class="klabel">${esc(t('pinned'))}</div><div class="files">${pin.map(fileChip).join('')}</div></div>`;
+  const ms=all.filter(m=>!pinIds.has(m.id)&&kindOK(m,F.kinds)&&audOK(m,F.aud));
+  if(ms.length){for(const k of (D.kind_order||[])){const g=ms.filter(m=>m.kind===k);if(g.length)h+=`<div class="kindrow"><div class="klabel">${esc((D.kind_cn&&D.kind_cn[k])||k)}</div><div class="files">${g.map(fileChip).join('')}</div></div>`;}}
+  return h+'</div>';
+}
+function renderDay(){
+  const list=(D.schedule||[]).filter(s=>s.date===cur), td=todayISO(), sw=calendarTimetableDay(cur), wds=weekdaysArr();
+  const wd=calendarWeekday(cur), wkNo=calendarDisplayWeekNumber(cur), active=list.filter(s=>F.courses.has(s.course)&&!calendarNonTeaching(s));
+  let h=`<div class="day-bar"><div class="day-bar-left">
+    <h2>${cur} ${esc(wds[wd])}${cur===td?`<span class="td-badge">${esc(t('today_badge'))}</span>`:''}${sw?`<span class="swap">${esc(sw.slice(0,3)+t('timetable_suffix'))}</span>`:''}</h2>
+    <span class="count">${wkNo>0?'W'+wkNo+' · ':''}${active.length} ${esc(t('lessons_unit'))}</span>
+    <div class="daynav"><button type="button" onclick="shiftDay(-1);render()">←</button><input type="date" value="${cur}" onchange="cur=this.value;render()"><button type="button" onclick="shiftDay(1);render()">→</button><button type="button" onclick="cur=nearestDay(todayISO());render()">${esc(t('today_badge'))}</button></div>
+  </div><div class="density-seg"><button type="button" class="${dayLayout==='timeline'?'on':''}" onclick="dayLayout='timeline';render()">${esc(t('day_timeline'))}</button><button type="button" class="${dayLayout==='course'?'on':''}" onclick="dayLayout='course';render()">${esc(t('day_course'))}</button></div></div>`;
+  const wholeDay=calendarWholeDayClosure(cur);
+  if(wholeDay)return h+`<div class="calendar-day-closure${wholeDay.kind==='exam'?' kind-exam':''}" style="border-radius:var(--radius)">${calendarClosureMarkup(wholeDay)}</div>`;
+  if(!list.length){
+    const days=calendarScheduledDates(),next=days.find(d=>d>cur),adj=next||days[days.length-1];
+    return h+(adj?`<div class="empty">${esc(t('day_no_class'))} · <button type="button" class="soft" onclick="cur='${adj}';render()">${esc(t('go_date'))} ${adj}</button></div>`:`<div class="empty">${esc(t('no_schedule'))}</div>`);
+  }
+  if(dayLayout==='timeline'){
+    const sorted=[...active].sort((a,b)=>lessonStartSort(a)-lessonStartSort(b)||a.course.localeCompare(b.course));
+    h+=sorted.map(s=>renderLessonCard(s,true)).join('');
+  }else{
+    for(const c of COURSES.map(x=>x.id)){
+      if(!F.courses.has(c))continue;const ls=list.filter(s=>s.course===c&&!calendarNonTeaching(s));if(!ls.length)continue;
+      h+=`<div class="course"><div class="chead"><span class="dot" style="background:var(--${cssId(c)})"></span>${esc(CN[c]||c)}</div>`+ls.map(s=>renderLessonCard(s,false)).join('')+'</div>';
+    }
+  }
+  if(!F.kinds.size||F.kinds.has('pacing')){
+    const cs=COURSES.map(x=>x.id).filter(c=>F.courses.has(c));
+    const pacingRows=cs.map(c=>{
+      const pg=(D.materials||[]).filter(m=>m.course===c&&m.kind==='pacing'&&m.ext!=='tex'&&(F.arch||m.status!=='archive')).sort((a,b)=>b.mtime-a.mtime).slice(0,6);
+      return pg.length?`<div class="kindrow" style="border-top:none;padding:3px 0"><div class="klabel"><span class="c-badge" style="background:var(--${cssId(c)})">${esc(c)}</span></div><div class="files">${pg.map(fileChip).join('')}</div></div>`:'';
+    }).filter(Boolean).join('');
+    if(pacingRows)h+=`<details class="fold" style="margin-top:12px"><summary>${esc(t('pacing_fold'))}</summary><div style="margin-top:6px;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:9px">${pacingRows}</div></details>`;
+  }
+  return h;
+}
+
+/* ---- Focus & Scroll ---- */
+let calFocus='', calendarPositionOwner='startup', programmaticScrollUntil=0;
+function teachingRowsOn(date){return scheduleRowsOnDate(date).filter(s=>F.courses.has(s.course)&&!calendarNonTeaching(s));}
+function calendarFocusDate(){const td=todayISO();if(teachingRowsOn(td).length)return td;const dates=[...new Set(((D&&D.schedule)||[]).map(s=>s.date))].sort();return dates.find(d=>d>td&&teachingRowsOn(d).length)||dates[dates.length-1]||td;}
+function prepWeekMonday(){const td=todayISO(),day=calendarWeekday(td);return (day>=1&&day<=5)||calendarIsSchoolWeekend(td)?calendarDisplayWeek(td):calendarCivilDate(calendarDisplayWeek(td),7);}
+function scrollWindowTo(el){
+  syncNavigationGeometry();const h=e=>e?Math.ceil(e.getBoundingClientRect().height):0;
+  const top=el.getBoundingClientRect().top+window.scrollY-h(document.getElementById('hub-chrome'))-h(document.querySelector('.cal-sticky'))-10;
+  programmaticScrollUntil=Date.now()+700;window.scrollTo(0,Math.max(0,Math.round(top)));return true;
+}
+function teacherTookOverPosition(){calendarPositionOwner='teacher';}
+function locateCalendar(force){
+  if(!force&&calendarPositionOwner!=='startup')return false;
+  if(mode!=='cal'||view!=='cal'||cur_q().trim())return false;
+  if(!calFocus)calFocus=calendarFocusDate();
+  const wk=document.querySelector('.wk[data-mon="'+prepWeekMonday()+'"]')||document.querySelector('.wk[data-mon="'+calendarDisplayWeek(calFocus)+'"]');
+  return wk?scrollWindowTo(wk):false;
+}
+window?.addEventListener?.('scroll',()=>{if(Date.now()>programmaticScrollUntil)teacherTookOverPosition();},{passive:true});
+
+/* ---- Top Navigation & Right Controls ---- */
+function renderPrimaryNav(){
+  const items=[
+    ['cal', t('nav_cal')],
+    ['recent', t('nav_recent')],
+    ['book', t('nav_book')],
+    ['ops', t('nav_ops')]
+  ];
+  return items.map(([k,lb])=>`<button type="button" class="${view===k?'on':''}" aria-pressed="${view===k}" onclick="setView('${k}')"><span>${esc(lb)}</span></button>`).join('');
+}
+function statusMeta(st){
+  const map={
+    checking:['var(--dim)',t('status_checking')],
+    building:['var(--accent)',t('status_building')],
+    fresh:['var(--ok)',t('status_fresh')],
+    stale:['var(--warn)',t('status_stale')],
+    error:['var(--err)',t('status_error')]
   };
-
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+  return map[st]||map.fresh;
+}
+function statusTooltip(st){
+  const [,slabel]=statusMeta(st);
+  const cnt=D?t('materials_count',{count:D.materials.length}):'';
+  const gen=D&&D.generated?` · ${t('indexed_at')} ${D.generated.replace('T',' ')}`:'';
+  return (D?`${slabel} · ${cnt}${gen}`:slabel)+'\n'+t('status_tip_suffix');
+}
+function activeFilterCount(){return Math.max(0,COURSES.length-F.courses.size)+F.kinds.size+(F.aud?1:0);}
+function renderBar(){
+  const [scolor]=statusMeta(statusState);
+  const statusTip=statusTooltip(statusState);
+  let h='';
+  h+=`<div class="course-seg" role="group" aria-label="${esc(t('course_filter_aria'))}">${COURSES.map(c=>`<button type="button" class="${F.courses.has(c.id)?'on':''}" onclick="tg('c',${js(c.id)})"><span class="cd" style="background:var(--${cssId(c.id)})"></span>${esc(c.id)}</button>`).join('')}</div>`;
+  h+=`<div class="pop-anchor"><button type="button" class="fb-trigger" onclick="openClassicView('operations')" title="${esc(t('fb_btn_title'))}"><span>${esc(t('feedback'))}</span></button></div>`;
+  h+=`<button id="status" type="button" onclick="checkStale(true)" title="${esc(statusTip)}"><span class="sdot${statusState==='checking'||statusState==='building'?' busy':''}" style="background:${scolor}"></span></button>`;
+  h+=`<button id="rebuild" type="button" class="rebuild-btn${statusState==='stale'?' stale':''}${rebuildBusy?' busy':''}" onclick="triggerRebuild()"${rebuildBusy?' disabled':''} title="${esc(t('rebuild_title'))}">${ICONS.refresh}<span>${esc(rebuildBusy?t('rebuilding'):t('rebuild'))}</span></button>`;
+  h+=`<button id="lang-toggle" type="button" class="lang-btn" onclick="toggleLang()" title="${esc(t('lang_title'))}">${esc(t('lang_btn'))}</button>`;
+  h+=`<div class="pop-anchor"><button type="button" class="ghost" style="padding:4.5px 8px;font-size:12.5px" onclick="toggleMenu('more',event)" aria-label="${esc(t('more_aria'))}" title="${esc(t('more_title'))}"><span>${esc(t('more'))}</span></button>`;
+  if(openMenu==='more'){
+    const themeLabel=themePref==='dark'?t('theme_dark'):themePref==='light'?t('theme_light'):t('theme_auto');
+    h+=`<div class="popover" onclick="event.stopPropagation()">
+      <button type="button" class="pop-item" onclick="openMenu='';cur=nearestDay(todayISO());setView('day')"><span>${esc(t('today_lessons'))}</span><span class="pi-r">${D?teachingRowsOn(todayISO()).length+' '+esc(t('lessons_unit')):''}</span></button>
+      <button type="button" class="pop-item" onclick="openMenu='';openClassicView('search')"><span>${esc(t('library_pacing'))}</span></button>
+      <button type="button" class="pop-item" onclick="openMenu='';location.href='/projection'"><span>${esc(t('projection_page'))}</span></button>
+      <button type="button" class="pop-item" onclick="openMenu='';location.href='/classic'"><span>${esc(t('classic_link'))}</span></button>
+      <div class="pop-sep"></div>
+      <button type="button" class="pop-item" onclick="cycleTheme()"><span>${esc(t('theme_mode'))}</span><span class="pi-r">${esc(themeLabel)}</span></button>
+    </div>`;
   }
+  return h+'</div>';
+}
+function renderActiveFilterStrip(){
+  const tags=[];
+  if(COURSES.length&&F.courses.size<COURSES.length)tags.push(t('filter_course')+([...F.courses].join('/')||t('filter_none')));
+  return tags.length?`<div class="active-filter-strip"><span>${esc(t('filter_prefix')+tags.join(' · '))}</span><button type="button" onclick="F=DEFAULT_F();render()">${esc(t('filter_clear'))}</button></div>`:'';
+}
 
-  function t(path, vars) {
-    const parts = path.split('.');
-    let cur = state.dict;
-    for (const p of parts) {
-      if (cur && typeof cur === 'object' && p in cur) cur = cur[p];
-      else { cur = path; break; }
+let navigationResizeObserver=null, observedCalendarNav=null;
+function syncNavigationGeometry(){
+  const h=e=>e?Math.ceil(e.getBoundingClientRect().height):0, root=document.documentElement;
+  root.style.setProperty('--hub-chrome-height',h(document.getElementById('hub-chrome'))+'px');
+  root.style.setProperty('--hub-calendar-nav-height',h(document.querySelector('.cal-sticky'))+'px');
+}
+function observeNavigationGeometry(){
+  const cn=document.querySelector('.cal-sticky');
+  if(navigationResizeObserver&&observedCalendarNav!==cn){if(observedCalendarNav)navigationResizeObserver.unobserve(observedCalendarNav);observedCalendarNav=cn;if(cn)navigationResizeObserver.observe(cn);}
+  syncNavigationGeometry();
+}
+function initializeNavigationGeometry(){
+  if(typeof ResizeObserver==='function'){navigationResizeObserver=new ResizeObserver(syncNavigationGeometry);const ch=document.getElementById('hub-chrome');if(ch)navigationResizeObserver.observe(ch);}
+  window.addEventListener('resize',syncNavigationGeometry);observeNavigationGeometry();
+}
+function setView(next){
+  hideHoverCard();teacherTookOverPosition();openMenu='';filtersOpen=false;
+  if(next==='recent'){openClassicView('recent');return;}
+  if(next==='book'){openClassicView('recent');return;}
+  if(next==='ops'){openClassicView('operations');return;}
+  view=next==='day'?'day':'cal';
+  mode=view;
+  if($('#q'))$('#q').value='';
+  $('#q-clear')?.classList.remove('show');
+  render();
+  if(view==='cal'){calFocus=calendarFocusDate();if(!locateCalendar(true))scrollTo(0,0);}
+  else scrollTo(0,0);
+}
+function clearSearch(){if($('#q'))$('#q').value='';$('#q-clear')?.classList.remove('show');render();$('#q')?.focus({preventScroll:true});}
+function tg(kind,v){
+  if(kind==='c')F.courses.has(v)?F.courses.delete(v):F.courses.add(v);
+  render();
+}
+function render(){
+  if(!D)return;hideHoverCard();
+  mode=view;
+  $('#q-clear')?.classList.toggle('show',Boolean(cur_q()));
+  $('#hub-primary-nav').innerHTML=renderPrimaryNav();
+  $('#bar').innerHTML=renderBar();
+  $('#active-filters').innerHTML=renderActiveFilterStrip();
+  $('#view').innerHTML=view==='day'?renderDay():renderCal();
+  observeNavigationGeometry();
+}
+
+/* ---- Data Loading & Startup ---- */
+let staleAt=0, staleBusy=false, statusState='checking', rebuildBusy=false;
+function syncRebuildBtn(){
+  const rb=$('#rebuild');if(!rb)return;
+  rb.disabled=rebuildBusy;
+  rb.classList?.toggle?.('stale',statusState==='stale');
+  rb.classList?.toggle?.('busy',rebuildBusy);
+  const sp=rb.querySelector?.('span');if(sp)sp.textContent=rebuildBusy?t('rebuilding'):t('rebuild');
+}
+function setStatus(st){
+  statusState=st;
+  const btn=$('#status');if(btn){
+    const [scolor]=statusMeta(st);
+    btn.title=statusTooltip(st);
+    const dot=btn.querySelector?.('.sdot');
+    if(dot){dot.className='sdot'+(st==='checking'||st==='building'?' busy':'');dot.style.background=scolor;}
+  }
+  syncRebuildBtn();
+}
+function checkStale(force){
+  const now=Date.now();if(staleBusy||(!force&&now-staleAt<20000))return;
+  staleBusy=true;staleAt=now;setStatus('checking');
+  fetch('/api/stale',{cache:'no-store'}).then(async r=>{
+    const v=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+    if(!r.ok||v.ok===false)throw new Error(v.error||('HTTP '+r.status));
+    return v;
+  }).then(v=>{
+    staleBusy=false;
+    const isStale=Boolean(v.stale||v.files_stale||v.authority_stale);
+    setStatus(isStale?'stale':'fresh');
+    if(!isStale){$('#stale').innerHTML='';return;}
+    $('#stale').innerHTML=`<div class="stale"><b>${esc(t('stale_title'))}</b><span>${esc(t('stale_desc'))}</span><div class="stale-actions"><button type="button" onclick="$('#rebuild').click()">${esc(t('rebuild'))}</button><button type="button" onclick="$('#stale').innerHTML=''">${esc(t('dismiss'))}</button></div></div>`;
+  }).catch(()=>{staleBusy=false;setStatus('error');});
+}
+function applyRawIndex(raw){
+  injectCourseVars(raw);
+  const hadData=Boolean(D);
+  const d=window.TeachingHubAdapter.toLegacyIndex(raw);
+  D=d;
+  COURSES=window.TeachingHubAdapter.courseList(raw);
+  CN={};COURSES.forEach(c=>{CN[c.id]=c.name;});
+  if(!hadData)F=DEFAULT_F();
+  MB={};SB={};SWAP={};
+  (d.materials||[]).forEach(m=>{MB[m.id]=m;});
+  (d.schedule||[]).forEach(x=>{SB[x.id]=x;if(x.swap&&!SWAP[x.date])SWAP[x.date]=x.swap;});
+  invalidateDataCaches();
+  PROJ=d.preview_projections||{};
+}
+async function apiPost(url,payload){
+  const r=await fetch(url,{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(payload||{})
+  });
+  const data=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+  if(!r.ok||data.ok===false)throw new Error(data.error||('HTTP '+r.status));
+  return data;
+}
+async function triggerRebuild(){
+  if(rebuildBusy)return;
+  rebuildBusy=true;setStatus('building');
+  try{
+    await apiPost('/api/rebuild',{});
+    const r=await fetch('/api/index',{cache:'no-store'});
+    if(r.ok){
+      const raw=await r.json();
+      applyRawIndex(raw);
     }
-    let out = typeof cur === 'string' ? cur : path;
-    if (vars) {
-      for (const [k, v] of Object.entries(vars)) {
-        out = out.split('{' + k + '}').join(String(v));
-      }
-    }
-    return out;
+    rebuildBusy=false;staleAt=Date.now();setStatus('fresh');$('#stale').innerHTML='';
+    render();
+    toast(t('rebuild_done'));
+  }catch(err){
+    rebuildBusy=false;setStatus('error');toast(t('rebuild_fail')+'：'+err.message);
   }
+}
 
-  function toast(msg) {
-    const el = document.getElementById('toast');
-    el.textContent = msg;
-    el.classList.add('show');
-    clearTimeout(toast._timer);
-    toast._timer = setTimeout(() => el.classList.remove('show'), 2200);
+(async function startup(){
+  initializeNavigationGeometry();
+  let preferredLocale='';
+  try{preferredLocale=localStorage.getItem('th-locale')||'';}catch(_){}
+  try{
+    const r=await fetch('/api/index',{cache:'no-store'});
+    const raw=await r.json();
+    if(!r.ok||raw.ok===false)throw new Error(raw.error||('HTTP '+r.status));
+    const initLang=preferredLocale||(raw.locale==='en'?'en':'zh-CN');
+    await loadUiLocale(initLang);
+    applyRawIndex(raw);
+    cur=todayISO();calFocus=calendarFocusDate();render();
+    requestAnimationFrame(()=>locateCalendar(true));
+    checkStale(true);
+  }catch(e){
+    await loadUiLocale(preferredLocale||'zh-CN');
+    $('#view').innerHTML='<div class="empty">'+esc(t('load_fail'))+esc(e.message)+'</div>';
   }
-
-  async function apiGet(url) {
-    const res = await fetch(url, { credentials: 'same-origin' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.json();
-  }
-
-  async function apiPost(url, payload) {
-    const res = await fetch(url, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload || {})
-    });
-    const data = await res.json();
-    if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
-    return data;
-  }
-
-  async function loadLocale(locale) {
-    const target = locale === 'en' ? 'en' : 'zh-CN';
-    state.dict = await apiGet('/i18n/' + target + '.json');
-    state.locale = target;
-    document.documentElement.lang = target;
-    try { localStorage.setItem('th-locale', target); } catch (_) {}
-  }
-
-  function courseById(id) {
-    return (state.index && state.index.courses || []).find((c) => c.id === id) || null;
-  }
-
-  function lessonBasePrintKey(courseId, lessonId) {
-    return 'lesson:' + String(courseId || '') + ':' + String(lessonId || '');
-  }
-
-  function lessonPrintKey(slot) {
-    if (!slot || typeof slot !== 'object') return '';
-    const base = lessonBasePrintKey(slot.course_id, slot.lesson_id);
-    if (slot.lesson_id_source === 'slot_derived' && slot.lesson_content_sha256) {
-      return base + '#' + String(slot.lesson_content_sha256);
-    }
-    return base;
-  }
-
-  function findLessonSlot(schedules, courseId, lessonId) {
-    return (schedules || []).find((s) => s.course_id === courseId && s.lesson_id === lessonId) || null;
-  }
-
-  function filterLessonMaterials(materials, courseId, lessonId) {
-    return (materials || []).filter((m) => m.course === courseId && m.lesson_id === lessonId);
-  }
-
-  function filterLessonFeedback(entries, courseId, lessonId) {
-    return (entries || []).filter(
-      (e) => e.scope === 'lesson' && e.course_id === courseId && e.lesson_id === lessonId
-    );
-  }
-
-  function partitionLessonRecords(slot, feedbackEntries, printItems) {
-    const printKey = lessonPrintKey(slot);
-    const basePrintKey = slot ? lessonBasePrintKey(slot.course_id, slot.lesson_id) : '';
-    const items = printItems && typeof printItems === 'object' ? printItems : {};
-    const allLessonFb = slot ? filterLessonFeedback(feedbackEntries, slot.course_id, slot.lesson_id) : [];
-
-    if (slot && slot.lesson_id_source === 'slot_derived') {
-      const currentSha = typeof slot.lesson_content_sha256 === 'string' ? slot.lesson_content_sha256 : '';
-      const currentFeedback = allLessonFb.filter(
-        (e) => Boolean(currentSha) && e.lesson_content_sha256 === currentSha
-      );
-      const historyFeedback = allLessonFb.filter(
-        (e) => !(Boolean(currentSha) && e.lesson_content_sha256 === currentSha)
-      );
-      const historyPrint = Object.keys(items)
-        .filter(
-          (k) => (k === basePrintKey || k.startsWith(basePrintKey + '#')) && k !== printKey
-        )
-        .sort()
-        .map((k) => ({ key: k, ...items[k] }));
-      return {
-        printKey,
-        printState: (printKey && items[printKey]) || {},
-        currentFeedback,
-        historyFeedback,
-        historyPrint
-      };
-    }
-
-    return {
-      printKey,
-      printState: (printKey && items[printKey]) || {},
-      currentFeedback: allLessonFb,
-      historyFeedback: [],
-      historyPrint: []
-    };
-  }
-
-  window.TeachingHubLessonScope = {
-    lessonPrintKey,
-    findLessonSlot,
-    filterLessonMaterials,
-    filterLessonFeedback,
-    partitionLessonRecords
-  };
-
-  function audienceBadge(aud) {
-    const a = aud || 'unknown';
-    if (a === 'student') return '<span class="pill stu">' + esc(t('search.audience_student')) + '</span>';
-    if (a === 'teacher') return '<span class="pill tea">' + esc(t('search.audience_teacher')) + '</span>';
-    return '<span class="pill unk" title="' + esc(t('search.unknown_note')) + '">' + esc(t('search.audience_unknown')) + '</span>';
-  }
-
-  function renderChrome() {
-    document.title = (state.index ? state.index.workspace_name + ' · ' : '') + t('app_title');
-    document.getElementById('workspace-title').textContent =
-      (state.index && state.index.workspace_name) || 'TeachingHub';
-    document.getElementById('nav-calendar').textContent = t('nav.calendar');
-    document.getElementById('nav-search').textContent = t('nav.search');
-    document.getElementById('nav-recent').textContent = t('nav.recent');
-    document.getElementById('nav-operations').textContent = t('nav.operations');
-    document.getElementById('global-search').placeholder = t('topbar.search_placeholder');
-    document.getElementById('btn-projection').textContent = t('topbar.projection');
-    document.getElementById('btn-lang').textContent = t('topbar.lang_toggle');
-    const curTheme = document.documentElement.getAttribute('data-theme') || 'auto';
-    document.getElementById('btn-theme').textContent =
-      curTheme === 'light' ? t('topbar.theme_light') : curTheme === 'dark' ? t('topbar.theme_dark') : t('topbar.theme_auto');
-    document.getElementById('btn-rebuild').textContent = t('topbar.rebuild');
-
-    document.querySelectorAll('#primary-nav button').forEach((btn) => {
-      btn.classList.toggle('on', btn.dataset.tab === state.tab);
-    });
-
-    const qaStatus = (state.qa && state.qa.status) || 'pass';
-    const qaClass = qaStatus === 'fail' ? 'err' : qaStatus === 'warn' ? 'warn' : 'ok';
-    const qaLabel = qaStatus === 'fail' ? t('strip.qa_fail') : qaStatus === 'warn' ? t('strip.qa_warn') : t('strip.qa_pass');
-    const openFb = (state.operations && state.operations.feedback_open) || 0;
-    const readyCnt = (state.operations && state.operations.ready_count) || 0;
-    const genShort = (state.index && state.index.generation_id || '').slice(0, 8);
-
-    document.getElementById('prep-strip').innerHTML = [
-      '<span class="pill ' + qaClass + '">' + esc(qaLabel) + '</span>',
-      '<span class="pill ' + (state.stale ? 'warn' : 'ok') + '">' + esc(state.stale ? t('strip.stale_yes') : t('strip.stale_no')) + '</span>',
-      '<span class="pill">' + esc(t('strip.open_feedback')) + ': <strong>' + openFb + '</strong></span>',
-      '<span class="pill">' + esc(t('strip.printed_ready')) + ': <strong>' + readyCnt + '</strong></span>',
-      genShort ? '<span class="pill mono">' + esc(t('strip.generation')) + ': ' + esc(genShort) + '</span>' : ''
-    ].join('');
-  }
-
-  function startOfWeekIso(isoDate) {
-    const d = new Date(isoDate + 'T00:00:00Z');
-    const day = d.getUTCDay(); // 0=Sun..6=Sat
-    const diff = day === 0 ? -6 : 1 - day;
-    d.setUTCDate(d.getUTCDate() + diff);
-    return d.toISOString().slice(0, 10);
-  }
-
-  function addDaysIso(isoDate, delta) {
-    const d = new Date(isoDate + 'T00:00:00Z');
-    d.setUTCDate(d.getUTCDate() + delta);
-    return d.toISOString().slice(0, 10);
-  }
-
-  window.TeachingHubDateUtils = {
-    formatLocalIsoDate,
-    startOfWeekIso,
-    addDaysIso
-  };
-
-  function renderCalendar(container) {
-    const courses = (state.index && state.index.courses) || [];
-    const schedules = (state.index && state.index.schedules) || [];
-    const holidays = (state.index && state.index.holidays) || [];
-    const todayIso = formatLocalIsoDate();
-
-    const weekdays = Array.isArray(state.dict.calendar && state.dict.calendar.weekdays)
-      ? state.dict.calendar.weekdays
-      : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-    let days = [];
-    if (state.calMode === 'day') {
-      days = [state.calAnchor];
-    } else {
-      const monday = startOfWeekIso(state.calAnchor);
-      for (let i = 0; i < 7; i++) days.push(addDaysIso(monday, i));
-      if (state.hideWeekends) {
-        days = days.filter((iso, idx) => {
-          if (idx < 5) return true;
-          const hasEvent = schedules.some((s) => s.date === iso) || holidays.some((h) => h.date === iso);
-          return hasEvent;
-        });
-      }
-    }
-
-    const colsClass = state.calMode === 'day' ? 'cols-1' : (days.length <= 5 ? 'cols-5' : 'cols-7');
-
-    const courseButtons = [
-      '<button type="button" data-course="" class="' + (!state.selectedCourse ? 'on' : '') + '">' + esc(t('calendar.all_courses')) + '</button>',
-      ...courses.map((c) =>
-        '<button type="button" data-course="' + esc(c.id) + '" class="' + (state.selectedCourse === c.id ? 'on' : '') + '">' +
-        '<span class="course-dot" style="background:' + esc(c.color) + '"></span>' + esc(c.short || c.id) + '</button>'
-      )
-    ].join('');
-
-    const dayColumns = days.map((iso) => {
-      const dObj = new Date(iso + 'T00:00:00Z');
-      const wdIdx = (dObj.getUTCDay() + 6) % 7;
-      const dayHolidays = holidays.filter((h) => h.date === iso);
-      const dayLessons = schedules.filter((s) =>
-        s.date === iso && (!state.selectedCourse || s.course_id === state.selectedCourse)
-      );
-
-      const holidayHtml = dayHolidays.map((h) =>
-        '<div class="holiday-banner">' + esc(t('calendar.holiday')) + ': ' + esc(h.name) + '</div>'
-      ).join('');
-
-      const lessonsHtml = dayLessons.map((slot) => {
-        const course = courseById(slot.course_id);
-        const color = course ? course.color : '#2c5d82';
-        const kindCls = slot.kind === 'quiz' ? 'kind-quiz' : slot.kind === 'exam' ? 'kind-exam' : '';
-        const topicTags = (slot.topics || []).map((tp) => '<span class="mini-tag">' + esc(tp) + '</span>').join('');
-        return (
-          '<button type="button" class="lesson-card ' + kindCls + '" style="--course-color:' + esc(color) + '" data-course-id="' + esc(slot.course_id) + '" data-lesson-id="' + esc(slot.lesson_id) + '">' +
-            '<div class="lesson-meta"><span><strong>' + esc(course ? course.short : slot.course_id) + '</strong>' +
-            (slot.period ? ' · ' + esc(slot.period) : '') + '</span><span>' + esc(t('kinds.' + slot.kind)) + '</span></div>' +
-            '<div class="lesson-title">' + esc(slot.title) + '</div>' +
-            (topicTags ? '<div class="tag-row">' + topicTags + '</div>' : '') +
-          '</button>'
-        );
-      }).join('');
-
-      return (
-        '<section class="day-col ' + (iso === todayIso ? 'today' : '') + '">' +
-          '<div class="day-head"><strong>' + esc(weekdays[wdIdx]) + '</strong><span class="mono">' + esc(iso) + '</span></div>' +
-          holidayHtml +
-          (lessonsHtml || '<div class="muted" style="margin:auto 0;font-size:12px">' + esc(t('calendar.no_lessons')) + '</div>') +
-        '</section>'
-      );
-    }).join('');
-
-    container.innerHTML =
-      '<div class="toolbar">' +
-        '<div class="toolbar-group">' +
-          '<button type="button" id="cal-prev">' + esc(t('calendar.prev')) + '</button>' +
-          '<button type="button" id="cal-today">' + esc(t('calendar.today')) + '</button>' +
-          '<button type="button" id="cal-next">' + esc(t('calendar.next')) + '</button>' +
-          '<button type="button" id="cal-week" class="' + (state.calMode === 'week' ? 'on' : '') + '">' + esc(t('calendar.week')) + '</button>' +
-          '<button type="button" id="cal-day" class="' + (state.calMode === 'day' ? 'on' : '') + '">' + esc(t('calendar.day')) + '</button>' +
-        '</div>' +
-        '<div class="toolbar-group" id="cal-course-filters">' + courseButtons + '</div>' +
-      '</div>' +
-      '<div class="cal-grid ' + colsClass + '">' + dayColumns + '</div>';
-
-    container.querySelector('#cal-prev').onclick = () => {
-      state.calAnchor = addDaysIso(state.calAnchor, state.calMode === 'day' ? -1 : -7);
-      renderView();
-    };
-    container.querySelector('#cal-next').onclick = () => {
-      state.calAnchor = addDaysIso(state.calAnchor, state.calMode === 'day' ? 1 : 7);
-      renderView();
-    };
-    container.querySelector('#cal-today').onclick = () => {
-      state.calAnchor = formatLocalIsoDate();
-      renderView();
-    };
-    container.querySelector('#cal-week').onclick = () => { state.calMode = 'week'; renderView(); };
-    container.querySelector('#cal-day').onclick = () => { state.calMode = 'day'; renderView(); };
-    container.querySelectorAll('#cal-course-filters button').forEach((btn) => {
-      btn.onclick = () => { state.selectedCourse = btn.dataset.course || ''; renderView(); };
-    });
-    container.querySelectorAll('.lesson-card').forEach((card) => {
-      card.onclick = () => openLessonModal(card.dataset.courseId, card.dataset.lessonId);
-    });
-  }
-
-  function closeLessonModal() {
-    lessonModalCtrl.close();
-    const backdrop = document.getElementById('modal-backdrop');
-    if (backdrop) backdrop.classList.remove('open');
-    const modal = document.getElementById('modal-body');
-    if (modal && modal.dataset) {
-      delete modal.dataset.modalSeq;
-      delete modal.dataset.courseId;
-      delete modal.dataset.lessonId;
-    }
-  }
-
-  function isLessonEntryDriftedFromSlot(slot, entry) {
-    if (!slot || !entry) return false;
-    if (
-      slot.lesson_content_sha256 &&
-      entry.lesson_content_sha256 &&
-      slot.lesson_content_sha256 !== entry.lesson_content_sha256
-    ) {
-      return true;
-    }
-    const keys = ['title', 'date', 'period', 'kind', 'lesson_id_source'];
-    for (const k of keys) {
-      const a = slot[k];
-      const b = entry[k];
-      if (a === undefined || a === null || b === undefined || b === null) continue;
-      if (k === 'period') {
-        if (String(a || '') !== String(b || '')) return true;
-      } else if (String(a) !== String(b)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function loadLessonGrantIntoBox(opts) {
-    const modalCtrl = opts.modalCtrl;
-    const token = opts.token;
-    const box = opts.box;
-    const slot = opts.slot || null;
-    const loadCatalog = opts.loadCatalog;
-    const postGrant = opts.postGrant;
-    const postRevoke = opts.postRevoke;
-    const onReload = opts.onReload;
-    const onToast = opts.onToast;
-    const translate = opts.translate;
-
-    if (!box) return Promise.resolve(false);
-    if (!box.dataset) box.dataset = {};
-    box.dataset.modalSeq = String(token.seq);
-    box.dataset.courseId = token.courseId;
-    box.dataset.lessonId = token.lessonId;
-
-    const isStillActive = () => Boolean(
-      modalCtrl.isCurrent(token) &&
-      box.dataset &&
-      box.dataset.modalSeq === String(token.seq) &&
-      box.dataset.courseId === token.courseId &&
-      box.dataset.lessonId === token.lessonId
-    );
-
-    return Promise.resolve()
-      .then(() => loadCatalog())
-      .then((cat) => {
-        if (!isStillActive()) return false;
-        const entry = (cat.lessons || []).find(
-          (l) => l.course_id === token.courseId && l.lesson_id === token.lessonId
-        );
-        const scheduleStale = Boolean(cat.schedule_stale);
-        const scheduleError = Boolean(cat.schedule_error);
-        const slotDrifted = Boolean(slot && entry && isLessonEntryDriftedFromSlot(slot, entry));
-        const slotMissing = Boolean(!entry && scheduleStale);
-        const grantBlocked = scheduleError || slotMissing || slotDrifted;
-        const entryGrant = entry && entry.handout_grant;
-        const g = slotMissing
-          ? {
-              allowed: false,
-              reason_code: 'SCHEDULE_CHANGED_REBUILD_REQUIRED',
-              reason: translate('calendar.grant_rebuild_hint')
-            }
-          : slotDrifted
-            ? (
-                entryGrant && !entryGrant.allowed && entryGrant.reason_code && entryGrant.reason_code !== 'GRANT_MISSING'
-                  ? entryGrant
-                  : {
-                      allowed: false,
-                      reason_code: 'SCHEDULE_CHANGED_REBUILD_REQUIRED',
-                      reason: translate('calendar.grant_rebuild_hint')
-                    }
-              )
-            : (entryGrant || { allowed: false, reason_code: 'GRANT_MISSING', reason: '' });
-        const cands = grantBlocked ? [] : ((entry && entry.student_candidates) || []);
-        const dataAttrs =
-          ' data-modal-seq="' + esc(token.seq) + '"' +
-          ' data-course-id="' + esc(token.courseId) + '"' +
-          ' data-lesson-id="' + esc(token.lessonId) + '"';
-        const staleHtml = scheduleStale
-          ? '<div class="pill warn" style="margin-bottom:6px">' + esc(translate('calendar.schedule_stale_hint')) + '</div>'
-          : '';
-        const reasonHtml = (!g.allowed && g.reason)
-          ? '<div class="muted" style="margin-top:4px;font-size:12px">' + esc(g.reason) + '</div>'
-          : '';
-        const driftDetailHtml = slotDrifted
-          ? '<div class="muted" id="grant-live-slot-diff" style="margin-top:4px;font-size:12px">' +
-              esc(translate('calendar.live_slot_changed_detail', {
-                date: entry.date || '',
-                period: entry.period ? ' · ' + entry.period : '',
-                title: entry.title || ''
-              })) +
-            '</div>'
-          : '';
-        box.innerHTML =
-          staleHtml +
-          '<div class="toolbar" style="margin-bottom:6px">' +
-            '<strong>' + esc(translate('calendar.student_handout_grant')) + '</strong>' +
-            '<span class="pill ' + (g.allowed ? 'ok' : 'warn') + '">' + esc(g.allowed ? 'OK · ' + g.file_rel : g.reason_code) + '</span>' +
-          '</div>' +
-          '<div class="toolbar-group">' +
-            (cands.length
-              ? '<select id="grant-file-sel"' + dataAttrs + ' style="flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel)">' +
-                  cands.map((c) => '<option value="' + esc(c.rel) + '">' + esc(c.name) + '</option>').join('') +
-                '</select>' +
-                '<button type="button" id="btn-grant-handout" class="primary"' + dataAttrs + '>' + esc(translate('calendar.grant_btn')) + '</button>'
-              : '') +
-            (g.allowed ? '<button type="button" id="btn-revoke-handout"' + dataAttrs + '>' + esc(translate('calendar.revoke_btn')) + '</button>' : '') +
-          '</div>' +
-          reasonHtml +
-          driftDetailHtml;
-        const gBtn = box.querySelector('#btn-grant-handout');
-        if (gBtn) {
-          gBtn.onclick = async () => {
-            if (!isStillActive()) return;
-            const sel = box.querySelector('#grant-file-sel');
-            const relPath = sel ? sel.value : '';
-            gBtn.disabled = true;
-            try {
-              await postGrant({
-                course_id: token.courseId,
-                lesson_id: token.lessonId,
-                rel_path: relPath
-              });
-              if (!isStillActive()) return;
-              onToast(translate('common.saved'));
-              onReload(token.courseId, token.lessonId);
-            } catch (err) {
-              if (isStillActive()) {
-                onToast(err.message);
-                gBtn.disabled = false;
-              }
-            }
-          };
-        }
-        const rBtn = box.querySelector('#btn-revoke-handout');
-        if (rBtn) {
-          rBtn.onclick = async () => {
-            if (!isStillActive()) return;
-            rBtn.disabled = true;
-            try {
-              await postRevoke({
-                course_id: token.courseId,
-                lesson_id: token.lessonId
-              });
-              if (!isStillActive()) return;
-              onToast(translate('common.saved'));
-              onReload(token.courseId, token.lessonId);
-            } catch (err) {
-              if (isStillActive()) {
-                onToast(err.message);
-                rBtn.disabled = false;
-              }
-            }
-          };
-        }
-        return true;
-      })
-      .catch(() => false);
-  }
-
-  window.TeachingHubLessonModal = {
-    createLessonModalController,
-    isLessonEntryDriftedFromSlot,
-    loadLessonGrantIntoBox
-  };
-
-  function openLessonModal(courseId, lessonId) {
-    const slot = findLessonSlot(state.index.schedules, courseId, lessonId);
-    if (!slot) return;
-    const modalToken = lessonModalCtrl.open(slot.course_id, slot.lesson_id);
-    const course = courseById(slot.course_id);
-    const linked = filterLessonMaterials(state.index.materials, slot.course_id, slot.lesson_id);
-    const printItems = (state.operations && state.operations.print_state) || {};
-    const partitioned = partitionLessonRecords(
-      slot,
-      state.operations && state.operations.feedback,
-      printItems
-    );
-    const fbEntries = partitioned.currentFeedback;
-    const pKey = partitioned.printKey;
-    const pState = partitioned.printState;
-    const historyPrint = partitioned.historyPrint;
-    const historyFeedback = partitioned.historyFeedback;
-    const historyCount = historyPrint.length + historyFeedback.length;
-
-    const matsHtml = linked.length
-      ? linked.map((m) =>
-          '<div class="row-item">' +
-            '<div class="row-main"><strong>' + esc(m.name) + '</strong><span class="muted mono">' + esc(m.rel) + '</span></div>' +
-            '<div class="toolbar-group">' + audienceBadge(m.audience) +
-            '<a class="btn" target="_blank" rel="noopener" href="/api/file?rel=' + encodeURIComponent(m.rel) + '">' + esc(t('search.open_file')) + '</a></div>' +
-          '</div>'
-        ).join('')
-      : '<p class="muted">' + esc(t('calendar.no_materials')) + '</p>';
-
-    const fbHtml = fbEntries.map((fb) =>
-      '<div class="row-item">' +
-        '<div class="row-main">' +
-          '<div><strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
-          '<div class="muted">' + esc(fb.note) + '</div>' +
-        '</div>' +
-        '<select data-fb-status="' + esc(fb.id) + '" data-fb-course="' + esc(fb.course_id) + '" data-fb-lesson="' + esc(fb.lesson_id || '') + '">' +
-          ['open', 'addressed', 'declined'].map((st) =>
-            '<option value="' + st + '" ' + (fb.status === st ? 'selected' : '') + '>' + esc(t('operations.status_' + st)) + '</option>'
-          ).join('') +
-        '</select>' +
-      '</div>'
-    ).join('');
-
-    const historyHtml = historyCount
-      ? '<details class="card" id="modal-history-records" style="margin-top:12px">' +
-          '<summary style="cursor:pointer"><strong>' + esc(t('calendar.history_records')) + '</strong> (' + historyCount + ')</summary>' +
-          '<p class="muted" style="margin:6px 0">' + esc(t('calendar.history_records_hint')) + '</p>' +
-          '<div class="stack">' +
-            historyPrint.map((hp) =>
-              '<div class="row-item">' +
-                '<div class="row-main">' +
-                  '<div class="mono muted">' + esc(hp.key) + '</div>' +
-                  '<div>' +
-                    (hp.ready ? '<span class="pill">' + esc(t('calendar.print_ready')) + '</span> ' : '') +
-                    (hp.printed ? '<span class="pill">' + esc(t('calendar.printed')) + '</span>' : '') +
-                  '</div>' +
-                '</div>' +
-                '<span class="muted mono">' + esc(hp.updated_at || '') + '</span>' +
-              '</div>'
-            ).join('') +
-            historyFeedback.map((fb) =>
-              '<div class="row-item">' +
-                '<div class="row-main">' +
-                  '<div><strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
-                  '<div class="muted">' + esc(fb.note || '') + '</div>' +
-                '</div>' +
-                '<div style="text-align:right">' +
-                  '<span class="pill">' + esc(t('operations.status_' + fb.status)) + '</span>' +
-                  '<div class="muted mono">' + esc(fb.updated_at || '') + '</div>' +
-                '</div>' +
-              '</div>'
-            ).join('') +
-          '</div>' +
-        '</details>'
-      : '';
-
-    const modal = document.getElementById('modal-body');
-    if (modal.dataset) {
-      modal.dataset.modalSeq = String(modalToken.seq);
-      modal.dataset.courseId = modalToken.courseId;
-      modal.dataset.lessonId = modalToken.lessonId;
-    }
-    modal.innerHTML =
-      '<div class="modal-head">' +
-        '<div>' +
-          '<div class="muted" id="modal-lesson-meta">' + esc(course ? course.name : slot.course_id) + ' · ' + esc(slot.date) + (slot.period ? ' · ' + esc(slot.period) : '') + '</div>' +
-          '<h2 id="modal-lesson-title">' + esc(slot.title) + '</h2>' +
-          '<div class="muted mono" id="modal-lesson-id-meta">course_id=' + esc(slot.course_id) + ' · lesson_id=' + esc(slot.lesson_id) + ' (' + esc(slot.lesson_id_source) + ')</div>' +
-        '</div>' +
-        '<button type="button" id="modal-close">' + esc(t('common.close')) + '</button>' +
-      '</div>' +
-      '<div class="toolbar">' +
-        '<label class="pill"><input type="checkbox" id="chk-ready" ' + (pState.ready ? 'checked' : '') + '> ' + esc(t('calendar.print_ready')) + '</label>' +
-        '<label class="pill"><input type="checkbox" id="chk-printed" ' + (pState.printed ? 'checked' : '') + '> ' + esc(t('calendar.printed')) + '</label>' +
-      '</div>' +
-      '<div class="card" id="lesson-grant-box" data-modal-seq="' + esc(modalToken.seq) + '" data-course-id="' + esc(modalToken.courseId) + '" data-lesson-id="' + esc(modalToken.lessonId) + '" style="margin-bottom:10px">' +
-        '<div class="muted">' + esc(t('calendar.student_handout_grant')) + ': ' + esc(t('common.loading')) + '</div>' +
-      '</div>' +
-      '<h3 style="margin:10px 0 6px;font-size:14px">' + esc(t('calendar.linked_materials')) + '</h3>' +
-      '<div class="stack" id="modal-linked-materials">' + matsHtml + '</div>' +
-      '<h3 style="margin:14px 0 6px;font-size:14px">' + esc(t('calendar.lesson_feedback')) + '</h3>' +
-      '<div class="stack" style="margin-bottom:10px">' + fbHtml + '</div>' +
-      '<form id="lesson-fb-form" class="card">' +
-        '<div class="field"><label>' + esc(t('operations.misconception')) + '</label><input name="misconception"></div>' +
-        '<div class="field"><label>' + esc(t('operations.material_action')) + '</label><input name="material_action"></div>' +
-        '<div class="field"><label>' + esc(t('operations.note')) + '</label><textarea name="note" rows="2"></textarea></div>' +
-        '<button type="submit" class="primary">' + esc(t('calendar.add_feedback')) + '</button>' +
-      '</form>' +
-      historyHtml;
-
-    const backdrop = document.getElementById('modal-backdrop');
-    backdrop.classList.add('open');
-    modal.querySelector('#modal-close').onclick = () => closeLessonModal();
-    modal.querySelector('#chk-ready').onchange = async (e) => {
-      try {
-        await apiPost('/api/print-state', { item_key: pKey, ready: e.target.checked });
-        await refreshOperations();
-        toast(t('common.saved'));
-      } catch (err) {
-        toast(err.message);
-      }
-    };
-    modal.querySelector('#chk-printed').onchange = async (e) => {
-      try {
-        await apiPost('/api/print-state', { item_key: pKey, printed: e.target.checked });
-        await refreshOperations();
-        toast(t('common.saved'));
-      } catch (err) {
-        toast(err.message);
-      }
-    };
-    modal.querySelectorAll('select[data-fb-status]').forEach((sel) => {
-      sel.onchange = async () => {
-        try {
-          await apiPost('/api/feedback', {
-            id: sel.dataset.fbStatus,
-            course_id: slot.course_id,
-            scope: 'lesson',
-            lesson_id: slot.lesson_id,
-            status: sel.value
-          });
-          await refreshOperations();
-          toast(t('common.saved'));
-        } catch (err) {
-          toast(err.message);
-        }
-      };
-    });
-    modal.querySelector('#lesson-fb-form').onsubmit = async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      try {
-        const fbPayload = {
-          course_id: slot.course_id,
-          scope: 'lesson',
-          lesson_id: slot.lesson_id,
-          status: 'open',
-          misconception: fd.get('misconception') || '',
-          material_action: fd.get('material_action') || '',
-          note: fd.get('note') || ''
-        };
-        if (slot.lesson_id_source === 'slot_derived' && slot.lesson_content_sha256) {
-          fbPayload.lesson_content_sha256 = slot.lesson_content_sha256;
-        }
-        await apiPost('/api/feedback', fbPayload);
-        await refreshOperations();
-        toast(t('common.saved'));
-        if (lessonModalCtrl.isCurrent(modalToken)) {
-          openLessonModal(slot.course_id, slot.lesson_id);
-        }
-      } catch (err) {
-        toast(err.message);
-      }
-    };
-
-    // Load live student handout grant status strictly scoped to this modal token.
-    loadLessonGrantIntoBox({
-      modalCtrl: lessonModalCtrl,
-      token: modalToken,
-      box: modal.querySelector('#lesson-grant-box'),
-      slot,
-      loadCatalog: () => apiGet('/api/projection/catalog'),
-      postGrant: (payload) => apiPost('/api/projection/grant', payload),
-      postRevoke: (payload) => apiPost('/api/projection/revoke', payload),
-      onReload: (cid, lid) => openLessonModal(cid, lid),
-      onToast: toast,
-      translate: t
-    });
-  }
-
-  function renderSearch(container) {
-    const courses = (state.index && state.index.courses) || [];
-    const kinds = (state.index && state.index.taxonomy && state.index.taxonomy.kinds) || [];
-    const res = window.TeachingHubSearch.search(
-      state.preparedSearch,
-      state.query,
-      {
-        courses: state.selectedCourse ? [state.selectedCourse] : courses.map((c) => c.id),
-        kinds: state.searchKinds,
-        audience: state.searchAudience,
-        includeSource: state.includeSource,
-        includeArchive: state.includeArchive
-      },
-      { courses }
-    );
-
-    const audButtons = [
-      ['', t('search.all_audiences')],
-      ['student', t('search.audience_student')],
-      ['teacher', t('search.audience_teacher')],
-      ['unknown', t('search.audience_unknown')]
-    ].map(([val, label]) =>
-      '<button type="button" data-aud="' + val + '" class="' + (state.searchAudience === val ? 'on' : '') + '">' + esc(label) + '</button>'
-    ).join('');
-
-    const kindButtons = kinds.map((k) =>
-      '<button type="button" data-kind="' + esc(k) + '" class="' + (state.searchKinds.includes(k) ? 'on' : '') + '">' + esc(t('kinds.' + k)) + '</button>'
-    ).join('');
-
-    const groupsHtml = res.groups.length
-      ? res.groups.map((g) => {
-          const course = courseById(g.course);
-          const docsHtml = g.documents.map((doc) =>
-            '<div class="row-item">' +
-              '<div class="row-main">' +
-                '<div><strong>' + esc(doc.name) + '</strong>' + (doc.version ? ' <span class="mini-tag">v' + esc(doc.version) + '</span>' : '') + '</div>' +
-                '<div class="muted mono">' + esc(doc.rel) + '</div>' +
-              '</div>' +
-              '<div class="toolbar-group">' +
-                audienceBadge(doc.audience) +
-                '<a class="btn" target="_blank" rel="noopener" href="/api/file?rel=' + encodeURIComponent(doc.rel) + '">' + esc(t('search.open_file')) + '</a>' +
-              '</div>' +
-            '</div>'
-          ).join('');
-          return (
-            '<article class="card stack">' +
-              '<div class="toolbar" style="margin-bottom:4px">' +
-                '<div class="toolbar-group">' +
-                  '<span class="course-dot" style="background:' + esc(course ? course.color : '#2c5d82') + '"></span>' +
-                  '<strong>' + esc(g.label) + '</strong>' +
-                  '<span class="mini-tag">' + esc(course ? course.short : g.course) + '</span>' +
-                  '<span class="mini-tag">' + esc(t('kinds.' + g.kind)) + '</span>' +
-                '</div>' +
-                '<span class="muted">' + esc(g.reasons.join(' · ')) + '</span>' +
-              '</div>' +
-              docsHtml +
-            '</article>'
-          );
-        }).join('')
-      : '<div class="empty">' + esc(t('search.empty')) + '</div>';
-
-    container.innerHTML =
-      '<div class="toolbar">' +
-        '<div class="toolbar-group" id="search-aud">' + audButtons + '</div>' +
-        '<div class="toolbar-group" id="search-kinds">' + kindButtons + '</div>' +
-        '<div class="toolbar-group">' +
-          '<label class="pill"><input type="checkbox" id="chk-src" ' + (state.includeSource ? 'checked' : '') + '> ' + esc(t('search.show_source')) + '</label>' +
-          '<label class="pill"><input type="checkbox" id="chk-arch" ' + (state.includeArchive ? 'checked' : '') + '> ' + esc(t('search.show_archive')) + '</label>' +
-        '</div>' +
-      '</div>' +
-      '<p class="muted" style="margin-bottom:10px">' + esc(t('search.results_summary', { groups: res.totalGroups, hits: res.totalHits })) + '</p>' +
-      '<div class="stack">' + groupsHtml + '</div>';
-
-    container.querySelectorAll('#search-aud button').forEach((btn) => {
-      btn.onclick = () => { state.searchAudience = btn.dataset.aud || ''; renderView(); };
-    });
-    container.querySelectorAll('#search-kinds button').forEach((btn) => {
-      btn.onclick = () => {
-        const k = btn.dataset.kind;
-        state.searchKinds = state.searchKinds.includes(k)
-          ? state.searchKinds.filter((x) => x !== k)
-          : [...state.searchKinds, k];
-        renderView();
-      };
-    });
-    container.querySelector('#chk-src').onchange = (e) => { state.includeSource = e.target.checked; renderView(); };
-    container.querySelector('#chk-arch').onchange = (e) => { state.includeArchive = e.target.checked; renderView(); };
-  }
-
-  async function renderRecent(container) {
-    const params = new URLSearchParams({ days: String(state.recentDays) });
-    if (state.recentFilter) params.set('q', state.recentFilter);
-    const data = await apiGet('/api/recent?' + params.toString());
-
-    const winBtns = [14, 30, 90].map((d) =>
-      '<button type="button" data-days="' + d + '" class="' + (state.recentDays === d ? 'on' : '') + '">' + esc(t('recent.window_days', { days: d })) + '</button>'
-    ).join('');
-
-    const itemsHtml = (data.items || []).length
-      ? data.items.map((item) => {
-          const hist = item.history_count > 0
-            ? '<details style="margin-top:4px"><summary class="muted">' + esc(t('recent.older_versions', { count: item.history_count })) + '</summary>' +
-              item.history.map((h) => '<div class="muted mono">' + esc(h.name) + ' · ' + esc(h.mtime_iso) + '</div>').join('') +
-              '</details>'
-            : '';
-          return (
-            '<div class="row-item">' +
-              '<div class="row-main">' +
-                '<div><strong>' + esc(item.name) + '</strong> <span class="mini-tag">' + esc(item.course) + '</span> <span class="mini-tag">' + esc(t('kinds.' + item.kind)) + '</span></div>' +
-                '<div class="muted mono">' + esc(item.rel) + ' · ' + esc(item.mtime_iso) + '</div>' + hist +
-              '</div>' +
-              '<div class="toolbar-group">' + audienceBadge(item.audience) +
-              '<a class="btn" target="_blank" rel="noopener" href="/api/file?rel=' + encodeURIComponent(item.rel) + '">' + esc(t('search.open_file')) + '</a></div>' +
-            '</div>'
-          );
-        }).join('')
-      : '<div class="empty">' + esc(t('recent.empty')) + '</div>';
-
-    const bookletsHtml = (data.booklets || []).length
-      ? data.booklets.map((b) =>
-          '<div class="row-item">' +
-            '<div class="row-main">' +
-              '<strong>' + esc(b.label) + '</strong>' +
-              '<span class="muted">' + esc(b.latest.name) + (b.history_count ? ' (+' + b.history_count + ')' : '') + '</span>' +
-            '</div>' +
-            '<a class="btn" target="_blank" rel="noopener" href="/api/file?rel=' + encodeURIComponent(b.latest.rel) + '">' + esc(t('search.open_file')) + '</a>' +
-          '</div>'
-        ).join('')
-      : '<p class="muted">' + esc(t('recent.empty')) + '</p>';
-
-    container.innerHTML =
-      '<div class="toolbar">' +
-        '<div class="toolbar-group" id="recent-windows">' + winBtns + '</div>' +
-        '<input id="recent-q" type="search" value="' + esc(state.recentFilter) + '" placeholder="' + esc(t('recent.filter_placeholder')) + '" style="padding:6px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--panel);min-width:220px">' +
-      '</div>' +
-      '<div class="two-col">' +
-        '<section class="stack"><h3>' + esc(t('recent.recent_materials')) + '</h3>' + itemsHtml + '</section>' +
-        '<section class="stack"><h3>' + esc(t('recent.booklets')) + '</h3>' + bookletsHtml + '</section>' +
-      '</div>';
-
-    container.querySelectorAll('#recent-windows button').forEach((btn) => {
-      btn.onclick = () => { state.recentDays = Number(btn.dataset.days); renderView(); };
-    });
-    container.querySelector('#recent-q').onchange = (e) => { state.recentFilter = e.target.value; renderView(); };
-  }
-
-  function renderOperations(container) {
-    const courses = (state.index && state.index.courses) || [];
-    const entries = (state.operations && state.operations.feedback) || [];
-    const checks = (state.qa && state.qa.checks) || [];
-    const blocked = (state.qa && state.qa.blocked_workspace_hooks) || [];
-
-    const fbList = entries.length
-      ? entries.map((fb) =>
-          '<div class="row-item">' +
-            '<div class="row-main">' +
-              '<div><span class="mini-tag">' + esc(fb.course_id) + '</span> <span class="mini-tag">' + esc(t('operations.scope_' + fb.scope)) + '</span> <strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
-              '<div class="muted">' + esc(fb.note) + (fb.lesson_id ? ' · ' + esc(fb.lesson_id) : '') + '</div>' +
-            '</div>' +
-            '<select data-ops-fb="' + esc(fb.id) + '" data-course="' + esc(fb.course_id) + '" data-scope="' + esc(fb.scope) + '" data-lesson="' + esc(fb.lesson_id || '') + '">' +
-              ['open', 'addressed', 'declined'].map((st) =>
-                '<option value="' + st + '" ' + (fb.status === st ? 'selected' : '') + '>' + esc(t('operations.status_' + st)) + '</option>'
-              ).join('') +
-            '</select>' +
-          '</div>'
-        ).join('')
-      : '<p class="muted">—</p>';
-
-    const qaList = checks.map((c) => {
-      const cls = c.status === 'fail' ? 'err' : c.status === 'warn' ? 'warn' : 'ok';
-      return '<div class="row-item"><div class="row-main"><strong class="mono">' + esc(c.id) + '</strong><span class="muted">' + esc(c.detail) + '</span></div><span class="pill ' + cls + '">' + esc(c.status.toUpperCase()) + '</span></div>';
-    }).join('');
-
-    const blockedHtml = blocked.length
-      ? '<div class="card" style="border-color:var(--warn-bd);background:var(--warn-soft)"><strong>' + esc(t('operations.blocked_hooks')) + '</strong><div class="muted mono">' + blocked.map((b) => esc(b.declared)).join(', ') + '</div></div>'
-      : '';
-
-    container.innerHTML =
-      '<div class="two-col">' +
-        '<section class="stack">' +
-          '<h3>' + esc(t('operations.feedback_title')) + '</h3>' +
-          '<form id="course-fb-form" class="card">' +
-            '<div class="field"><label>' + esc(t('operations.course')) + '</label><select name="course_id">' +
-              courses.map((c) => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('') +
-            '</select></div>' +
-            '<div class="field"><label>' + esc(t('operations.misconception')) + '</label><input name="misconception"></div>' +
-            '<div class="field"><label>' + esc(t('operations.material_action')) + '</label><input name="material_action"></div>' +
-            '<div class="field"><label>' + esc(t('operations.note')) + '</label><textarea name="note" rows="2"></textarea></div>' +
-            '<button type="submit" class="primary">' + esc(t('operations.submit')) + '</button>' +
-          '</form>' +
-          fbList +
-        '</section>' +
-        '<section class="stack">' +
-          '<h3>' + esc(t('operations.qa_title')) + '</h3>' +
-          blockedHtml +
-          qaList +
-        '</section>' +
-      '</div>';
-
-    container.querySelector('#course-fb-form').onsubmit = async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      try {
-        await apiPost('/api/feedback', {
-          course_id: fd.get('course_id'),
-          scope: 'course',
-          status: 'open',
-          misconception: fd.get('misconception') || '',
-          material_action: fd.get('material_action') || '',
-          note: fd.get('note') || ''
-        });
-        await refreshOperations();
-        toast(t('common.saved'));
-        renderView();
-      } catch (err) {
-        toast(err.message);
-      }
-    };
-    container.querySelectorAll('select[data-ops-fb]').forEach((sel) => {
-      sel.onchange = async () => {
-        try {
-          await apiPost('/api/feedback', {
-            id: sel.dataset.opsFb,
-            course_id: sel.dataset.course,
-            scope: sel.dataset.scope,
-            lesson_id: sel.dataset.lesson || null,
-            status: sel.value
-          });
-          await refreshOperations();
-          toast(t('common.saved'));
-        } catch (err) {
-          toast(err.message);
-        }
-      };
-    });
-  }
-
-  async function renderView() {
-    renderChrome();
-    const main = document.getElementById('app-main');
-    if (!state.index) {
-      main.innerHTML = '<div class="empty">' + esc(t('common.loading')) + '</div>';
-      return;
-    }
-    if (state.tab === 'calendar') renderCalendar(main);
-    else if (state.tab === 'search') renderSearch(main);
-    else if (state.tab === 'recent') await renderRecent(main);
-    else if (state.tab === 'operations') renderOperations(main);
-  }
-
-  async function refreshOperations() {
-    const opsData = await apiGet('/api/operations');
-    state.operations = opsData.operations;
-    state.qa = opsData.qa;
-    state.stale = Boolean(opsData.stale);
-    renderChrome();
-  }
-
-  async function loadAll() {
-    const index = await apiGet('/api/index');
-    state.index = index;
-    state.hideWeekends = Boolean(index.calendar && index.calendar.hide_ordinary_weekends);
-    if (!state.locale) await loadLocale(index.locale || 'zh-CN');
-    const searchCat = await apiGet('/api/search-index?index_sha256=' + encodeURIComponent(index.index_sha256));
-    state.searchCatalog = searchCat;
-    state.preparedSearch = window.TeachingHubSearch.prepare(searchCat.documents || [], index.topic_names || {});
-    if ((index.schedules || []).length) {
-      const todayIso = formatLocalIsoDate();
-      const hasThisWeek = index.schedules.some((s) => s.date >= startOfWeekIso(todayIso));
-      if (!hasThisWeek) state.calAnchor = index.schedules[0].date;
-    }
-    await refreshOperations();
-    await renderView();
-  }
-
-  function wireEvents() {
-    document.querySelectorAll('#primary-nav button').forEach((btn) => {
-      btn.onclick = () => { state.tab = btn.dataset.tab; renderView(); };
-    });
-    document.getElementById('brand-home').onclick = () => { state.tab = 'calendar'; renderView(); };
-    const searchEl = document.getElementById('global-search');
-    searchEl.oninput = () => {
-      state.query = searchEl.value;
-      if (state.tab !== 'search') state.tab = 'search';
-      renderView();
-    };
-    document.addEventListener('keydown', (e) => {
-      if (e.key === '/' && document.activeElement !== searchEl && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
-        e.preventDefault();
-        searchEl.focus();
-      } else if (e.key === 'Escape') {
-        closeLessonModal();
-      }
-    });
-    document.getElementById('modal-backdrop').onclick = (e) => {
-      if (e.target.id === 'modal-backdrop') closeLessonModal();
-    };
-    document.getElementById('btn-lang').onclick = async () => {
-      await loadLocale(state.locale === 'zh-CN' ? 'en' : 'zh-CN');
-      await renderView();
-    };
-    document.getElementById('btn-theme').onclick = () => {
-      const order = ['auto', 'light', 'dark'];
-      const cur = document.documentElement.getAttribute('data-theme') || 'auto';
-      const next = order[(order.indexOf(cur) + 1) % order.length];
-      const resolved = next === 'auto'
-        ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-        : next;
-      document.documentElement.setAttribute('data-theme', next);
-      document.documentElement.setAttribute('data-resolved-theme', resolved);
-      try { localStorage.setItem('th-theme', next); } catch (_) {}
-      renderChrome();
-    };
-    document.getElementById('btn-rebuild').onclick = async () => {
-      const btn = document.getElementById('btn-rebuild');
-      btn.disabled = true;
-      btn.textContent = t('topbar.rebuilding');
-      try {
-        await apiPost('/api/rebuild', {});
-        await loadAll();
-        toast(t('common.saved'));
-      } catch (err) {
-        toast(err.message);
-      } finally {
-        btn.disabled = false;
-        renderChrome();
-      }
-    };
-  }
-
-  (async function init() {
-    await loadLocale(state.locale || 'zh-CN');
-    wireEvents();
-    try {
-      await loadAll();
-    } catch (err) {
-      document.getElementById('app-main').innerHTML =
-        '<div class="empty">' + esc(t('common.error_load')) + ': ' + esc(err.message) + '</div>';
-    }
-  })();
 })();
+
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&D)checkStale();});
+window.addEventListener('focus',()=>{if(D)checkStale();});
+$('#q')?.addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();const qv=cur_q().trim();openClassicView('search',qv?{q:qv}:null);}
+});
+function isEditableTarget(e){const el=e.target;return !!el&&(el.matches?.('input,textarea,select')||el.isContentEditable);}
+document.addEventListener('keydown',e=>{
+  if((e.metaKey||e.ctrlKey)&&e.shiftKey&&e.key.toLowerCase()==='r'){e.preventDefault();triggerRebuild();return;}
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#q')?.focus({preventScroll:true});$('#q')?.select();return;}
+  if(e.key==='/'&&!isEditableTarget(e)&&document.activeElement!==$('#q')){e.preventDefault();$('#q')?.focus({preventScroll:true});$('#q')?.select();return;}
+  if(e.key==='Escape'){hideHoverCard();if(openMenu){openMenu='';filtersOpen=false;renderBarOnly();return;}if(cur_q()){clearSearch();}}
+});
 </script>
 </body>
 </html>

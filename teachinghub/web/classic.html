@@ -1,0 +1,1287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TeachingHub</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('th-theme') || 'auto';
+    var resolved = (t === 'light' || t === 'dark')
+      ? t
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-resolved-theme', resolved);
+  } catch (_) {}
+})();
+</script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f5f2eb;
+  --panel:#fdfcf9;
+  --panel-elev:#fffefb;
+  --subtle:#f3efe6;
+  --hover:#ebe6da;
+  --line:#e6e0d4;
+  --line-strong:#d4ccbc;
+  --tx:#1f1d1a;
+  --tx-2:#464038;
+  --dim:#756c5e;
+  --muted:#9e9484;
+  --accent:#2c5d82;
+  --accent-hover:#1f4866;
+  --accent-soft:rgba(44,93,130,.10);
+  --accent-ring:rgba(44,93,130,.22);
+  --today-bg:#eef4f8;
+  --quiz-bg:#fbf2dc; --quiz-bd:#c88a1e; --quiz-tx:#684208;
+  --exam-bg:#f9ebe9; --exam-bd:#b84a45; --exam-tx:#6c1e1b;
+  --holiday-bg:#edf5ef; --holiday-bd:#3c7d63; --holiday-tx:#1f523e;
+  --ok:#2e6f56; --ok-soft:#ebf5f0; --ok-tx:#215440; --ok-bd:#c1dfd1;
+  --warn:#b45309; --warn-soft:#f9f0d8; --warn-tx:#7f550d; --warn-bd:#e5ca8c;
+  --err:#b84a45; --err-soft:#f9ebe9; --err-tx:#8e2c27; --err-bd:#e8c4bf;
+  --stu-bg:#ebf5f0; --stu-tx:#245c46; --stu-bd:#c1dfd1;
+  --tea-bg:#f9ecea; --tea-tx:#8e2c27; --tea-bd:#e8c4bf;
+  --unk-bg:#f3efe6; --unk-tx:#5c5346; --unk-bd:#d4ccbc;
+  --shadow-xs:0 1px 2px rgba(45,38,26,.04);
+  --shadow-sm:0 1px 2px rgba(45,38,26,.05),0 3px 10px rgba(45,38,26,.04);
+  --shadow-lg:0 18px 46px rgba(38,31,20,.18),0 4px 12px rgba(38,31,20,.08);
+  --radius-sm:6px; --radius:9px; --radius-lg:12px;
+  --max-w:1180px;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Monaco,Consolas,monospace;
+}
+html[data-resolved-theme="dark"]{
+  --bg:#151310; --panel:#1e1b17; --panel-elev:#26221d; --subtle:#191613; --hover:#2b2620;
+  --line:#312b24; --line-strong:#433b31;
+  --tx:#efeae0; --tx-2:#cfc6b8; --dim:#9d9384; --muted:#70675a;
+  --accent:#78a9cc; --accent-hover:#5d93ba; --accent-soft:rgba(120,169,204,.16); --accent-ring:rgba(120,169,204,.30);
+  --today-bg:rgba(120,169,204,.10);
+  --quiz-bg:rgba(217,155,46,.16); --quiz-bd:#d99b2e; --quiz-tx:#f5d896;
+  --exam-bg:rgba(204,92,86,.18); --exam-bd:#d66e68; --exam-tx:#f5c2bf;
+  --holiday-bg:rgba(114,181,154,.16); --holiday-bd:#72b59a; --holiday-tx:#a2d9c2;
+  --ok:#72b59a; --ok-soft:rgba(114,181,154,.14); --ok-tx:#8ecab2; --ok-bd:rgba(114,181,154,.28);
+  --warn:#d99b2e; --warn-soft:rgba(217,155,46,.14); --warn-tx:#ecc36c; --warn-bd:rgba(217,155,46,.28);
+  --err:#d66e68; --err-soft:rgba(214,110,104,.15); --err-tx:#f0a6a1; --err-bd:rgba(214,110,104,.30);
+  --stu-bg:rgba(114,181,154,.15); --stu-tx:#8ecab2; --stu-bd:rgba(114,181,154,.28);
+  --tea-bg:rgba(214,110,104,.15); --tea-tx:#f0a6a1; --tea-bd:rgba(214,110,104,.30);
+  --unk-bg:#25211c; --unk-tx:#cfc6b8; --unk-bd:#433b31;
+}
+html,body{min-height:100%}
+body{background:var(--bg);color:var(--tx);font:14.5px/1.5 var(--font);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent);text-decoration:none}
+button,.btn{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  font-size:13px;font-weight:500;line-height:1.2;padding:6px 11px;border-radius:var(--radius-sm);
+  border:1px solid var(--line-strong);background:var(--panel);color:var(--tx);cursor:pointer;white-space:nowrap;
+}
+button:hover:not(:disabled),.btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+button.on,button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.on:hover:not(:disabled),button.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Sticky top chrome + single-line prep/QA strip */
+#hub-chrome{position:sticky;top:0;z-index:30;background:var(--panel);border-bottom:1px solid var(--line);box-shadow:var(--shadow-xs)}
+.topbar{max-width:var(--max-w);margin:0 auto;min-height:52px;padding:6px 16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.brand-mark{width:26px;height:26px;border-radius:var(--radius-sm);background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
+.brand h1{font-size:14.5px;font-weight:650;letter-spacing:-.01em;white-space:nowrap}
+.nav{display:inline-flex;align-items:center;gap:2px;background:var(--subtle);border:1px solid var(--line);border-radius:var(--radius);padding:2px}
+.nav button{border:none;background:transparent;color:var(--dim);padding:5px 9px;border-radius:calc(var(--radius) - 2px)}
+.nav button:hover{background:var(--hover);color:var(--tx)}
+.nav button.on{background:var(--panel);color:var(--tx);font-weight:600;box-shadow:var(--shadow-xs)}
+.search-wrap{flex:1 1 150px;min-width:140px;max-width:230px;position:relative;margin-left:auto}
+.search-wrap input{width:100%;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--subtle);font-size:13px}
+.search-wrap input:focus{background:var(--panel);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring);outline:none}
+.top-actions{display:inline-flex;align-items:center;gap:6px}
+
+.prep-strip{background:var(--subtle);border-top:1px solid var(--line)}
+.prep-strip-inner{max-width:var(--max-w);margin:0 auto;padding:5px 20px;display:flex;align-items:center;gap:10px;font-size:12.5px;overflow-x:auto;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-size:12px;font-weight:500}
+.pill.ok{background:var(--ok-soft);color:var(--ok-tx);border-color:var(--ok-bd)}
+.pill.warn{background:var(--warn-soft);color:var(--warn-tx);border-color:var(--warn-bd)}
+.pill.err{background:var(--err-soft);color:var(--err-tx);border-color:var(--err-bd)}
+.pill.stu{background:var(--stu-bg);color:var(--stu-tx);border-color:var(--stu-bd)}
+.pill.tea{background:var(--tea-bg);color:var(--tea-tx);border-color:var(--tea-bd)}
+.pill.unk{background:var(--unk-bg);color:var(--unk-tx);border-color:var(--unk-bd)}
+.mono{font-family:var(--mono);font-size:11.5px}
+
+main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.toolbar-group{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.course-dot{width:8px;height:8px;border-radius:999px;display:inline-block;flex:0 0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;box-shadow:var(--shadow-xs)}
+
+/* Calendar grid */
+.cal-grid{display:grid;gap:10px}
+.cal-grid.cols-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.cal-grid.cols-7{grid-template-columns:repeat(7,minmax(0,1fr))}
+.cal-grid.cols-1{grid-template-columns:1fr}
+@media (max-width:900px){.cal-grid.cols-5,.cal-grid.cols-7{grid-template-columns:1fr}}
+.day-col{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px;min-height:170px;display:flex;flex-direction:column;gap:8px}
+.day-col.today{background:var(--today-bg);border-color:var(--accent)}
+.day-head{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:6px}
+.day-head strong{font-size:13.5px}
+.day-head span{font-size:12px;color:var(--dim)}
+.holiday-banner{background:var(--holiday-bg);border-left:3px solid var(--holiday-bd);color:var(--holiday-tx);padding:6px 8px;border-radius:var(--radius-sm);font-size:12.5px;font-weight:600}
+.lesson-card{width:100%;border:1px solid var(--line);border-left:4px solid var(--course-color,var(--accent));background:var(--panel-elev);border-radius:var(--radius-sm);padding:9px 10px;cursor:pointer;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.lesson-card:hover{border-color:var(--accent);box-shadow:var(--shadow-sm)}
+.lesson-card.kind-quiz{background:var(--quiz-bg);border-color:var(--quiz-bd);color:var(--quiz-tx)}
+.lesson-card.kind-exam{background:var(--exam-bg);border-color:var(--exam-bd);color:var(--exam-tx)}
+.lesson-meta{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;color:var(--dim)}
+.lesson-title{font-size:13px;font-weight:600;line-height:1.35}
+.tag-row{display:flex;flex-wrap:wrap;gap:4px}
+.mini-tag{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--subtle);border:1px solid var(--line);color:var(--tx-2)}
+
+/* Lists & grids */
+.stack{display:flex;flex-direction:column;gap:10px}
+.row-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elev);flex-wrap:wrap}
+.row-main{display:flex;flex-direction:column;gap:3px;min-width:220px;flex:1}
+.muted{color:var(--dim);font-size:12.5px}
+.empty{text-align:center;padding:34px 16px;color:var(--dim);border:1px dashed var(--line-strong);border-radius:var(--radius)}
+.two-col{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
+@media (max-width:860px){.two-col{grid-template-columns:1fr}}
+
+/* Modal */
+.modal-backdrop{position:fixed;inset:0;background:rgba(15,13,10,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
+.modal-backdrop.open{display:flex}
+.modal{background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);width:100%;max-width:680px;max-height:85vh;overflow-y:auto;padding:18px}
+.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.field label{font-size:12.5px;color:var(--dim);font-weight:500}
+.field input,.field select,.field textarea{padding:7px 9px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--panel-elev)}
+.toast{position:fixed;bottom:18px;right:18px;background:var(--tx);color:var(--panel);padding:8px 14px;border-radius:var(--radius-sm);font-size:13px;display:none;z-index:60}
+.toast.show{display:block}
+</style>
+</head>
+<body>
+<header id="hub-chrome">
+  <div class="topbar">
+    <div class="brand" id="brand-home">
+      <span class="brand-mark">TH</span>
+      <h1 id="workspace-title">TeachingHub</h1>
+    </div>
+    <nav class="nav" id="primary-nav">
+      <button data-tab="calendar" class="on" id="nav-calendar"></button>
+      <button data-tab="search" id="nav-search"></button>
+      <button data-tab="recent" id="nav-recent"></button>
+      <button data-tab="operations" id="nav-operations"></button>
+    </nav>
+    <div class="search-wrap">
+      <input id="global-search" type="search" autocomplete="off">
+    </div>
+    <div class="top-actions">
+      <a class="btn" id="btn-projection" href="/projection"></a>
+      <button id="btn-lang" type="button"></button>
+      <button id="btn-theme" type="button"></button>
+      <button id="btn-rebuild" type="button"></button>
+    </div>
+  </div>
+  <div class="prep-strip">
+    <div class="prep-strip-inner" id="prep-strip"></div>
+  </div>
+</header>
+
+<main id="app-main"></main>
+
+<div class="modal-backdrop" id="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal" id="modal-body"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="/search.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  function formatLocalIsoDate(d) {
+    const dt = d instanceof Date ? d : new Date();
+    const y = String(dt.getFullYear()).padStart(4, '0');
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const day = String(dt.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+
+  function createLessonModalController() {
+    let seq = 0;
+    let active = null;
+    return {
+      open(courseId, lessonId) {
+        seq += 1;
+        active = { seq, courseId: String(courseId || ''), lessonId: String(lessonId || '') };
+        return { ...active };
+      },
+      close() {
+        seq += 1;
+        active = null;
+        return seq;
+      },
+      isCurrent(token) {
+        return Boolean(
+          active &&
+          token &&
+          active.seq === token.seq &&
+          active.courseId === token.courseId &&
+          active.lessonId === token.lessonId
+        );
+      },
+      current() {
+        return active ? { ...active } : null;
+      }
+    };
+  }
+
+  const lessonModalCtrl = createLessonModalController();
+
+  const state = {
+    locale: localStorage.getItem('th-locale') || '',
+    dict: {},
+    tab: 'calendar',
+    index: null,
+    searchCatalog: null,
+    preparedSearch: [],
+    operations: null,
+    qa: null,
+    stale: false,
+    // Calendar filters
+    calMode: 'week',
+    calAnchor: formatLocalIsoDate(),
+    selectedCourse: '',
+    hideWeekends: true,
+    // Search filters
+    query: '',
+    searchAudience: '',
+    searchKinds: [],
+    includeSource: false,
+    includeArchive: false,
+    // Recent filters
+    recentDays: 30,
+    recentFilter: ''
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function t(path, vars) {
+    const parts = path.split('.');
+    let cur = state.dict;
+    for (const p of parts) {
+      if (cur && typeof cur === 'object' && p in cur) cur = cur[p];
+      else { cur = path; break; }
+    }
+    let out = typeof cur === 'string' ? cur : path;
+    if (vars) {
+      for (const [k, v] of Object.entries(vars)) {
+        out = out.split('{' + k + '}').join(String(v));
+      }
+    }
+    return out;
+  }
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  async function apiGet(url) {
+    const res = await fetch(url, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  async function apiPost(url, payload) {
+    const res = await fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json();
+    if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
+  async function loadLocale(locale) {
+    const target = locale === 'en' ? 'en' : 'zh-CN';
+    state.dict = await apiGet('/i18n/' + target + '.json');
+    state.locale = target;
+    document.documentElement.lang = target;
+    try { localStorage.setItem('th-locale', target); } catch (_) {}
+  }
+
+  function courseById(id) {
+    return (state.index && state.index.courses || []).find((c) => c.id === id) || null;
+  }
+
+  function lessonBasePrintKey(courseId, lessonId) {
+    return 'lesson:' + String(courseId || '') + ':' + String(lessonId || '');
+  }
+
+  function lessonPrintKey(slot) {
+    if (!slot || typeof slot !== 'object') return '';
+    const base = lessonBasePrintKey(slot.course_id, slot.lesson_id);
+    if (slot.lesson_id_source === 'slot_derived' && slot.lesson_content_sha256) {
+      return base + '#' + String(slot.lesson_content_sha256);
+    }
+    return base;
+  }
+
+  function findLessonSlot(schedules, courseId, lessonId) {
+    return (schedules || []).find((s) => s.course_id === courseId && s.lesson_id === lessonId) || null;
+  }
+
+  function filterLessonMaterials(materials, courseId, lessonId) {
+    return (materials || []).filter((m) => m.course === courseId && m.lesson_id === lessonId);
+  }
+
+  function filterLessonFeedback(entries, courseId, lessonId) {
+    return (entries || []).filter(
+      (e) => e.scope === 'lesson' && e.course_id === courseId && e.lesson_id === lessonId
+    );
+  }
+
+  function partitionLessonRecords(slot, feedbackEntries, printItems) {
+    const printKey = lessonPrintKey(slot);
+    const basePrintKey = slot ? lessonBasePrintKey(slot.course_id, slot.lesson_id) : '';
+    const items = printItems && typeof printItems === 'object' ? printItems : {};
+    const allLessonFb = slot ? filterLessonFeedback(feedbackEntries, slot.course_id, slot.lesson_id) : [];
+
+    if (slot && slot.lesson_id_source === 'slot_derived') {
+      const currentSha = typeof slot.lesson_content_sha256 === 'string' ? slot.lesson_content_sha256 : '';
+      const currentFeedback = allLessonFb.filter(
+        (e) => Boolean(currentSha) && e.lesson_content_sha256 === currentSha
+      );
+      const historyFeedback = allLessonFb.filter(
+        (e) => !(Boolean(currentSha) && e.lesson_content_sha256 === currentSha)
+      );
+      const historyPrint = Object.keys(items)
+        .filter(
+          (k) => (k === basePrintKey || k.startsWith(basePrintKey + '#')) && k !== printKey
+        )
+        .sort()
+        .map((k) => ({ key: k, ...items[k] }));
+      return {
+        printKey,
+        printState: (printKey && items[printKey]) || {},
+        currentFeedback,
+        historyFeedback,
+        historyPrint
+      };
+    }
+
+    return {
+      printKey,
+      printState: (printKey && items[printKey]) || {},
+      currentFeedback: allLessonFb,
+      historyFeedback: [],
+      historyPrint: []
+    };
+  }
+
+  window.TeachingHubLessonScope = {
+    lessonPrintKey,
+    findLessonSlot,
+    filterLessonMaterials,
+    filterLessonFeedback,
+    partitionLessonRecords
+  };
+
+  function audienceBadge(aud) {
+    const a = aud || 'unknown';
+    if (a === 'student') return '<span class="pill stu">' + esc(t('search.audience_student')) + '</span>';
+    if (a === 'teacher') return '<span class="pill tea">' + esc(t('search.audience_teacher')) + '</span>';
+    return '<span class="pill unk" title="' + esc(t('search.unknown_note')) + '">' + esc(t('search.audience_unknown')) + '</span>';
+  }
+
+  function renderChrome() {
+    document.title = (state.index ? state.index.workspace_name + ' · ' : '') + t('app_title');
+    document.getElementById('workspace-title').textContent =
+      (state.index && state.index.workspace_name) || 'TeachingHub';
+    document.getElementById('nav-calendar').textContent = t('nav.calendar');
+    document.getElementById('nav-search').textContent = t('nav.search');
+    document.getElementById('nav-recent').textContent = t('nav.recent');
+    document.getElementById('nav-operations').textContent = t('nav.operations');
+    document.getElementById('global-search').placeholder = t('topbar.search_placeholder');
+    document.getElementById('btn-projection').textContent = t('topbar.projection');
+    document.getElementById('btn-lang').textContent = t('topbar.lang_toggle');
+    const curTheme = document.documentElement.getAttribute('data-theme') || 'auto';
+    document.getElementById('btn-theme').textContent =
+      curTheme === 'light' ? t('topbar.theme_light') : curTheme === 'dark' ? t('topbar.theme_dark') : t('topbar.theme_auto');
+    document.getElementById('btn-rebuild').textContent = t('topbar.rebuild');
+
+    document.querySelectorAll('#primary-nav button').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.tab === state.tab);
+    });
+
+    const qaStatus = (state.qa && state.qa.status) || 'pass';
+    const qaClass = qaStatus === 'fail' ? 'err' : qaStatus === 'warn' ? 'warn' : 'ok';
+    const qaLabel = qaStatus === 'fail' ? t('strip.qa_fail') : qaStatus === 'warn' ? t('strip.qa_warn') : t('strip.qa_pass');
+    const openFb = (state.operations && state.operations.feedback_open) || 0;
+    const readyCnt = (state.operations && state.operations.ready_count) || 0;
+    const genShort = (state.index && state.index.generation_id || '').slice(0, 8);
+
+    document.getElementById('prep-strip').innerHTML = [
+      '<span class="pill ' + qaClass + '">' + esc(qaLabel) + '</span>',
+      '<span class="pill ' + (state.stale ? 'warn' : 'ok') + '">' + esc(state.stale ? t('strip.stale_yes') : t('strip.stale_no')) + '</span>',
+      '<span class="pill">' + esc(t('strip.open_feedback')) + ': <strong>' + openFb + '</strong></span>',
+      '<span class="pill">' + esc(t('strip.printed_ready')) + ': <strong>' + readyCnt + '</strong></span>',
+      genShort ? '<span class="pill mono">' + esc(t('strip.generation')) + ': ' + esc(genShort) + '</span>' : ''
+    ].join('');
+  }
+
+  function startOfWeekIso(isoDate) {
+    const d = new Date(isoDate + 'T00:00:00Z');
+    const day = d.getUTCDay(); // 0=Sun..6=Sat
+    const diff = day === 0 ? -6 : 1 - day;
+    d.setUTCDate(d.getUTCDate() + diff);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function addDaysIso(isoDate, delta) {
+    const d = new Date(isoDate + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  }
+
+  window.TeachingHubDateUtils = {
+    formatLocalIsoDate,
+    startOfWeekIso,
+    addDaysIso
+  };
+
+  function renderCalendar(container) {
+    const courses = (state.index && state.index.courses) || [];
+    const schedules = (state.index && state.index.schedules) || [];
+    const holidays = (state.index && state.index.holidays) || [];
+    const todayIso = formatLocalIsoDate();
+
+    const weekdays = Array.isArray(state.dict.calendar && state.dict.calendar.weekdays)
+      ? state.dict.calendar.weekdays
+      : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+    let days = [];
+    if (state.calMode === 'day') {
+      days = [state.calAnchor];
+    } else {
+      const monday = startOfWeekIso(state.calAnchor);
+      for (let i = 0; i < 7; i++) days.push(addDaysIso(monday, i));
+      if (state.hideWeekends) {
+        days = days.filter((iso, idx) => {
+          if (idx < 5) return true;
+          const hasEvent = schedules.some((s) => s.date === iso) || holidays.some((h) => h.date === iso);
+          return hasEvent;
+        });
+      }
+    }
+
+    const colsClass = state.calMode === 'day' ? 'cols-1' : (days.length <= 5 ? 'cols-5' : 'cols-7');
+
+    const courseButtons = [
+      '<button type="button" data-course="" class="' + (!state.selectedCourse ? 'on' : '') + '">' + esc(t('calendar.all_courses')) + '</button>',
+      ...courses.map((c) =>
+        '<button type="button" data-course="' + esc(c.id) + '" class="' + (state.selectedCourse === c.id ? 'on' : '') + '">' +
+        '<span class="course-dot" style="background:' + esc(c.color) + '"></span>' + esc(c.short || c.id) + '</button>'
+      )
+    ].join('');
+
+    const dayColumns = days.map((iso) => {
+      const dObj = new Date(iso + 'T00:00:00Z');
+      const wdIdx = (dObj.getUTCDay() + 6) % 7;
+      const dayHolidays = holidays.filter((h) => h.date === iso);
+      const dayLessons = schedules.filter((s) =>
+        s.date === iso && (!state.selectedCourse || s.course_id === state.selectedCourse)
+      );
+
+      const holidayHtml = dayHolidays.map((h) =>
+        '<div class="holiday-banner">' + esc(t('calendar.holiday')) + ': ' + esc(h.name) + '</div>'
+      ).join('');
+
+      const lessonsHtml = dayLessons.map((slot) => {
+        const course = courseById(slot.course_id);
+        const color = course ? course.color : '#2c5d82';
+        const kindCls = slot.kind === 'quiz' ? 'kind-quiz' : slot.kind === 'exam' ? 'kind-exam' : '';
+        const topicTags = (slot.topics || []).map((tp) => '<span class="mini-tag">' + esc(tp) + '</span>').join('');
+        return (
+          '<button type="button" class="lesson-card ' + kindCls + '" style="--course-color:' + esc(color) + '" data-course-id="' + esc(slot.course_id) + '" data-lesson-id="' + esc(slot.lesson_id) + '">' +
+            '<div class="lesson-meta"><span><strong>' + esc(course ? course.short : slot.course_id) + '</strong>' +
+            (slot.period ? ' · ' + esc(slot.period) : '') + '</span><span>' + esc(t('kinds.' + slot.kind)) + '</span></div>' +
+            '<div class="lesson-title">' + esc(slot.title) + '</div>' +
+            (topicTags ? '<div class="tag-row">' + topicTags + '</div>' : '') +
+          '</button>'
+        );
+      }).join('');
+
+      return (
+        '<section class="day-col ' + (iso === todayIso ? 'today' : '') + '">' +
+          '<div class="day-head"><strong>' + esc(weekdays[wdIdx]) + '</strong><span class="mono">' + esc(iso) + '</span></div>' +
+          holidayHtml +
+          (lessonsHtml || '<div class="muted" style="margin:auto 0;font-size:12px">' + esc(t('calendar.no_lessons')) + '</div>') +
+        '</section>'
+      );
+    }).join('');
+
+    container.innerHTML =
+      '<div class="toolbar">' +
+        '<div class="toolbar-group">' +
+          '<button type="button" id="cal-prev">' + esc(t('calendar.prev')) + '</button>' +
+          '<button type="button" id="cal-today">' + esc(t('calendar.today')) + '</button>' +
+          '<button type="button" id="cal-next">' + esc(t('calendar.next')) + '</button>' +
+          '<button type="button" id="cal-week" class="' + (state.calMode === 'week' ? 'on' : '') + '">' + esc(t('calendar.week')) + '</button>' +
+          '<button type="button" id="cal-day" class="' + (state.calMode === 'day' ? 'on' : '') + '">' + esc(t('calendar.day')) + '</button>' +
+        '</div>' +
+        '<div class="toolbar-group" id="cal-course-filters">' + courseButtons + '</div>' +
+      '</div>' +
+      '<div class="cal-grid ' + colsClass + '">' + dayColumns + '</div>';
+
+    container.querySelector('#cal-prev').onclick = () => {
+      state.calAnchor = addDaysIso(state.calAnchor, state.calMode === 'day' ? -1 : -7);
+      renderView();
+    };
+    container.querySelector('#cal-next').onclick = () => {
+      state.calAnchor = addDaysIso(state.calAnchor, state.calMode === 'day' ? 1 : 7);
+      renderView();
+    };
+    container.querySelector('#cal-today').onclick = () => {
+      state.calAnchor = formatLocalIsoDate();
+      renderView();
+    };
+    container.querySelector('#cal-week').onclick = () => { state.calMode = 'week'; renderView(); };
+    container.querySelector('#cal-day').onclick = () => { state.calMode = 'day'; renderView(); };
+    container.querySelectorAll('#cal-course-filters button').forEach((btn) => {
+      btn.onclick = () => { state.selectedCourse = btn.dataset.course || ''; renderView(); };
+    });
+    container.querySelectorAll('.lesson-card').forEach((card) => {
+      card.onclick = () => openLessonModal(card.dataset.courseId, card.dataset.lessonId);
+    });
+  }
+
+  function closeLessonModal() {
+    lessonModalCtrl.close();
+    const backdrop = document.getElementById('modal-backdrop');
+    if (backdrop) backdrop.classList.remove('open');
+    const modal = document.getElementById('modal-body');
+    if (modal && modal.dataset) {
+      delete modal.dataset.modalSeq;
+      delete modal.dataset.courseId;
+      delete modal.dataset.lessonId;
+    }
+  }
+
+  function isLessonEntryDriftedFromSlot(slot, entry) {
+    if (!slot || !entry) return false;
+    if (
+      slot.lesson_content_sha256 &&
+      entry.lesson_content_sha256 &&
+      slot.lesson_content_sha256 !== entry.lesson_content_sha256
+    ) {
+      return true;
+    }
+    const keys = ['title', 'date', 'period', 'kind', 'lesson_id_source'];
+    for (const k of keys) {
+      const a = slot[k];
+      const b = entry[k];
+      if (a === undefined || a === null || b === undefined || b === null) continue;
+      if (k === 'period') {
+        if (String(a || '') !== String(b || '')) return true;
+      } else if (String(a) !== String(b)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function loadLessonGrantIntoBox(opts) {
+    const modalCtrl = opts.modalCtrl;
+    const token = opts.token;
+    const box = opts.box;
+    const slot = opts.slot || null;
+    const loadCatalog = opts.loadCatalog;
+    const postGrant = opts.postGrant;
+    const postRevoke = opts.postRevoke;
+    const onReload = opts.onReload;
+    const onToast = opts.onToast;
+    const translate = opts.translate;
+
+    if (!box) return Promise.resolve(false);
+    if (!box.dataset) box.dataset = {};
+    box.dataset.modalSeq = String(token.seq);
+    box.dataset.courseId = token.courseId;
+    box.dataset.lessonId = token.lessonId;
+
+    const isStillActive = () => Boolean(
+      modalCtrl.isCurrent(token) &&
+      box.dataset &&
+      box.dataset.modalSeq === String(token.seq) &&
+      box.dataset.courseId === token.courseId &&
+      box.dataset.lessonId === token.lessonId
+    );
+
+    return Promise.resolve()
+      .then(() => loadCatalog())
+      .then((cat) => {
+        if (!isStillActive()) return false;
+        const entry = (cat.lessons || []).find(
+          (l) => l.course_id === token.courseId && l.lesson_id === token.lessonId
+        );
+        const scheduleStale = Boolean(cat.schedule_stale);
+        const scheduleError = Boolean(cat.schedule_error);
+        const slotDrifted = Boolean(slot && entry && isLessonEntryDriftedFromSlot(slot, entry));
+        const slotMissing = Boolean(!entry && scheduleStale);
+        const grantBlocked = scheduleError || slotMissing || slotDrifted;
+        const entryGrant = entry && entry.handout_grant;
+        const g = slotMissing
+          ? {
+              allowed: false,
+              reason_code: 'SCHEDULE_CHANGED_REBUILD_REQUIRED',
+              reason: translate('calendar.grant_rebuild_hint')
+            }
+          : slotDrifted
+            ? (
+                entryGrant && !entryGrant.allowed && entryGrant.reason_code && entryGrant.reason_code !== 'GRANT_MISSING'
+                  ? entryGrant
+                  : {
+                      allowed: false,
+                      reason_code: 'SCHEDULE_CHANGED_REBUILD_REQUIRED',
+                      reason: translate('calendar.grant_rebuild_hint')
+                    }
+              )
+            : (entryGrant || { allowed: false, reason_code: 'GRANT_MISSING', reason: '' });
+        const cands = grantBlocked ? [] : ((entry && entry.student_candidates) || []);
+        const dataAttrs =
+          ' data-modal-seq="' + esc(token.seq) + '"' +
+          ' data-course-id="' + esc(token.courseId) + '"' +
+          ' data-lesson-id="' + esc(token.lessonId) + '"';
+        const staleHtml = scheduleStale
+          ? '<div class="pill warn" style="margin-bottom:6px">' + esc(translate('calendar.schedule_stale_hint')) + '</div>'
+          : '';
+        const reasonHtml = (!g.allowed && g.reason)
+          ? '<div class="muted" style="margin-top:4px;font-size:12px">' + esc(g.reason) + '</div>'
+          : '';
+        const driftDetailHtml = slotDrifted
+          ? '<div class="muted" id="grant-live-slot-diff" style="margin-top:4px;font-size:12px">' +
+              esc(translate('calendar.live_slot_changed_detail', {
+                date: entry.date || '',
+                period: entry.period ? ' · ' + entry.period : '',
+                title: entry.title || ''
+              })) +
+            '</div>'
+          : '';
+        box.innerHTML =
+          staleHtml +
+          '<div class="toolbar" style="margin-bottom:6px">' +
+            '<strong>' + esc(translate('calendar.student_handout_grant')) + '</strong>' +
+            '<span class="pill ' + (g.allowed ? 'ok' : 'warn') + '">' + esc(g.allowed ? 'OK · ' + g.file_rel : g.reason_code) + '</span>' +
+          '</div>' +
+          '<div class="toolbar-group">' +
+            (cands.length
+              ? '<select id="grant-file-sel"' + dataAttrs + ' style="flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel)">' +
+                  cands.map((c) => '<option value="' + esc(c.rel) + '">' + esc(c.name) + '</option>').join('') +
+                '</select>' +
+                '<button type="button" id="btn-grant-handout" class="primary"' + dataAttrs + '>' + esc(translate('calendar.grant_btn')) + '</button>'
+              : '') +
+            (g.allowed ? '<button type="button" id="btn-revoke-handout"' + dataAttrs + '>' + esc(translate('calendar.revoke_btn')) + '</button>' : '') +
+          '</div>' +
+          reasonHtml +
+          driftDetailHtml;
+        const gBtn = box.querySelector('#btn-grant-handout');
+        if (gBtn) {
+          gBtn.onclick = async () => {
+            if (!isStillActive()) return;
+            const sel = box.querySelector('#grant-file-sel');
+            const relPath = sel ? sel.value : '';
+            gBtn.disabled = true;
+            try {
+              await postGrant({
+                course_id: token.courseId,
+                lesson_id: token.lessonId,
+                rel_path: relPath
+              });
+              if (!isStillActive()) return;
+              onToast(translate('common.saved'));
+              onReload(token.courseId, token.lessonId);
+            } catch (err) {
+              if (isStillActive()) {
+                onToast(err.message);
+                gBtn.disabled = false;
+              }
+            }
+          };
+        }
+        const rBtn = box.querySelector('#btn-revoke-handout');
+        if (rBtn) {
+          rBtn.onclick = async () => {
+            if (!isStillActive()) return;
+            rBtn.disabled = true;
+            try {
+              await postRevoke({
+                course_id: token.courseId,
+                lesson_id: token.lessonId
+              });
+              if (!isStillActive()) return;
+              onToast(translate('common.saved'));
+              onReload(token.courseId, token.lessonId);
+            } catch (err) {
+              if (isStillActive()) {
+                onToast(err.message);
+                rBtn.disabled = false;
+              }
+            }
+          };
+        }
+        return true;
+      })
+      .catch(() => false);
+  }
+
+  window.TeachingHubLessonModal = {
+    createLessonModalController,
+    isLessonEntryDriftedFromSlot,
+    loadLessonGrantIntoBox
+  };
+
+  function openLessonModal(courseId, lessonId) {
+    const slot = findLessonSlot(state.index.schedules, courseId, lessonId);
+    if (!slot) return;
+    const modalToken = lessonModalCtrl.open(slot.course_id, slot.lesson_id);
+    const course = courseById(slot.course_id);
+    const linked = filterLessonMaterials(state.index.materials, slot.course_id, slot.lesson_id);
+    const printItems = (state.operations && state.operations.print_state) || {};
+    const partitioned = partitionLessonRecords(
+      slot,
+      state.operations && state.operations.feedback,
+      printItems
+    );
+    const fbEntries = partitioned.currentFeedback;
+    const pKey = partitioned.printKey;
+    const pState = partitioned.printState;
+    const historyPrint = partitioned.historyPrint;
+    const historyFeedback = partitioned.historyFeedback;
+    const historyCount = historyPrint.length + historyFeedback.length;
+
+    const matsHtml = linked.length
+      ? linked.map((m) =>
+          '<div class="row-item">' +
+            '<div class="row-main"><strong>' + esc(m.name) + '</strong><span class="muted mono">' + esc(m.rel) + '</span></div>' +
+            '<div class="toolbar-group">' + audienceBadge(m.audience) +
+            '<a class="btn" target="_blank" rel="noopener" href="/api/file?rel=' + encodeURIComponent(m.rel) + '">' + esc(t('search.open_file')) + '</a></div>' +
+          '</div>'
+        ).join('')
+      : '<p class="muted">' + esc(t('calendar.no_materials')) + '</p>';
+
+    const fbHtml = fbEntries.map((fb) =>
+      '<div class="row-item">' +
+        '<div class="row-main">' +
+          '<div><strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
+          '<div class="muted">' + esc(fb.note) + '</div>' +
+        '</div>' +
+        '<select data-fb-status="' + esc(fb.id) + '" data-fb-course="' + esc(fb.course_id) + '" data-fb-lesson="' + esc(fb.lesson_id || '') + '">' +
+          ['open', 'addressed', 'declined'].map((st) =>
+            '<option value="' + st + '" ' + (fb.status === st ? 'selected' : '') + '>' + esc(t('operations.status_' + st)) + '</option>'
+          ).join('') +
+        '</select>' +
+      '</div>'
+    ).join('');
+
+    const historyHtml = historyCount
+      ? '<details class="card" id="modal-history-records" style="margin-top:12px">' +
+          '<summary style="cursor:pointer"><strong>' + esc(t('calendar.history_records')) + '</strong> (' + historyCount + ')</summary>' +
+          '<p class="muted" style="margin:6px 0">' + esc(t('calendar.history_records_hint')) + '</p>' +
+          '<div class="stack">' +
+            historyPrint.map((hp) =>
+              '<div class="row-item">' +
+                '<div class="row-main">' +
+                  '<div class="mono muted">' + esc(hp.key) + '</div>' +
+                  '<div>' +
+                    (hp.ready ? '<span class="pill">' + esc(t('calendar.print_ready')) + '</span> ' : '') +
+                    (hp.printed ? '<span class="pill">' + esc(t('calendar.printed')) + '</span>' : '') +
+                  '</div>' +
+                '</div>' +
+                '<span class="muted mono">' + esc(hp.updated_at || '') + '</span>' +
+              '</div>'
+            ).join('') +
+            historyFeedback.map((fb) =>
+              '<div class="row-item">' +
+                '<div class="row-main">' +
+                  '<div><strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
+                  '<div class="muted">' + esc(fb.note || '') + '</div>' +
+                '</div>' +
+                '<div style="text-align:right">' +
+                  '<span class="pill">' + esc(t('operations.status_' + fb.status)) + '</span>' +
+                  '<div class="muted mono">' + esc(fb.updated_at || '') + '</div>' +
+                '</div>' +
+              '</div>'
+            ).join('') +
+          '</div>' +
+        '</details>'
+      : '';
+
+    const modal = document.getElementById('modal-body');
+    if (modal.dataset) {
+      modal.dataset.modalSeq = String(modalToken.seq);
+      modal.dataset.courseId = modalToken.courseId;
+      modal.dataset.lessonId = modalToken.lessonId;
+    }
+    modal.innerHTML =
+      '<div class="modal-head">' +
+        '<div>' +
+          '<div class="muted" id="modal-lesson-meta">' + esc(course ? course.name : slot.course_id) + ' · ' + esc(slot.date) + (slot.period ? ' · ' + esc(slot.period) : '') + '</div>' +
+          '<h2 id="modal-lesson-title">' + esc(slot.title) + '</h2>' +
+          '<div class="muted mono" id="modal-lesson-id-meta">course_id=' + esc(slot.course_id) + ' · lesson_id=' + esc(slot.lesson_id) + ' (' + esc(slot.lesson_id_source) + ')</div>' +
+        '</div>' +
+        '<button type="button" id="modal-close">' + esc(t('common.close')) + '</button>' +
+      '</div>' +
+      '<div class="toolbar">' +
+        '<label class="pill"><input type="checkbox" id="chk-ready" ' + (pState.ready ? 'checked' : '') + '> ' + esc(t('calendar.print_ready')) + '</label>' +
+        '<label class="pill"><input type="checkbox" id="chk-printed" ' + (pState.printed ? 'checked' : '') + '> ' + esc(t('calendar.printed')) + '</label>' +
+      '</div>' +
+      '<div class="card" id="lesson-grant-box" data-modal-seq="' + esc(modalToken.seq) + '" data-course-id="' + esc(modalToken.courseId) + '" data-lesson-id="' + esc(modalToken.lessonId) + '" style="margin-bottom:10px">' +
+        '<div class="muted">' + esc(t('calendar.student_handout_grant')) + ': ' + esc(t('common.loading')) + '</div>' +
+      '</div>' +
+      '<h3 style="margin:10px 0 6px;font-size:14px">' + esc(t('calendar.linked_materials')) + '</h3>' +
+      '<div class="stack" id="modal-linked-materials">' + matsHtml + '</div>' +
+      '<h3 style="margin:14px 0 6px;font-size:14px">' + esc(t('calendar.lesson_feedback')) + '</h3>' +
+      '<div class="stack" style="margin-bottom:10px">' + fbHtml + '</div>' +
+      '<form id="lesson-fb-form" class="card">' +
+        '<div class="field"><label>' + esc(t('operations.misconception')) + '</label><input name="misconception"></div>' +
+        '<div class="field"><label>' + esc(t('operations.material_action')) + '</label><input name="material_action"></div>' +
+        '<div class="field"><label>' + esc(t('operations.note')) + '</label><textarea name="note" rows="2"></textarea></div>' +
+        '<button type="submit" class="primary">' + esc(t('calendar.add_feedback')) + '</button>' +
+      '</form>' +
+      historyHtml;
+
+    const backdrop = document.getElementById('modal-backdrop');
+    backdrop.classList.add('open');
+    modal.querySelector('#modal-close').onclick = () => closeLessonModal();
+    modal.querySelector('#chk-ready').onchange = async (e) => {
+      try {
+        await apiPost('/api/print-state', { item_key: pKey, ready: e.target.checked });
+        await refreshOperations();
+        toast(t('common.saved'));
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+    modal.querySelector('#chk-printed').onchange = async (e) => {
+      try {
+        await apiPost('/api/print-state', { item_key: pKey, printed: e.target.checked });
+        await refreshOperations();
+        toast(t('common.saved'));
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+    modal.querySelectorAll('select[data-fb-status]').forEach((sel) => {
+      sel.onchange = async () => {
+        try {
+          await apiPost('/api/feedback', {
+            id: sel.dataset.fbStatus,
+            course_id: slot.course_id,
+            scope: 'lesson',
+            lesson_id: slot.lesson_id,
+            status: sel.value
+          });
+          await refreshOperations();
+          toast(t('common.saved'));
+        } catch (err) {
+          toast(err.message);
+        }
+      };
+    });
+    modal.querySelector('#lesson-fb-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        const fbPayload = {
+          course_id: slot.course_id,
+          scope: 'lesson',
+          lesson_id: slot.lesson_id,
+          status: 'open',
+          misconception: fd.get('misconception') || '',
+          material_action: fd.get('material_action') || '',
+          note: fd.get('note') || ''
+        };
+        if (slot.lesson_id_source === 'slot_derived' && slot.lesson_content_sha256) {
+          fbPayload.lesson_content_sha256 = slot.lesson_content_sha256;
+        }
+        await apiPost('/api/feedback', fbPayload);
+        await refreshOperations();
+        toast(t('common.saved'));
+        if (lessonModalCtrl.isCurrent(modalToken)) {
+          openLessonModal(slot.course_id, slot.lesson_id);
+        }
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+
+    // Load live student handout grant status strictly scoped to this modal token.
+    loadLessonGrantIntoBox({
+      modalCtrl: lessonModalCtrl,
+      token: modalToken,
+      box: modal.querySelector('#lesson-grant-box'),
+      slot,
+      loadCatalog: () => apiGet('/api/projection/catalog'),
+      postGrant: (payload) => apiPost('/api/projection/grant', payload),
+      postRevoke: (payload) => apiPost('/api/projection/revoke', payload),
+      onReload: (cid, lid) => openLessonModal(cid, lid),
+      onToast: toast,
+      translate: t
+    });
+  }
+
+  function renderSearch(container) {
+    const courses = (state.index && state.index.courses) || [];
+    const kinds = (state.index && state.index.taxonomy && state.index.taxonomy.kinds) || [];
+    const res = window.TeachingHubSearch.search(
+      state.preparedSearch,
+      state.query,
+      {
+        courses: state.selectedCourse ? [state.selectedCourse] : courses.map((c) => c.id),
+        kinds: state.searchKinds,
+        audience: state.searchAudience,
+        includeSource: state.includeSource,
+        includeArchive: state.includeArchive
+      },
+      { courses }
+    );
+
+    const audButtons = [
+      ['', t('search.all_audiences')],
+      ['student', t('search.audience_student')],
+      ['teacher', t('search.audience_teacher')],
+      ['unknown', t('search.audience_unknown')]
+    ].map(([val, label]) =>
+      '<button type="button" data-aud="' + val + '" class="' + (state.searchAudience === val ? 'on' : '') + '">' + esc(label) + '</button>'
+    ).join('');
+
+    const kindButtons = kinds.map((k) =>
+      '<button type="button" data-kind="' + esc(k) + '" class="' + (state.searchKinds.includes(k) ? 'on' : '') + '">' + esc(t('kinds.' + k)) + '</button>'
+    ).join('');
+
+    const groupsHtml = res.groups.length
+      ? res.groups.map((g) => {
+          const course = courseById(g.course);
+          const docsHtml = g.documents.map((doc) =>
+            '<div class="row-item">' +
+              '<div class="row-main">' +
+                '<div><strong>' + esc(doc.name) + '</strong>' + (doc.version ? ' <span class="mini-tag">v' + esc(doc.version) + '</span>' : '') + '</div>' +
+                '<div class="muted mono">' + esc(doc.rel) + '</div>' +
+              '</div>' +
+              '<div class="toolbar-group">' +
+                audienceBadge(doc.audience) +
+                '<a class="btn" target="_blank" rel="noopener" href="/api/file?rel=' + encodeURIComponent(doc.rel) + '">' + esc(t('search.open_file')) + '</a>' +
+              '</div>' +
+            '</div>'
+          ).join('');
+          return (
+            '<article class="card stack">' +
+              '<div class="toolbar" style="margin-bottom:4px">' +
+                '<div class="toolbar-group">' +
+                  '<span class="course-dot" style="background:' + esc(course ? course.color : '#2c5d82') + '"></span>' +
+                  '<strong>' + esc(g.label) + '</strong>' +
+                  '<span class="mini-tag">' + esc(course ? course.short : g.course) + '</span>' +
+                  '<span class="mini-tag">' + esc(t('kinds.' + g.kind)) + '</span>' +
+                '</div>' +
+                '<span class="muted">' + esc(g.reasons.join(' · ')) + '</span>' +
+              '</div>' +
+              docsHtml +
+            '</article>'
+          );
+        }).join('')
+      : '<div class="empty">' + esc(t('search.empty')) + '</div>';
+
+    container.innerHTML =
+      '<div class="toolbar">' +
+        '<div class="toolbar-group" id="search-aud">' + audButtons + '</div>' +
+        '<div class="toolbar-group" id="search-kinds">' + kindButtons + '</div>' +
+        '<div class="toolbar-group">' +
+          '<label class="pill"><input type="checkbox" id="chk-src" ' + (state.includeSource ? 'checked' : '') + '> ' + esc(t('search.show_source')) + '</label>' +
+          '<label class="pill"><input type="checkbox" id="chk-arch" ' + (state.includeArchive ? 'checked' : '') + '> ' + esc(t('search.show_archive')) + '</label>' +
+        '</div>' +
+      '</div>' +
+      '<p class="muted" style="margin-bottom:10px">' + esc(t('search.results_summary', { groups: res.totalGroups, hits: res.totalHits })) + '</p>' +
+      '<div class="stack">' + groupsHtml + '</div>';
+
+    container.querySelectorAll('#search-aud button').forEach((btn) => {
+      btn.onclick = () => { state.searchAudience = btn.dataset.aud || ''; renderView(); };
+    });
+    container.querySelectorAll('#search-kinds button').forEach((btn) => {
+      btn.onclick = () => {
+        const k = btn.dataset.kind;
+        state.searchKinds = state.searchKinds.includes(k)
+          ? state.searchKinds.filter((x) => x !== k)
+          : [...state.searchKinds, k];
+        renderView();
+      };
+    });
+    container.querySelector('#chk-src').onchange = (e) => { state.includeSource = e.target.checked; renderView(); };
+    container.querySelector('#chk-arch').onchange = (e) => { state.includeArchive = e.target.checked; renderView(); };
+  }
+
+  async function renderRecent(container) {
+    const params = new URLSearchParams({ days: String(state.recentDays) });
+    if (state.recentFilter) params.set('q', state.recentFilter);
+    const data = await apiGet('/api/recent?' + params.toString());
+
+    const winBtns = [14, 30, 90].map((d) =>
+      '<button type="button" data-days="' + d + '" class="' + (state.recentDays === d ? 'on' : '') + '">' + esc(t('recent.window_days', { days: d })) + '</button>'
+    ).join('');
+
+    const itemsHtml = (data.items || []).length
+      ? data.items.map((item) => {
+          const hist = item.history_count > 0
+            ? '<details style="margin-top:4px"><summary class="muted">' + esc(t('recent.older_versions', { count: item.history_count })) + '</summary>' +
+              item.history.map((h) => '<div class="muted mono">' + esc(h.name) + ' · ' + esc(h.mtime_iso) + '</div>').join('') +
+              '</details>'
+            : '';
+          return (
+            '<div class="row-item">' +
+              '<div class="row-main">' +
+                '<div><strong>' + esc(item.name) + '</strong> <span class="mini-tag">' + esc(item.course) + '</span> <span class="mini-tag">' + esc(t('kinds.' + item.kind)) + '</span></div>' +
+                '<div class="muted mono">' + esc(item.rel) + ' · ' + esc(item.mtime_iso) + '</div>' + hist +
+              '</div>' +
+              '<div class="toolbar-group">' + audienceBadge(item.audience) +
+              '<a class="btn" target="_blank" rel="noopener" href="/api/file?rel=' + encodeURIComponent(item.rel) + '">' + esc(t('search.open_file')) + '</a></div>' +
+            '</div>'
+          );
+        }).join('')
+      : '<div class="empty">' + esc(t('recent.empty')) + '</div>';
+
+    const bookletsHtml = (data.booklets || []).length
+      ? data.booklets.map((b) =>
+          '<div class="row-item">' +
+            '<div class="row-main">' +
+              '<strong>' + esc(b.label) + '</strong>' +
+              '<span class="muted">' + esc(b.latest.name) + (b.history_count ? ' (+' + b.history_count + ')' : '') + '</span>' +
+            '</div>' +
+            '<a class="btn" target="_blank" rel="noopener" href="/api/file?rel=' + encodeURIComponent(b.latest.rel) + '">' + esc(t('search.open_file')) + '</a>' +
+          '</div>'
+        ).join('')
+      : '<p class="muted">' + esc(t('recent.empty')) + '</p>';
+
+    container.innerHTML =
+      '<div class="toolbar">' +
+        '<div class="toolbar-group" id="recent-windows">' + winBtns + '</div>' +
+        '<input id="recent-q" type="search" value="' + esc(state.recentFilter) + '" placeholder="' + esc(t('recent.filter_placeholder')) + '" style="padding:6px 10px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--panel);min-width:220px">' +
+      '</div>' +
+      '<div class="two-col">' +
+        '<section class="stack"><h3>' + esc(t('recent.recent_materials')) + '</h3>' + itemsHtml + '</section>' +
+        '<section class="stack"><h3>' + esc(t('recent.booklets')) + '</h3>' + bookletsHtml + '</section>' +
+      '</div>';
+
+    container.querySelectorAll('#recent-windows button').forEach((btn) => {
+      btn.onclick = () => { state.recentDays = Number(btn.dataset.days); renderView(); };
+    });
+    container.querySelector('#recent-q').onchange = (e) => { state.recentFilter = e.target.value; renderView(); };
+  }
+
+  function renderOperations(container) {
+    const courses = (state.index && state.index.courses) || [];
+    const entries = (state.operations && state.operations.feedback) || [];
+    const checks = (state.qa && state.qa.checks) || [];
+    const blocked = (state.qa && state.qa.blocked_workspace_hooks) || [];
+
+    const fbList = entries.length
+      ? entries.map((fb) =>
+          '<div class="row-item">' +
+            '<div class="row-main">' +
+              '<div><span class="mini-tag">' + esc(fb.course_id) + '</span> <span class="mini-tag">' + esc(t('operations.scope_' + fb.scope)) + '</span> <strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
+              '<div class="muted">' + esc(fb.note) + (fb.lesson_id ? ' · ' + esc(fb.lesson_id) : '') + '</div>' +
+            '</div>' +
+            '<select data-ops-fb="' + esc(fb.id) + '" data-course="' + esc(fb.course_id) + '" data-scope="' + esc(fb.scope) + '" data-lesson="' + esc(fb.lesson_id || '') + '">' +
+              ['open', 'addressed', 'declined'].map((st) =>
+                '<option value="' + st + '" ' + (fb.status === st ? 'selected' : '') + '>' + esc(t('operations.status_' + st)) + '</option>'
+              ).join('') +
+            '</select>' +
+          '</div>'
+        ).join('')
+      : '<p class="muted">—</p>';
+
+    const qaList = checks.map((c) => {
+      const cls = c.status === 'fail' ? 'err' : c.status === 'warn' ? 'warn' : 'ok';
+      return '<div class="row-item"><div class="row-main"><strong class="mono">' + esc(c.id) + '</strong><span class="muted">' + esc(c.detail) + '</span></div><span class="pill ' + cls + '">' + esc(c.status.toUpperCase()) + '</span></div>';
+    }).join('');
+
+    const blockedHtml = blocked.length
+      ? '<div class="card" style="border-color:var(--warn-bd);background:var(--warn-soft)"><strong>' + esc(t('operations.blocked_hooks')) + '</strong><div class="muted mono">' + blocked.map((b) => esc(b.declared)).join(', ') + '</div></div>'
+      : '';
+
+    container.innerHTML =
+      '<div class="two-col">' +
+        '<section class="stack">' +
+          '<h3>' + esc(t('operations.feedback_title')) + '</h3>' +
+          '<form id="course-fb-form" class="card">' +
+            '<div class="field"><label>' + esc(t('operations.course')) + '</label><select name="course_id">' +
+              courses.map((c) => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('') +
+            '</select></div>' +
+            '<div class="field"><label>' + esc(t('operations.misconception')) + '</label><input name="misconception"></div>' +
+            '<div class="field"><label>' + esc(t('operations.material_action')) + '</label><input name="material_action"></div>' +
+            '<div class="field"><label>' + esc(t('operations.note')) + '</label><textarea name="note" rows="2"></textarea></div>' +
+            '<button type="submit" class="primary">' + esc(t('operations.submit')) + '</button>' +
+          '</form>' +
+          fbList +
+        '</section>' +
+        '<section class="stack">' +
+          '<h3>' + esc(t('operations.qa_title')) + '</h3>' +
+          blockedHtml +
+          qaList +
+        '</section>' +
+      '</div>';
+
+    container.querySelector('#course-fb-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        await apiPost('/api/feedback', {
+          course_id: fd.get('course_id'),
+          scope: 'course',
+          status: 'open',
+          misconception: fd.get('misconception') || '',
+          material_action: fd.get('material_action') || '',
+          note: fd.get('note') || ''
+        });
+        await refreshOperations();
+        toast(t('common.saved'));
+        renderView();
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+    container.querySelectorAll('select[data-ops-fb]').forEach((sel) => {
+      sel.onchange = async () => {
+        try {
+          await apiPost('/api/feedback', {
+            id: sel.dataset.opsFb,
+            course_id: sel.dataset.course,
+            scope: sel.dataset.scope,
+            lesson_id: sel.dataset.lesson || null,
+            status: sel.value
+          });
+          await refreshOperations();
+          toast(t('common.saved'));
+        } catch (err) {
+          toast(err.message);
+        }
+      };
+    });
+  }
+
+  async function renderView() {
+    renderChrome();
+    const main = document.getElementById('app-main');
+    if (!state.index) {
+      main.innerHTML = '<div class="empty">' + esc(t('common.loading')) + '</div>';
+      return;
+    }
+    if (state.tab === 'calendar') renderCalendar(main);
+    else if (state.tab === 'search') renderSearch(main);
+    else if (state.tab === 'recent') await renderRecent(main);
+    else if (state.tab === 'operations') renderOperations(main);
+  }
+
+  async function refreshOperations() {
+    const opsData = await apiGet('/api/operations');
+    state.operations = opsData.operations;
+    state.qa = opsData.qa;
+    state.stale = Boolean(opsData.stale);
+    renderChrome();
+  }
+
+  async function loadAll() {
+    const index = await apiGet('/api/index');
+    state.index = index;
+    state.hideWeekends = Boolean(index.calendar && index.calendar.hide_ordinary_weekends);
+    if (!state.locale) await loadLocale(index.locale || 'zh-CN');
+    const searchCat = await apiGet('/api/search-index?index_sha256=' + encodeURIComponent(index.index_sha256));
+    state.searchCatalog = searchCat;
+    state.preparedSearch = window.TeachingHubSearch.prepare(searchCat.documents || [], index.topic_names || {});
+    if ((index.schedules || []).length) {
+      const todayIso = formatLocalIsoDate();
+      const hasThisWeek = index.schedules.some((s) => s.date >= startOfWeekIso(todayIso));
+      if (!hasThisWeek) state.calAnchor = index.schedules[0].date;
+    }
+    await refreshOperations();
+    await renderView();
+  }
+
+  function wireEvents() {
+    document.querySelectorAll('#primary-nav button').forEach((btn) => {
+      btn.onclick = () => { state.tab = btn.dataset.tab; renderView(); };
+    });
+    document.getElementById('brand-home').onclick = () => { state.tab = 'calendar'; renderView(); };
+    const searchEl = document.getElementById('global-search');
+    searchEl.oninput = () => {
+      state.query = searchEl.value;
+      if (state.tab !== 'search') state.tab = 'search';
+      renderView();
+    };
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && document.activeElement !== searchEl && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+        e.preventDefault();
+        searchEl.focus();
+      } else if (e.key === 'Escape') {
+        closeLessonModal();
+      }
+    });
+    document.getElementById('modal-backdrop').onclick = (e) => {
+      if (e.target.id === 'modal-backdrop') closeLessonModal();
+    };
+    document.getElementById('btn-lang').onclick = async () => {
+      await loadLocale(state.locale === 'zh-CN' ? 'en' : 'zh-CN');
+      await renderView();
+    };
+    document.getElementById('btn-theme').onclick = () => {
+      const order = ['auto', 'light', 'dark'];
+      const cur = document.documentElement.getAttribute('data-theme') || 'auto';
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      const resolved = next === 'auto'
+        ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+        : next;
+      document.documentElement.setAttribute('data-theme', next);
+      document.documentElement.setAttribute('data-resolved-theme', resolved);
+      try { localStorage.setItem('th-theme', next); } catch (_) {}
+      renderChrome();
+    };
+    document.getElementById('btn-rebuild').onclick = async () => {
+      const btn = document.getElementById('btn-rebuild');
+      btn.disabled = true;
+      btn.textContent = t('topbar.rebuilding');
+      try {
+        await apiPost('/api/rebuild', {});
+        await loadAll();
+        toast(t('common.saved'));
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        btn.disabled = false;
+        renderChrome();
+      }
+    };
+  }
+
+  (async function init() {
+    await loadLocale(state.locale || 'zh-CN');
+    wireEvents();
+    try {
+      await loadAll();
+    } catch (err) {
+      document.getElementById('app-main').innerHTML =
+        '<div class="empty">' + esc(t('common.error_load')) + ': ' + esc(err.message) + '</div>';
+    }
+  })();
+})();
+</script>
+</body>
+</html>

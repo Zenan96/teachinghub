@@ -367,7 +367,46 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
       if (p.entry && p.entry.level === 'error') pageErrors.push(JSON.stringify(p.entry));
     });
 
+    // Smoke-check the newly ported TeachingHub shell & calendar at "/".
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/`);
+    const shellState = await chrome.client.evaluate(`(async () => {
+      for (let i = 0; i < 30; i++) {
+        if (document.querySelectorAll('#view .grp').length > 0) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const beforeNavCount = document.querySelectorAll('#hub-primary-nav button').length;
+      const beforeBarCount = document.querySelectorAll('#bar button').length;
+      const zhCalLabel = document.querySelector('#hub-primary-nav button')?.textContent?.trim() || '';
+      const langBtn = document.getElementById('lang-toggle');
+      langBtn?.click();
+      for (let i = 0; i < 20; i++) {
+        if ((document.querySelector('#hub-primary-nav button')?.textContent?.trim() || '') !== zhCalLabel) break;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      const enCalLabel = document.querySelector('#hub-primary-nav button')?.textContent?.trim() || '';
+      const afterNavCount = document.querySelectorAll('#hub-primary-nav button').length;
+      const afterBarCount = document.querySelectorAll('#bar button').length;
+      return {
+        hasChrome: Boolean(document.getElementById('hub-chrome')),
+        chromeTop: Math.round(document.getElementById('hub-chrome')?.getBoundingClientRect().top ?? -1),
+        groups: document.querySelectorAll('#view .grp').length,
+        zhCalLabel,
+        enCalLabel,
+        beforeNavCount,
+        afterNavCount,
+        beforeBarCount,
+        afterBarCount
+      };
+    })()`);
+    assert.equal(shellState.hasChrome, true);
+    assert.equal(shellState.chromeTop, 0, `Expected #hub-chrome flush at top (y=0), got y=${shellState.chromeTop}`);
+    assert.ok(shellState.groups >= 1, `Expected ported calendar lesson rows, got ${shellState.groups}`);
+    assert.notEqual(shellState.enCalLabel, shellState.zhCalLabel, 'EN toggle should translate topbar nav label');
+    assert.equal(shellState.afterNavCount, shellState.beforeNavCount);
+    assert.equal(shellState.afterBarCount, shellState.beforeBarCount);
+
+    // Existing Classic UI checks continue running at "/classic".
+    await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/classic`);
 
     // Wait for workspace data to render calendar lessons.
     const calState = await chrome.client.evaluate(`(async () => {
