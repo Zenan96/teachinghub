@@ -727,6 +727,76 @@ class TestSecurityAndServer(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_rebuild_audit_missing_readonly_state_dir_and_first_create_in_writable_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws")
+            server = create_server(ws, host="127.0.0.1", port=0, auto_build=True)
+            port = server.bound_port
+            same_origin = {
+                "Origin": f"http://127.0.0.1:{port}",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/json",
+            }
+            state_dir = ws / ".teachinghub"
+            runtime_dir = state_dir / "runtime"
+            head_file = runtime_dir / "SNAPSHOT_HEAD.json"
+            audit_file = state_dir / "audit_log.jsonl"
+            self.assertFalse(audit_file.exists())
+            before_head = head_file.read_bytes()
+            before_gen_id = json.loads(before_head)["generation_id"]
+
+            # Add a file so a successful rebuild would switch SNAPSHOT_HEAD.json.
+            (ws / "courses" / "Calc1" / "worksheets" / "Added_For_Rebuild.md").write_text(
+                "New file for rebuild check\n", encoding="utf-8"
+            )
+
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                # 1. Audit log missing, .teachinghub read-only (0555), runtime/ writable (0755):
+                # rebuild MUST fail closed (403) BEFORE switching SNAPSHOT_HEAD.json.
+                runtime_dir.chmod(0o755)
+                state_dir.chmod(0o555)
+                try:
+                    c_ro, _, _ = _http_request(
+                        port,
+                        "POST",
+                        "/api/rebuild",
+                        headers=same_origin,
+                        body=b"{}",
+                    )
+                    self.assertEqual(c_ro, 403)
+                    self.assertEqual(head_file.read_bytes(), before_head)
+                    self.assertFalse(audit_file.exists())
+                finally:
+                    state_dir.chmod(0o755)
+
+                # 2. Restoring writable .teachinghub (0755) allows first-time audit log creation
+                # and completes rebuild, switching SNAPSHOT_HEAD.json and logging the audit record.
+                c_ok, _, raw_ok = _http_request(
+                    port,
+                    "POST",
+                    "/api/rebuild",
+                    headers=same_origin,
+                    body=b"{}",
+                )
+                self.assertEqual(c_ok, 200)
+                new_gen_id = json.loads(raw_ok)["generation_id"]
+                self.assertNotEqual(new_gen_id, before_gen_id)
+                self.assertEqual(json.loads(head_file.read_bytes())["generation_id"], new_gen_id)
+                self.assertTrue(audit_file.is_file())
+                lines = [json.loads(ln) for ln in audit_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                self.assertEqual(len(lines), 1)
+                self.assertEqual(lines[0]["action"], "snapshot.rebuild")
+                self.assertEqual(lines[0]["details"]["generation_id"], new_gen_id)
+            finally:
+                try:
+                    state_dir.chmod(0o755)
+                except OSError:
+                    pass
+                server.shutdown()
+                server.server_close()
+
     def test_cli_build_qa_doctor_and_non_loopback_serve_rejection(self) -> None:
         import subprocess
         import sys

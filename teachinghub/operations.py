@@ -169,20 +169,16 @@ class OperationsStore:
         return {"schema_version": PRINT_STATE_SCHEMA_VERSION, "items": validated}
 
     def validate_audit_target(self) -> Path:
-        """Verify audit log path is inside workspace, non-symlink, regular, and writable."""
+        """Verify audit log path is inside workspace, non-symlink, and creatable/appendable."""
         with self._lock:
             target = resolve_safe_write_target(
                 self.workspace_root, AUDIT_LOG_REL, create_parents=True
             )
-            try:
-                os.lstat(target)
-            except FileNotFoundError:
-                return target
-            flags = os.O_WRONLY | os.O_APPEND
+            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
             if hasattr(os, "O_NOFOLLOW"):
                 flags |= os.O_NOFOLLOW
             try:
-                fd = os.open(str(target), flags)
+                fd = os.open(str(target), flags, 0o644)
                 os.close(fd)
             except OSError as exc:
                 raise PathSecurityError(f"audit log target is not safely writable: {exc}") from exc
