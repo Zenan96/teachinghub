@@ -1,9 +1,13 @@
 'use strict';
 
 /**
- * Regression test verifying that when Chrome fails to launch during E2E setup,
- * the test runner exits promptly with a non-zero status and leaves zero
- * test-owned child processes or listening loopback ports behind.
+ * Regression tests verifying:
+ * 1. `withCleanup` executes every remaining cleanup callback in LIFO order even
+ *    when a cleanup callback throws (preserving the primary error if present,
+ *    otherwise throwing an AggregateError).
+ * 2. When Chrome fails to launch during E2E setup (across both E2E tests), the
+ *    test runner exits promptly with a non-zero status and leaves zero
+ *    test-owned child processes, listening loopback ports, or temp dirs behind.
  */
 
 const test = require('node:test');
@@ -36,6 +40,15 @@ async function assertPidGoneWithin(pid, label, timeoutMs = 2000) {
   assert.fail(`Expected ${label} process (pid=${pid}) to be exited within ${timeoutMs}ms`);
 }
 
+async function assertPathGoneWithin(targetPath, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!fs.existsSync(targetPath)) return;
+    await wait(100);
+  }
+  assert.fail(`Expected temp dir ${targetPath} to be removed within ${timeoutMs}ms`);
+}
+
 function assertPortClosed(port, label) {
   return new Promise((resolve, reject) => {
     const socket = net.connect({ host: '127.0.0.1', port });
@@ -56,15 +69,60 @@ function assertPortClosed(port, label) {
   });
 }
 
-test('E2E startup failure exits promptly non-zero and leaves no test-owned process or port', async (t) => {
+test('withCleanup continues remaining cleanups when a cleanup callback throws', async () => {
+  const prevLibOnly = process.env.TEACHINGHUB_E2E_LIB_ONLY;
+  let withCleanup;
+  try {
+    process.env.TEACHINGHUB_E2E_LIB_ONLY = '1';
+    ({ withCleanup } = require('./e2e_chrome_isolation.js'));
+  } finally {
+    if (prevLibOnly === undefined) delete process.env.TEACHINGHUB_E2E_LIB_ONLY;
+    else process.env.TEACHINGHUB_E2E_LIB_ONLY = prevLibOnly;
+  }
+
+  // Case 1: primary error thrown + later cleanup throws -> earlier cleanup still runs in LIFO and primary error wins.
+  const order1 = [];
+  const primaryErr = new Error('primary-failure');
+  await assert.rejects(
+    () =>
+      withCleanup(async (register) => {
+        register(() => { order1.push('first'); });
+        register(() => {
+          order1.push('second-throws');
+          throw new Error('cleanup-failure');
+        });
+        throw primaryErr;
+      }),
+    (err) => err === primaryErr
+  );
+  assert.deepEqual(order1, ['second-throws', 'first']);
+
+  // Case 2: body succeeds + later cleanup throws -> earlier cleanup still runs in LIFO and AggregateError is thrown.
+  const order2 = [];
+  await assert.rejects(
+    () =>
+      withCleanup(async (register) => {
+        register(() => { order2.push('first'); });
+        register(() => {
+          order2.push('second-throws');
+          throw new Error('cleanup-only-failure');
+        });
+      }),
+    (err) => err instanceof AggregateError && err.errors.length === 1 && err.errors[0].message === 'cleanup-only-failure'
+  );
+  assert.deepEqual(order2, ['second-throws', 'first']);
+});
+
+test('E2E startup failure exits promptly non-zero and leaves no test-owned process, port, or tempdir', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-e2e-cleanup-'));
   const logFile = path.join(tmpDir, 'resources.jsonl');
   t.after(() => {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   const childEnv = { ...process.env };
   delete childEnv.NODE_TEST_CONTEXT;
+  delete childEnv.TEACHINGHUB_E2E_LIB_ONLY;
   // Use the Node binary itself as CHROME_BIN so launch fails cross-platform immediately.
   childEnv.CHROME_BIN = process.execPath;
   childEnv.TEACHINGHUB_E2E_RESOURCE_LOG = logFile;
@@ -72,7 +130,7 @@ test('E2E startup failure exits promptly non-zero and leaves no test-owned proce
   const targetScript = path.join(__dirname, 'e2e_chrome_isolation.js');
   const child = spawn(
     process.execPath,
-    ['--test', '--test-name-pattern=^Real Chrome E2E:', targetScript],
+    ['--test', targetScript],
     {
       env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe']
@@ -122,7 +180,11 @@ test('E2E startup failure exits promptly non-zero and leaves no test-owned proce
     .filter(Boolean)
     .map((line) => JSON.parse(line));
   const hubEntries = entries.filter((e) => e.kind === 'hub');
-  assert.ok(hubEntries.length >= 1, `Expected at least one started hub entry in resource log: ${JSON.stringify(entries)}`);
+  const evilEntries = entries.filter((e) => e.kind === 'evil');
+  const tmpdirEntries = entries.filter((e) => e.kind === 'tmpdir');
+  assert.ok(hubEntries.length >= 2, `Expected at least 2 started hub entries in resource log: ${JSON.stringify(entries)}`);
+  assert.ok(evilEntries.length >= 1, `Expected at least 1 evil receiver entry in resource log: ${JSON.stringify(entries)}`);
+  assert.ok(tmpdirEntries.length >= 1, `Expected at least 1 tmpdir entry in resource log: ${JSON.stringify(entries)}`);
 
   for (const entry of entries) {
     if (Number.isInteger(entry.pid)) {
@@ -133,6 +195,12 @@ test('E2E startup failure exits promptly non-zero and leaves no test-owned proce
     }
     if (Number.isInteger(entry.stagePort)) {
       await assertPortClosed(entry.stagePort, 'stage');
+    }
+    if (Number.isInteger(entry.port)) {
+      await assertPortClosed(entry.port, entry.kind || 'service');
+    }
+    if (entry.kind === 'tmpdir' && typeof entry.path === 'string') {
+      await assertPathGoneWithin(entry.path);
     }
   }
 });

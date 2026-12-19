@@ -154,6 +154,7 @@ async function launchChrome() {
   const chromeBin = findChromeBinary();
   assert.ok(chromeBin, 'Google Chrome or Chromium binary must be available for browser E2E');
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-chrome-'));
+  logResource({ kind: 'tmpdir', path: userDataDir });
   const chromeArgs = [
     '--headless=new',
     '--remote-debugging-port=0',
@@ -195,6 +196,10 @@ async function launchChrome() {
           resolve(m[1]);
         }
       });
+      proc.once('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
       proc.once('exit', (code) => {
         clearTimeout(timer);
         reject(new Error(`Chrome exited prematurely (${code}): ${stderrBuf}`));
@@ -218,7 +223,7 @@ async function launchChrome() {
     } catch (_) {}
     await stopProcess(proc);
     try {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     } catch (_) {}
     throw e;
   }
@@ -248,7 +253,7 @@ async function launchChrome() {
       } catch (_) {}
       await stopProcess(proc);
       try {
-        fs.rmSync(userDataDir, { recursive: true, force: true });
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       } catch (_) {}
     }
   };
@@ -260,43 +265,45 @@ async function startTeachingHub(args) {
     env: { ...process.env, PYTHONPATH: REPO_ROOT },
     stdio: ['ignore', 'pipe', 'pipe']
   });
-  const killProc = () => {
-    if (proc.exitCode === null && proc.signalCode === null) {
-      if (process.platform === 'win32') proc.kill();
-      else proc.kill('SIGKILL');
-    }
-  };
-  let outBuf = '';
-  let errBuf = '';
-  const banner = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      killProc();
-      reject(new Error(`TeachingHub startup timeout: ${outBuf} ${errBuf}`));
-    }, 10000);
-    proc.stdout.on('data', (chunk) => {
-      outBuf += chunk.toString('utf8');
-      if (outBuf.includes('\n')) {
+  let hubPort;
+  let stagePort;
+  let banner;
+  try {
+    let outBuf = '';
+    let errBuf = '';
+    banner = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`TeachingHub startup timeout: ${outBuf} ${errBuf}`));
+      }, 10000);
+      proc.stdout.on('data', (chunk) => {
+        outBuf += chunk.toString('utf8');
+        if (outBuf.includes('\n')) {
+          clearTimeout(timer);
+          resolve(outBuf.split('\n')[0]);
+        }
+      });
+      proc.stderr.on('data', (chunk) => {
+        errBuf += chunk.toString('utf8');
+      });
+      proc.once('error', (err) => {
         clearTimeout(timer);
-        resolve(outBuf.split('\n')[0]);
-      }
+        reject(err);
+      });
+      proc.once('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error(`TeachingHub exited (${code}): ${errBuf}`));
+      });
     });
-    proc.stderr.on('data', (chunk) => {
-      errBuf += chunk.toString('utf8');
-    });
-    proc.once('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`TeachingHub exited (${code}): ${errBuf}`));
-    });
-  });
 
-  const hubMatch = banner.match(/http:\/\/127\.0\.0\.1:(\d+)\//);
-  const stageMatch = banner.match(/stage=http:\/\/127\.0\.0\.1:(\d+)\//);
-  if (!hubMatch) {
-    killProc();
+    const hubMatch = banner.match(/http:\/\/127\.0\.0\.1:(\d+)\//);
+    const stageMatch = banner.match(/stage=http:\/\/127\.0\.0\.1:(\d+)\//);
+    assert.ok(hubMatch, `Cannot parse hub port from banner: ${banner}`);
+    hubPort = Number(hubMatch[1]);
+    stagePort = stageMatch ? Number(stageMatch[1]) : null;
+  } catch (e) {
+    await stopProcess(proc);
+    throw e;
   }
-  assert.ok(hubMatch, `Cannot parse hub port from banner: ${banner}`);
-  const hubPort = Number(hubMatch[1]);
-  const stagePort = stageMatch ? Number(stageMatch[1]) : null;
   logResource({ kind: 'hub', pid: proc.pid, hubPort, stagePort });
   return {
     hubPort,
@@ -315,12 +322,24 @@ function startEvilReceiver() {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('evil-receiver-hit\n');
   });
+  let closed = false;
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      logResource({ kind: 'evil', port });
       resolve({
-        port: server.address().port,
+        port,
         requests,
-        stop: () => new Promise((r) => server.close(r))
+        stop: () => {
+          if (closed) return Promise.resolve();
+          closed = true;
+          return new Promise((r) => {
+            if (typeof server.closeAllConnections === 'function') {
+              server.closeAllConnections();
+            }
+            server.close(() => r());
+          });
+        }
       });
     });
   });
@@ -335,6 +354,7 @@ async function navigateAndWait(client, url) {
   await sleep(350);
 }
 
+if (process.env.TEACHINGHUB_E2E_LIB_ONLY !== '1') {
 test('Real Chrome E2E: serve --demo console & projection shell render with 0 errors', async () => {
   await withCleanup(async (register) => {
     const hub = await startTeachingHub(['serve', '--demo', '--port', '0']);
@@ -495,7 +515,8 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
     const evil = await startEvilReceiver();
     register(() => evil.stop());
     const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-evil-ws-'));
-    register(() => fs.rmSync(wsDir, { recursive: true, force: true }));
+    logResource({ kind: 'tmpdir', path: wsDir });
+    register(() => fs.rmSync(wsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
 
   function writeEvilWorkspace(hubPortPlaceholder, staticOnly, allowActive) {
     fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
@@ -649,8 +670,9 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
 
   // First start hub in sandboxed_active mode (with a placeholder hub port, then patch deck1 with real hub port).
   writeEvilWorkspace(8787, false, true);
-  let hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
-  register(() => hub.stop());
+  const hubActive = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+  register(() => hubActive.stop());
+  let hub = hubActive;
   // Rewrite D1 with the exact live hubPort so API exfil probe targets the real running hub!
   writeEvilWorkspace(hub.hubPort, false, true);
 
@@ -729,3 +751,6 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
     assert.equal(evil.requests[0].url, '/control-ping');
   });
 });
+}
+
+module.exports = { withCleanup, stopProcess };
