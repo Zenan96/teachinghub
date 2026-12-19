@@ -417,16 +417,27 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
             )
 
             # 6. Clean Markdown + student filename:
-            #    (a) frontmatter declares role: teacher -> TEACHER_SIGNAL_DETECTED;
-            #    (b) valid student frontmatter -> ALLOWED;
+            #    (a) frontmatter declares single role: teacher -> TEACHER_SIGNAL_DETECTED;
+            #    (b) valid unquoted / quoted student frontmatter & single comment header -> ALLOWED;
             #    (c) plain student markdown without frontmatter -> ALLOWED;
-            #    (d) unclosed / malformed / nested frontmatter -> METADATA_UNVERIFIABLE.
+            #    (d) unclosed / malformed / nested / blank-after-unquoting / duplicate / conflicting role
+            #        declarations -> METADATA_UNVERIFIABLE at both grant and display time.
             teacher_md = ws_dir / "L01_Frontmatter_Student.md"
             teacher_md.write_text("---\ntitle: Practice\nrole: teacher\n---\nEvaluate lim x->0 x.\n", encoding="utf-8")
 
             valid_fm_md = ws_dir / "L01_ValidFrontmatter_Student.md"
             valid_fm_md.write_text(
                 "---\ntitle: Limits Student Handout\naudience: student\n---\nEvaluate lim x->2 (x+2).\n",
+                encoding="utf-8",
+            )
+            quoted_student_md = ws_dir / "L01_QuotedStudentFrontmatter_Student.md"
+            quoted_student_md.write_text(
+                '---\ntitle: "Limits Practice"\nrole: "student"\n---\nEvaluate lim x->2 (x+2).\n',
+                encoding="utf-8",
+            )
+            comment_student_md = ws_dir / "L01_CommentStudent_Student.md"
+            comment_student_md.write_text(
+                "<!-- audience: student -->\n# Limits Practice\nEvaluate lim x->2 (x+2).\n",
                 encoding="utf-8",
             )
             plain_student_md = ws_dir / "L01_Plain_Student.md"
@@ -441,7 +452,74 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
             unquoted_fm_md = ws_dir / "L01_BrokenQuoteFrontmatter_Student.md"
             unquoted_fm_md.write_text('---\ntitle: "Unclosed quote\n---\nEvaluate lim x->0 x.\n', encoding="utf-8")
 
-            # 7. Unverifiable documents: truncated PDF, encrypted PDF, dangling /Info ref, unsupported .bin.
+            empty_quoted_role_md = ws_dir / "L01_EmptyQuotedRole_Student.md"
+            empty_quoted_role_md.write_text(
+                '---\ntitle: Practice\nrole: ""\n---\nEvaluate lim x->0 x.\n',
+                encoding="utf-8",
+            )
+
+            ws_quoted_role_md = ws_dir / "L01_WhitespaceQuotedRole_Student.md"
+            ws_quoted_role_md.write_text(
+                '---\ntitle: Practice\nrole: "   "\n---\nEvaluate lim x->0 x.\n',
+                encoding="utf-8",
+            )
+
+            sq_blank_role_md = ws_dir / "L01_SingleQuoteBlankRole_Student.md"
+            sq_blank_role_md.write_text(
+                "---\ntitle: Practice\naudience: ' \t '\n---\nEvaluate lim x->0 x.\n",
+                encoding="utf-8",
+            )
+
+            blank_comment_role_md = ws_dir / "L01_BlankCommentRole_Student.md"
+            blank_comment_role_md.write_text(
+                '<!-- role: "   " -->\nEvaluate lim x->0 x.\n',
+                encoding="utf-8",
+            )
+
+            dup_conflict_role_md = ws_dir / "L01_DuplicateConflictRole_Student.md"
+            dup_conflict_role_md.write_text(
+                "---\ntitle: Practice\nrole: teacher\nrole: student\n---\nEvaluate lim x->0 x.\n",
+                encoding="utf-8",
+            )
+
+            dup_same_role_md = ws_dir / "L01_DuplicateSameRole_Student.md"
+            dup_same_role_md.write_text(
+                "---\ntitle: Practice\nrole: student\nrole: student\n---\nEvaluate lim x->0 x.\n",
+                encoding="utf-8",
+            )
+
+            case_dup_role_md = ws_dir / "L01_CaseDuplicateRole_Student.md"
+            case_dup_role_md.write_text(
+                "---\ntitle: Practice\nRole: teacher\nrole: student\n---\nEvaluate lim x->0 x.\n",
+                encoding="utf-8",
+            )
+
+            conflict_alias_role_md = ws_dir / "L01_ConflictingRoleKeys_Student.md"
+            conflict_alias_role_md.write_text(
+                "---\ntitle: Practice\nrole: teacher\naudience: student\n---\nEvaluate lim x->0 x.\n",
+                encoding="utf-8",
+            )
+
+            dup_alias_role_md = ws_dir / "L01_DuplicateRoleKeys_Student.md"
+            dup_alias_role_md.write_text(
+                "---\ntitle: Practice\nrole: student\naudience: student\n---\nEvaluate lim x->0 x.\n",
+                encoding="utf-8",
+            )
+
+            fm_comment_conflict_md = ws_dir / "L01_FrontmatterCommentRoleConflict_Student.md"
+            fm_comment_conflict_md.write_text(
+                "---\ntitle: Practice\nrole: teacher\n---\n<!-- role: student -->\nEvaluate lim x->0 x.\n",
+                encoding="utf-8",
+            )
+
+            dup_comment_role_md = ws_dir / "L01_DuplicateCommentRole_Student.md"
+            dup_comment_role_md.write_text(
+                "<!-- role: teacher -->\n<!-- role: student -->\nEvaluate lim x->0 x.\n",
+                encoding="utf-8",
+            )
+
+            # 7. Unverifiable / ambiguous PDF & binary documents:
+            #    truncated PDF, encrypted PDF, dangling /Info ref, blank /Role, conflicting /Info+XMP role, .bin.
             corrupt_pdf = ws_dir / "L01_Truncated_Student.pdf"
             corrupt_pdf.write_bytes(make_pdf_with_metadata("Clean", include_eof=False))
 
@@ -451,6 +529,33 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
             dangling_info_pdf = ws_dir / "L01_DanglingInfo_Student.pdf"
             dangling_info_pdf.write_bytes(b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R /Info 99 0 R >>\n%%EOF\n")
 
+            blank_role_pdf = ws_dir / "L01_EmptyPdfRole_Student.pdf"
+            blank_role_pdf.write_bytes(
+                make_pdf_with_metadata("Clean practice", info_dict_raw=b"<< /Title (Limits) /Role (   ) >>")
+            )
+
+            quoted_blank_role_pdf = ws_dir / "L01_QuotedBlankPdfRole_Student.pdf"
+            quoted_blank_role_pdf.write_bytes(
+                make_pdf_with_metadata("Clean practice", info_dict_raw=b'<< /Title (Limits) /Role ("   ") >>')
+            )
+
+            xmp_role_teacher = (
+                b'<?xml version="1.0" encoding="UTF-8"?>'
+                b'<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+                b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
+                b'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                b'<rdf:Description><dc:role>teacher</dc:role></rdf:Description>'
+                b'</rdf:RDF></x:xmpmeta>'
+            )
+            conflict_role_pdf = ws_dir / "L01_PdfConflictingRole_Student.pdf"
+            conflict_role_pdf.write_bytes(
+                make_pdf_with_metadata(
+                    "Clean practice",
+                    info_dict_raw=b"<< /Title (Limits) /Audience (student) >>",
+                    xmp_xml=xmp_role_teacher,
+                )
+            )
+
             opaque_bin = ws_dir / "L01_Opaque_Student.bin"
             opaque_bin.write_bytes(b"\x00\x01\x02binary-payload")
 
@@ -458,10 +563,12 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
             slots = load_all_schedules(cfg)
             slot_l01 = next(s for s in slots if s["lesson_id"] == "CALC1-L01")
 
-            # Valid synthetic student PDF & normal student Markdown (with and without valid frontmatter) pass cleanly.
+            # Valid synthetic student PDF & normal student Markdown (with and without valid frontmatter/comment) pass cleanly.
             for valid_rel in (
                 "courses/Calc1/worksheets/L01_MetaValid_Student.pdf",
                 "courses/Calc1/worksheets/L01_ValidFrontmatter_Student.md",
+                "courses/Calc1/worksheets/L01_QuotedStudentFrontmatter_Student.md",
+                "courses/Calc1/worksheets/L01_CommentStudent_Student.md",
                 "courses/Calc1/worksheets/L01_Plain_Student.md",
             ):
                 rec = grant_student_handout(
@@ -487,17 +594,31 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
                     grant_student_handout(cfg, course_id="CALC1", lesson_id="CALC1-L01", rel_path=rel)
                 self.assertIn("TEACHER_SIGNAL_DETECTED", str(ctx.exception))
 
-            # Every unverifiable document MUST be rejected fail-closed with METADATA_UNVERIFIABLE
-            # at BOTH grant time AND runtime evaluation (even if manually planted into grants JSON).
+            # Every unverifiable or ambiguous-role document MUST be rejected fail-closed with
+            # METADATA_UNVERIFIABLE at BOTH grant time AND runtime evaluation (display).
             grants_path = ws / ".teachinghub" / "student_projection_grants.json"
             for fname in (
                 "L01_Truncated_Student.pdf",
                 "L01_Encrypted_Student.pdf",
                 "L01_DanglingInfo_Student.pdf",
+                "L01_EmptyPdfRole_Student.pdf",
+                "L01_QuotedBlankPdfRole_Student.pdf",
+                "L01_PdfConflictingRole_Student.pdf",
                 "L01_Opaque_Student.bin",
                 "L01_UnclosedFrontmatter_Student.md",
                 "L01_NestedFrontmatter_Student.md",
                 "L01_BrokenQuoteFrontmatter_Student.md",
+                "L01_EmptyQuotedRole_Student.md",
+                "L01_WhitespaceQuotedRole_Student.md",
+                "L01_SingleQuoteBlankRole_Student.md",
+                "L01_BlankCommentRole_Student.md",
+                "L01_DuplicateConflictRole_Student.md",
+                "L01_DuplicateSameRole_Student.md",
+                "L01_CaseDuplicateRole_Student.md",
+                "L01_ConflictingRoleKeys_Student.md",
+                "L01_DuplicateRoleKeys_Student.md",
+                "L01_FrontmatterCommentRoleConflict_Student.md",
+                "L01_DuplicateCommentRole_Student.md",
             ):
                 rel = f"courses/Calc1/worksheets/{fname}"
                 with self.assertRaises(GrantPolicyError, msg=f"expected METADATA_UNVERIFIABLE for {fname}") as ctx:

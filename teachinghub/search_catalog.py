@@ -20,6 +20,12 @@ MAX_TEXT_CHARS = 120_000
 PLAIN_TEXT_EXTS = frozenset({"md", "markdown", "txt", "tex", "csv", "json", "yaml", "yml", "rst"})
 HTML_EXTS = frozenset({"html", "htm"})
 VERIFIABLE_METADATA_EXTS = frozenset({"pdf", "docx", "xlsx", "md", "markdown", "txt", "tex"})
+ROLE_METADATA_KEYS = frozenset(
+    {"audience", "role", "target_audience", "user_role", "edition", "version_role"}
+)
+COMMENT_HEADER_RE = re.compile(
+    r"(?mi)^(%|#|<!--)\s*(audience|role|target_audience|user_role|edition|version_role|title|subject)\s*:\s*([^\r\n]*)"
+)
 SCRIPT_STYLE_RE = re.compile(r"<(script|style)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
 WS_RE = re.compile(r"\s+")
@@ -179,8 +185,21 @@ def _extract_balanced_pdf_dict(buf: bytes, start_idx: int) -> tuple[bytes, int]:
 def _parse_pdf_dict_entries(dict_body: bytes, full_pdf: bytes) -> dict[str, str]:
     """Parse top-level `/Key Value` entries from a PDF dictionary body (fail-closed)."""
     out: dict[str, str] = {}
+    seen_keys_lower: set[str] = set()
     i = 0
     n = len(dict_body)
+
+    def store_entry(key_name: str, value: str) -> None:
+        key_l = key_name.lower()
+        if key_l in seen_keys_lower:
+            if key_l in ROLE_METADATA_KEYS:
+                raise MetadataUnverifiableError(
+                    f"duplicate PDF metadata role key /{key_name} cannot be safely verified"
+                )
+            out[f"{key_name}_dup_{len(out)}"] = value
+            return
+        seen_keys_lower.add(key_l)
+        out[key_name] = value
 
     def skip_ws(pos: int) -> int:
         while pos < n and dict_body[pos] in b" \t\r\n\f\x00":
@@ -222,10 +241,10 @@ def _parse_pdf_dict_entries(dict_body: bytes, full_pdf: bytes) -> dict[str, str]
             if pdepth != 0:
                 raise MetadataUnverifiableError(f"unterminated PDF literal string for /{key}")
             val_raw = _unescape_pdf_literal(dict_body[s_start : i - 1])
-            out[key] = _decode_pdf_bytes_string(val_raw).strip()
+            store_entry(key, _decode_pdf_bytes_string(val_raw).strip())
         elif dict_body[i : i + 2] == b"<<":
             _, i = _extract_balanced_pdf_dict(dict_body, i)
-            out[key] = ""
+            store_entry(key, "")
         elif ch == ord("<"):
             end_hex = dict_body.find(b">", i + 1)
             if end_hex == -1:
@@ -237,19 +256,19 @@ def _parse_pdf_dict_entries(dict_body: bytes, full_pdf: bytes) -> dict[str, str]
                 val_raw = bytes.fromhex(hex_clean.decode("ascii"))
             except ValueError as exc:
                 raise MetadataUnverifiableError(f"invalid PDF hex string for /{key}") from exc
-            out[key] = _decode_pdf_bytes_string(val_raw).strip()
+            store_entry(key, _decode_pdf_bytes_string(val_raw).strip())
             i = end_hex + 1
         elif ch == ord("/"):
             i += 1
             v_start = i
             while i < n and dict_body[i] not in b" \t\r\n\f/()<>[ ]{}%":
                 i += 1
-            out[key] = dict_body[v_start:i].decode("latin-1", errors="replace").strip()
+            store_entry(key, dict_body[v_start:i].decode("latin-1", errors="replace").strip())
         elif ch == ord("["):
             end_arr = dict_body.find(b"]", i + 1)
             if end_arr == -1:
                 raise MetadataUnverifiableError(f"unterminated PDF array for /{key}")
-            out[key] = dict_body[i + 1 : end_arr].decode("latin-1", errors="replace").strip()
+            store_entry(key, dict_body[i + 1 : end_arr].decode("latin-1", errors="replace").strip())
             i = end_arr + 1
         else:
             # Indirect reference `N G R` or primitive token (number/bool/null).
@@ -262,20 +281,20 @@ def _parse_pdf_dict_entries(dict_body: bytes, full_pdf: bytes) -> dict[str, str]
                     raise MetadataUnverifiableError(f"unresolvable PDF indirect value for /{key}")
                 stripped = ref_body.strip()
                 if stripped.startswith(b"(") and stripped.endswith(b")"):
-                    out[key] = _decode_pdf_bytes_string(_unescape_pdf_literal(stripped[1:-1])).strip()
+                    store_entry(key, _decode_pdf_bytes_string(_unescape_pdf_literal(stripped[1:-1])).strip())
                 elif stripped.startswith(b"<") and stripped.endswith(b">") and not stripped.startswith(b"<<"):
                     hex_clean = re.sub(rb"\s+", b"", stripped[1:-1])
                     if len(hex_clean) % 2 == 1:
                         hex_clean += b"0"
-                    out[key] = _decode_pdf_bytes_string(bytes.fromhex(hex_clean.decode("ascii"))).strip()
+                    store_entry(key, _decode_pdf_bytes_string(bytes.fromhex(hex_clean.decode("ascii"))).strip())
                 else:
-                    out[key] = _decode_pdf_bytes_string(stripped).strip()
+                    store_entry(key, _decode_pdf_bytes_string(stripped).strip())
                 i += ref_match.end()
             else:
                 v_start = i
                 while i < n and dict_body[i] not in b" \t\r\n\f/()<>[ ]{}%":
                     i += 1
-                out[key] = dict_body[v_start:i].decode("latin-1", errors="replace").strip()
+                store_entry(key, dict_body[v_start:i].decode("latin-1", errors="replace").strip())
     return out
 
 
@@ -285,16 +304,35 @@ def _parse_xmp_xml(xml_bytes: bytes) -> dict[str, str]:
     except ET.ParseError as exc:
         raise MetadataUnverifiableError(f"malformed XMP metadata XML: {exc}") from exc
     out: dict[str, str] = {}
+    seen_role_keys: set[str] = set()
     idx = 0
     for elem in root.iter():
         tag = elem.tag.rsplit("}", 1)[-1]
-        if elem.text and elem.text.strip():
+        tag_l = tag.lower()
+        if tag_l in ROLE_METADATA_KEYS and not list(elem):
+            if tag_l in seen_role_keys:
+                raise MetadataUnverifiableError(
+                    f"duplicate XMP role metadata '{tag}' cannot be safely verified"
+                )
+            seen_role_keys.add(tag_l)
+            out[tag] = (elem.text or "").strip()
+            idx += 1
+        elif elem.text and elem.text.strip():
             key = tag if tag not in out else f"{tag}_{idx}"
             out[key] = elem.text.strip()
             idx += 1
         for ak, av in elem.attrib.items():
             aname = ak.rsplit("}", 1)[-1]
-            if av and av.strip() and aname not in {"about", "parseType"}:
+            aname_l = aname.lower()
+            if aname_l in ROLE_METADATA_KEYS:
+                if aname_l in seen_role_keys:
+                    raise MetadataUnverifiableError(
+                        f"duplicate XMP role metadata attribute '{aname}' cannot be safely verified"
+                    )
+                seen_role_keys.add(aname_l)
+                out[f"xmp:{aname}"] = (av or "").strip()
+                idx += 1
+            elif av and av.strip() and aname not in {"about", "parseType"}:
                 key = f"xmp:{aname}" if f"xmp:{aname}" not in out else f"xmp:{aname}_{idx}"
                 out[key] = av.strip()
                 idx += 1
@@ -389,8 +427,12 @@ def _extract_pdf_metadata(path: Path) -> dict[str, str]:
     info = reader.metadata or {}
     for k, v in info.items():
         clean_k = str(k).lstrip("/")
-        if clean_k and v is not None:
+        if not clean_k:
+            continue
+        if v is not None:
             metadata[clean_k] = str(v).strip()
+        elif clean_k.lower() in ROLE_METADATA_KEYS:
+            metadata[clean_k] = ""
 
     # Also check catalog XMP metadata stream if declared.
     root_obj = reader.trailer.get("/Root")
@@ -414,6 +456,7 @@ def _extract_ooxml_metadata(path: Path, *, required_member: str) -> dict[str, st
             if required_member not in names:
                 raise MetadataUnverifiableError(f"missing required OOXML member {required_member}")
             metadata: dict[str, str] = {}
+            seen_role_props: set[str] = set()
             for prop_member in ("docProps/core.xml", "docProps/app.xml", "docProps/custom.xml"):
                 if prop_member not in names:
                     continue
@@ -426,7 +469,15 @@ def _extract_ooxml_metadata(path: Path, *, required_member: str) -> dict[str, st
                     if tag == "property" and "name" in elem.attrib:
                         prop_name = elem.attrib["name"].strip()
                         val = "".join(t.strip() for t in elem.itertext() if t and t.strip())
-                        if prop_name and val:
+                        prop_l = prop_name.lower()
+                        if prop_l in ROLE_METADATA_KEYS:
+                            if prop_l in seen_role_props:
+                                raise MetadataUnverifiableError(
+                                    f"duplicate OOXML role metadata '{prop_name}' cannot be safely verified"
+                                )
+                            seen_role_props.add(prop_l)
+                            metadata[prop_name] = val
+                        elif prop_name and val:
                             metadata[prop_name] = val
                     elif elem.text and elem.text.strip():
                         metadata[tag] = elem.text.strip()
@@ -437,6 +488,50 @@ def _extract_ooxml_metadata(path: Path, *, required_member: str) -> dict[str, st
         raise MetadataUnverifiableError(f"failed inspecting OOXML metadata: {exc}") from exc
 
 
+def _normalize_text_metadata_value(
+    raw_val: str,
+    *,
+    key: str,
+    source: str,
+    strict_yaml: bool,
+) -> str:
+    val = raw_val.strip()
+    if not val:
+        raise MetadataUnverifiableError(
+            f"empty metadata value for {key!r} ({source}) cannot be safely verified"
+        )
+    if val[0] in {'"', "'"}:
+        quote = val[0]
+        if len(val) < 2 or val[-1] != quote:
+            raise MetadataUnverifiableError(
+                f"unterminated quoted metadata value for {key!r} ({source})"
+            )
+        inner = val[1:-1]
+        if quote == '"' and '"' in re.sub(r"\\.", "", inner):
+            raise MetadataUnverifiableError(
+                f"malformed quoted metadata value for {key!r} ({source})"
+            )
+        if quote == "'" and "'" in inner.replace("''", ""):
+            raise MetadataUnverifiableError(
+                f"malformed quoted metadata value for {key!r} ({source})"
+            )
+        val = inner.strip()
+    elif strict_yaml:
+        if (
+            val in {"|", ">", "|-", ">-", "|+", ">+"}
+            or val.startswith(("[", "{", "&", "*", "!"))
+            or val.lower() in {"null", "~"}
+        ):
+            raise MetadataUnverifiableError(
+                f"complex or null frontmatter value for {key!r} ({source}) cannot be safely verified"
+            )
+    if not val:
+        raise MetadataUnverifiableError(
+            f"empty normalized metadata value for {key!r} ({source}) cannot be safely verified"
+        )
+    return val
+
+
 def _extract_text_metadata(path: Path, ext: str) -> dict[str, str]:
     try:
         text = path.read_bytes().decode("utf-8", errors="strict")
@@ -444,8 +539,10 @@ def _extract_text_metadata(path: Path, ext: str) -> dict[str, str]:
         raise MetadataUnverifiableError(f"text document not valid UTF-8: {exc}") from exc
 
     metadata: dict[str, str] = {}
+    role_declarations: list[tuple[str, str]] = []
     cleaned_text = text.removeprefix("\ufeff")
     lines = cleaned_text.splitlines()
+    body_start_line = 0
     # YAML frontmatter (`--- ... ---`): if a frontmatter opener appears at the start,
     # it MUST close cleanly and parse completely; otherwise fail closed!
     if lines and lines[0].strip() == "---":
@@ -458,6 +555,7 @@ def _extract_text_metadata(path: Path, ext: str) -> dict[str, str]:
             raise MetadataUnverifiableError(
                 "unterminated YAML frontmatter header cannot be verified"
             )
+        seen_fm_keys: set[str] = set()
         for line_no, raw_line in enumerate(lines[1:end_idx], start=2):
             stripped = raw_line.strip()
             if not stripped or stripped.startswith("#"):
@@ -472,35 +570,67 @@ def _extract_text_metadata(path: Path, ext: str) -> dict[str, str]:
                 raise MetadataUnverifiableError(
                     f"invalid frontmatter key at line {line_no}"
                 )
-            val = v_raw.strip()
-            if not val:
+            key_l = key.lower()
+            if key_l in seen_fm_keys:
                 raise MetadataUnverifiableError(
-                    f"empty or multi-line frontmatter value at line {line_no} cannot be safely verified"
+                    f"duplicate frontmatter key {key!r} at line {line_no} cannot be safely verified"
                 )
-            if val[0] in {'"', "'"}:
-                quote = val[0]
-                if len(val) < 2 or val[-1] != quote:
+            seen_fm_keys.add(key_l)
+            val = _normalize_text_metadata_value(
+                v_raw,
+                key=key,
+                source=f"frontmatter line {line_no}",
+                strict_yaml=True,
+            )
+            if key_l in ROLE_METADATA_KEYS:
+                role_declarations.append((key, val))
+                if len(role_declarations) > 1:
                     raise MetadataUnverifiableError(
-                        f"unterminated quoted frontmatter value at line {line_no}"
+                        f"duplicate or conflicting role metadata declaration {key!r} at line {line_no}"
                     )
-                val = val[1:-1].strip()
-            elif val in {"|", ">", "|-", ">-", "|+", ">+"} or val.startswith(("[", "{")):
-                raise MetadataUnverifiableError(
-                    f"complex structured frontmatter value at line {line_no} cannot be safely verified"
-                )
-            metadata[key] = val
+            metadata[key_l] = val
+        body_start_line = end_idx + 1
 
     if ext == "tex":
         for cmd in ("title", "author", "subject", "keywords"):
-            m = re.search(rf"\\{cmd}\s*\{{([^}}]+)\}}", cleaned_text)
-            if m:
-                metadata[cmd] = m.group(1).strip()
+            for idx_m, m in enumerate(re.finditer(rf"\\{cmd}\s*\{{([^}}]+)\}}", cleaned_text)):
+                val = m.group(1).strip()
+                if val:
+                    target_k = cmd if cmd not in metadata else f"tex:{cmd}_{idx_m}"
+                    metadata[target_k] = val
 
-    for m in re.finditer(
-        r"(?mi)^(?:%|#|<!--)\s*(audience|role|edition|title|subject)\s*:\s*([^-\r\n>]+)",
-        cleaned_text[:4096],
-    ):
-        metadata[m.group(1).strip().lower()] = m.group(2).strip()
+    body_text = "\n".join(lines[body_start_line:]) if body_start_line else cleaned_text
+    for idx_c, m in enumerate(COMMENT_HEADER_RE.finditer(body_text[:4096])):
+        prefix = m.group(1)
+        key_l = m.group(2).strip().lower()
+        raw_v = m.group(3).strip()
+        if prefix == "<!--":
+            if raw_v.endswith("-->"):
+                raw_v = raw_v[:-3].strip()
+            elif key_l in ROLE_METADATA_KEYS:
+                raise MetadataUnverifiableError(
+                    f"unterminated HTML comment role metadata for {key_l!r}"
+                )
+        if key_l in ROLE_METADATA_KEYS:
+            val = _normalize_text_metadata_value(
+                raw_v,
+                key=key_l,
+                source="comment header",
+                strict_yaml=False,
+            )
+            role_declarations.append((key_l, val))
+            if len(role_declarations) > 1:
+                raise MetadataUnverifiableError(
+                    f"duplicate or conflicting role metadata declaration {key_l!r} in comment header"
+                )
+            metadata[key_l] = val
+        elif raw_v:
+            val = raw_v
+            if len(val) >= 2 and val[0] in {'"', "'"} and val[-1] == val[0]:
+                val = val[1:-1].strip()
+            if val:
+                target_k = key_l if key_l not in metadata else f"comment:{key_l}_{idx_c}"
+                metadata[target_k] = val
     return metadata
 
 

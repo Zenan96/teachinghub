@@ -28,14 +28,12 @@ from teachinghub.paths import (
 )
 from teachinghub.scanner import TEACHER_SIGNAL_RE, classify_audience
 from teachinghub.search_catalog import (
+    ROLE_METADATA_KEYS,
     MetadataUnverifiableError,
     extract_document_text,
     inspect_document_metadata,
 )
 
-ROLE_METADATA_KEYS = frozenset(
-    {"audience", "role", "target_audience", "user_role", "edition", "version_role"}
-)
 ALLOWED_STUDENT_ROLE_VALUES = frozenset(
     {"student", "students", "student edition", "student handout", "学生", "学生版"}
 )
@@ -205,19 +203,50 @@ def inspect_handout_file_safety(
     except MetadataUnverifiableError as exc:
         raise GrantPolicyError(f"METADATA_UNVERIFIABLE: {exc} ({rel_path})") from exc
 
+    role_entries: list[tuple[str, str]] = []
+    non_role_entries: list[tuple[str, str]] = []
     for raw_key, raw_val in metadata.items():
         key_l = str(raw_key or "").strip().lower()
         base_key = key_l.split(":")[-1]
-        val_str = str(raw_val or "").strip()
-        if not val_str:
-            continue
+        if base_key in ROLE_METADATA_KEYS:
+            val_str = str(raw_val or "").strip()
+            if val_str and val_str[0] in {'"', "'"}:
+                quote = val_str[0]
+                if len(val_str) < 2 or val_str[-1] != quote:
+                    raise GrantPolicyError(
+                        f"METADATA_UNVERIFIABLE: document metadata '{raw_key}' has unterminated quoted role value: {rel_path}"
+                    )
+                val_str = val_str[1:-1].strip()
+            if not val_str:
+                raise GrantPolicyError(
+                    f"METADATA_UNVERIFIABLE: document metadata '{raw_key}' declares empty role value: {rel_path}"
+                )
+            role_entries.append((str(raw_key), val_str))
+        else:
+            val_str = str(raw_val or "").strip()
+            if val_str:
+                non_role_entries.append((str(raw_key), val_str))
+
+    if len(role_entries) > 1:
+        keys_joined = ", ".join(k for k, _ in role_entries)
+        raise GrantPolicyError(
+            f"METADATA_UNVERIFIABLE: duplicate or conflicting role metadata declarations ({keys_joined}): {rel_path}"
+        )
+
+    for raw_key, val_str in role_entries:
         if TEACHER_SIGNAL_RE.search(val_str):
             raise GrantPolicyError(
                 f"TEACHER_SIGNAL_DETECTED: document metadata '{raw_key}' indicates teacher material: {rel_path}"
             )
-        if base_key in ROLE_METADATA_KEYS and val_str.lower() not in ALLOWED_STUDENT_ROLE_VALUES:
+        if val_str.lower() not in ALLOWED_STUDENT_ROLE_VALUES:
             raise GrantPolicyError(
                 f"AUDIENCE_NOT_STUDENT: document metadata '{raw_key}' declares non-student role {val_str!r}: {rel_path}"
+            )
+
+    for raw_key, val_str in non_role_entries:
+        if TEACHER_SIGNAL_RE.search(val_str):
+            raise GrantPolicyError(
+                f"TEACHER_SIGNAL_DETECTED: document metadata '{raw_key}' indicates teacher material: {rel_path}"
             )
 
     # 3. Fail-closed document body teacher-signal check (catches renamed answer keys).
