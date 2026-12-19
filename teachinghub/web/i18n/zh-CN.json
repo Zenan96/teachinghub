@@ -48,6 +48,7 @@
     "revoke_btn": "撤销授权",
     "schedule_stale_hint": "课表文件已变更，请先重建索引并重新授权受影响的讲义。",
     "grant_rebuild_hint": "现行课表中该课次已移动或删除，请先重建索引后再授权。",
+    "live_slot_changed_detail": "磁盘现行课表已变更为：{date}{period} · {title}。请先重建索引同步课次后再授权讲义。",
     "weekdays": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
   },
   "search": {

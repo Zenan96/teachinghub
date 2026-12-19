@@ -48,6 +48,7 @@
     "revoke_btn": "Revoke Grant",
     "schedule_stale_hint": "Schedule changed on disk. Rebuild index and re-authorize affected handouts.",
     "grant_rebuild_hint": "Lesson moved or removed in current schedule. Rebuild index before authorizing.",
+    "live_slot_changed_detail": "Current schedule on disk now lists: {date}{period} · {title}. Rebuild index to sync this lesson before authorizing handouts.",
     "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   },
   "search": {

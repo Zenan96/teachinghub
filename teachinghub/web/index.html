@@ -559,7 +559,6 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     const token = opts.token;
     const box = opts.box;
     const slot = opts.slot || null;
-    const modal = opts.modal || null;
     const loadCatalog = opts.loadCatalog;
     const postGrant = opts.postGrant;
     const postRevoke = opts.postRevoke;
@@ -593,22 +592,6 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         const slotDrifted = Boolean(slot && entry && isLessonEntryDriftedFromSlot(slot, entry));
         const slotMissing = Boolean(!entry && scheduleStale);
         const grantBlocked = scheduleError || slotMissing || slotDrifted;
-        if (slotDrifted && modal) {
-          const metaEl = modal.querySelector('#modal-lesson-meta');
-          if (metaEl) {
-            metaEl.textContent =
-              (entry.course_name || entry.course_id) + ' · ' + entry.date + (entry.period ? ' · ' + entry.period : '');
-          }
-          const titleEl = modal.querySelector('#modal-lesson-title');
-          if (titleEl) {
-            titleEl.textContent = entry.title || '';
-          }
-          const idMetaEl = modal.querySelector('#modal-lesson-id-meta');
-          if (idMetaEl) {
-            idMetaEl.textContent =
-              'course_id=' + entry.course_id + ' · lesson_id=' + entry.lesson_id + ' (' + entry.lesson_id_source + ')';
-          }
-        }
         const entryGrant = entry && entry.handout_grant;
         const g = slotMissing
           ? {
@@ -638,6 +621,15 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         const reasonHtml = (!g.allowed && g.reason)
           ? '<div class="muted" style="margin-top:4px;font-size:12px">' + esc(g.reason) + '</div>'
           : '';
+        const driftDetailHtml = slotDrifted
+          ? '<div class="muted" id="grant-live-slot-diff" style="margin-top:4px;font-size:12px">' +
+              esc(translate('calendar.live_slot_changed_detail', {
+                date: entry.date || '',
+                period: entry.period ? ' · ' + entry.period : '',
+                title: entry.title || ''
+              })) +
+            '</div>'
+          : '';
         box.innerHTML =
           staleHtml +
           '<div class="toolbar" style="margin-bottom:6px">' +
@@ -653,7 +645,8 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
               : '') +
             (g.allowed ? '<button type="button" id="btn-revoke-handout"' + dataAttrs + '>' + esc(translate('calendar.revoke_btn')) + '</button>' : '') +
           '</div>' +
-          reasonHtml;
+          reasonHtml +
+          driftDetailHtml;
         const gBtn = box.querySelector('#btn-grant-handout');
         if (gBtn) {
           gBtn.onclick = async () => {
@@ -768,7 +761,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         '<div class="muted">' + esc(t('calendar.student_handout_grant')) + ': ' + esc(t('common.loading')) + '</div>' +
       '</div>' +
       '<h3 style="margin:10px 0 6px;font-size:14px">' + esc(t('calendar.linked_materials')) + '</h3>' +
-      '<div class="stack">' + matsHtml + '</div>' +
+      '<div class="stack" id="modal-linked-materials">' + matsHtml + '</div>' +
       '<h3 style="margin:14px 0 6px;font-size:14px">' + esc(t('calendar.lesson_feedback')) + '</h3>' +
       '<div class="stack" style="margin-bottom:10px">' + fbHtml + '</div>' +
       '<form id="lesson-fb-form" class="card">' +
@@ -845,7 +838,6 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
       token: modalToken,
       box: modal.querySelector('#lesson-grant-box'),
       slot,
-      modal,
       loadCatalog: () => apiGet('/api/projection/catalog'),
       postGrant: (payload) => apiPost('/api/projection/grant', payload),
       postRevoke: (payload) => apiPost('/api/projection/revoke', payload),

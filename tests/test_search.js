@@ -728,13 +728,19 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
   const modalApi = win.TeachingHubLessonModal;
   assert.equal(typeof modalApi.isLessonEntryDriftedFromSlot, 'function');
 
-  function makeHarness(initialSlot) {
+  function formatTemplate(key, vars) {
+    if (!vars) return key;
+    return `${key}:${vars.date || ''}${vars.period || ''} · ${vars.title || ''}`;
+  }
+
+  function makeHarness(initialSlot, linkedMaterials) {
     const header = {
       '#modal-lesson-meta': { textContent: `${initialSlot.course_id} · ${initialSlot.date} · ${initialSlot.period}` },
       '#modal-lesson-title': { textContent: initialSlot.title },
       '#modal-lesson-id-meta': {
         textContent: `course_id=${initialSlot.course_id} · lesson_id=${initialSlot.lesson_id} (${initialSlot.lesson_id_source})`
-      }
+      },
+      '#modal-linked-materials': { textContent: linkedMaterials.join(', ') }
     };
     const buttons = {};
     const box = {
@@ -754,8 +760,7 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
       get innerHTML() { return this._html; },
       querySelector(sel) { return buttons[sel] || null; }
     };
-    const modal = { querySelector(sel) { return header[sel] || null; } };
-    return { header, box, modal };
+    return { header, box };
   }
 
   const staleSlot = {
@@ -779,7 +784,7 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
     title: 'Derivatives Slot',
     kind: 'lesson',
     handout_grant: { allowed: false, reason_code: 'STALE_SLOT_CONTENT_DRIFT', reason: 'Swapped on disk' },
-    student_candidates: [{ rel: 'courses/Calc1/worksheets/L01_Limits_Student.pdf', name: 'L01_Limits_Student.pdf' }]
+    student_candidates: [{ rel: 'courses/Calc1/worksheets/L09_Derivatives_Student.pdf', name: 'L09_Derivatives_Student.pdf' }]
   };
   const unaffectedSlot = {
     course_id: 'CALC1',
@@ -799,14 +804,15 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
   };
 
   // A: Same-ID swapped slot with stale index and STALE_SLOT_CONTENT_DRIFT ->
-  //    header syncs to live title AND grant action is blocked (never old title + live grant button).
+  //    keeps indexed title (matching linked old handout), reports live schedule change ONLY in grant box,
+  //    and blocks grant action until rebuild.
   {
     const ctrl = modalApi.createLessonModalController();
-    const { header, box, modal } = makeHarness(staleSlot);
+    const { header, box } = makeHarness(staleSlot, ['L09_Limits_Practice_Student.pdf']);
     const tok = ctrl.open(staleSlot.course_id, staleSlot.lesson_id);
     const posted = [];
     const ok = await modalApi.loadLessonGrantIntoBox({
-      modalCtrl: ctrl, token: tok, box, slot: staleSlot, modal,
+      modalCtrl: ctrl, token: tok, box, slot: staleSlot,
       loadCatalog: async () => ({
         ok: true,
         schedule_stale: true,
@@ -817,23 +823,27 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
       postRevoke: async () => {},
       onReload: () => {},
       onToast: () => {},
-      translate: (k) => k
+      translate: formatTemplate
     });
     assert.equal(ok, true);
-    assert.equal(header['#modal-lesson-title'].textContent, 'Derivatives Slot');
+    assert.equal(header['#modal-lesson-title'].textContent, 'Limits Practice Slot');
+    assert.equal(header['#modal-linked-materials'].textContent, 'L09_Limits_Practice_Student.pdf');
     assert.equal(box.querySelector('#btn-grant-handout'), null);
     assert.ok(box.innerHTML.includes('STALE_SLOT_CONTENT_DRIFT'));
     assert.ok(box.innerHTML.includes('calendar.schedule_stale_hint'));
+    assert.ok(box.innerHTML.includes('id="grant-live-slot-diff"'));
+    assert.ok(box.innerHTML.includes('Derivatives Slot'));
     assert.equal(posted.length, 0);
   }
 
-  // B: Same-ID swapped slot with no prior grant (GRANT_MISSING) before rebuild -> still blocked.
+  // B: Same-ID swapped slot with no prior grant (GRANT_MISSING) before rebuild ->
+  //    still keeps indexed title, reports live title in grant box, and blocks grant.
   {
     const ctrl = modalApi.createLessonModalController();
-    const { header, box, modal } = makeHarness(staleSlot);
+    const { header, box } = makeHarness(staleSlot, ['L09_Limits_Practice_Student.pdf']);
     const tok = ctrl.open(staleSlot.course_id, staleSlot.lesson_id);
     const ok = await modalApi.loadLessonGrantIntoBox({
-      modalCtrl: ctrl, token: tok, box, slot: staleSlot, modal,
+      modalCtrl: ctrl, token: tok, box, slot: staleSlot,
       loadCatalog: async () => ({
         ok: true,
         schedule_stale: true,
@@ -847,21 +857,24 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
       postRevoke: async () => {},
       onReload: () => {},
       onToast: () => {},
-      translate: (k) => k
+      translate: formatTemplate
     });
     assert.equal(ok, true);
-    assert.equal(header['#modal-lesson-title'].textContent, 'Derivatives Slot');
+    assert.equal(header['#modal-lesson-title'].textContent, 'Limits Practice Slot');
+    assert.equal(header['#modal-linked-materials'].textContent, 'L09_Limits_Practice_Student.pdf');
     assert.equal(box.querySelector('#btn-grant-handout'), null);
     assert.ok(box.innerHTML.includes('SCHEDULE_CHANGED_REBUILD_REQUIRED'));
+    assert.ok(box.innerHTML.includes('id="grant-live-slot-diff"'));
+    assert.ok(box.innerHTML.includes('Derivatives Slot'));
   }
 
-  // C: Unaffected slot while another slot makes schedule_stale=true -> remains operable.
+  // C: Unaffected slot while another slot makes schedule_stale=true -> remains operable with no drift notice.
   {
     const ctrl = modalApi.createLessonModalController();
-    const { header, box, modal } = makeHarness(unaffectedSlot);
+    const { header, box } = makeHarness(unaffectedSlot, ['L01_Limits_Student.pdf']);
     const tok = ctrl.open(unaffectedSlot.course_id, unaffectedSlot.lesson_id);
     const ok = await modalApi.loadLessonGrantIntoBox({
-      modalCtrl: ctrl, token: tok, box, slot: unaffectedSlot, modal,
+      modalCtrl: ctrl, token: tok, box, slot: unaffectedSlot,
       loadCatalog: async () => ({
         ok: true,
         schedule_stale: true,
@@ -872,14 +885,16 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
       postRevoke: async () => {},
       onReload: () => {},
       onToast: () => {},
-      translate: (k) => k
+      translate: formatTemplate
     });
     assert.equal(ok, true);
     assert.equal(header['#modal-lesson-title'].textContent, 'Limits Intro');
     assert.ok(box.querySelector('#btn-grant-handout'));
+    assert.ok(!box.innerHTML.includes('id="grant-live-slot-diff"'));
   }
 
-  // D: After rebuild, snapshot slot matches live entry -> new title + grant button restored cleanly.
+  // D: After rebuild, snapshot slot and linked material match live entry ->
+  //    new title + new linked material + grant button restored cleanly with no drift notice.
   {
     const rebuiltSlot = {
       ...staleSlot,
@@ -887,11 +902,11 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
       lesson_content_sha256: liveSwappedEntry.lesson_content_sha256
     };
     const ctrl = modalApi.createLessonModalController();
-    const { header, box, modal } = makeHarness(rebuiltSlot);
+    const { header, box } = makeHarness(rebuiltSlot, ['L09_Derivatives_Student.pdf']);
     const tok = ctrl.open(rebuiltSlot.course_id, rebuiltSlot.lesson_id);
     const posted = [];
     const ok = await modalApi.loadLessonGrantIntoBox({
-      modalCtrl: ctrl, token: tok, box, slot: rebuiltSlot, modal,
+      modalCtrl: ctrl, token: tok, box, slot: rebuiltSlot,
       loadCatalog: async () => ({
         ok: true,
         schedule_stale: false,
@@ -905,10 +920,12 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
       postRevoke: async () => {},
       onReload: () => {},
       onToast: () => {},
-      translate: (k) => k
+      translate: formatTemplate
     });
     assert.equal(ok, true);
     assert.equal(header['#modal-lesson-title'].textContent, 'Derivatives Slot');
+    assert.equal(header['#modal-linked-materials'].textContent, 'L09_Derivatives_Student.pdf');
+    assert.ok(!box.innerHTML.includes('id="grant-live-slot-diff"'));
     assert.ok(box.querySelector('#btn-grant-handout'));
     await box.querySelector('#btn-grant-handout').onclick();
     assert.deepEqual(
@@ -916,7 +933,7 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
       [{
         course_id: 'CALC1',
         lesson_id: 'CALC1@2026-09-09@P1',
-        rel_path: 'courses/Calc1/worksheets/L01_Limits_Student.pdf'
+        rel_path: 'courses/Calc1/worksheets/L09_Derivatives_Student.pdf'
       }]
     );
   }
