@@ -40,6 +40,29 @@ ACTIVE_CONTENT_EXTS = frozenset({".html", ".htm", ".xhtml", ".svg", ".svgz", ".x
 SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
 
 
+def _lesson_base_print_key(slot: dict[str, Any]) -> str:
+    return f"lesson:{slot.get('course_id') or ''}:{slot.get('lesson_id') or ''}"
+
+
+def _lesson_expected_print_key(slot: dict[str, Any]) -> str:
+    base = _lesson_base_print_key(slot)
+    sha = slot.get("lesson_content_sha256")
+    if slot.get("lesson_id_source") == "slot_derived" and isinstance(sha, str) and sha:
+        return f"{base}#{sha}"
+    return base
+
+
+def _find_indexed_slot(
+    pair: Any,
+    course_id: str,
+    lesson_id: str,
+) -> dict[str, Any] | None:
+    for slot in pair.index_payload.get("schedules", []):
+        if slot.get("course_id") == course_id and slot.get("lesson_id") == lesson_id:
+            return slot
+    return None
+
+
 def _load_live_projection_state(
     config: WorkspaceConfig,
 ) -> tuple[WorkspaceConfig | None, list[dict[str, Any]] | None, str | None]:
@@ -716,15 +739,60 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
 
         if path == "/api/feedback":
             try:
+                course_id = str(body.get("course_id") or "")
+                scope = str(body.get("scope") or "lesson")
+                raw_lesson_id = body.get("lesson_id")
+                entry_id = body.get("id")
+                bound_sha: str | None = None
+                if scope == "lesson" and not entry_id:
+                    clean_course = course_id.strip()
+                    clean_lesson = str(raw_lesson_id).strip() if raw_lesson_id is not None else ""
+                    if clean_course and clean_lesson:
+                        try:
+                            pair = self.server.snapshot_store.read_pair()
+                        except SnapshotIntegrityError as exc:
+                            self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
+                            return
+                        slot = _find_indexed_slot(pair, clean_course, clean_lesson)
+                        if slot is None:
+                            self._send_json(
+                                409,
+                                {
+                                    "ok": False,
+                                    "error": (
+                                        f"UNKNOWN_LESSON: ({clean_course}, {clean_lesson}) "
+                                        "not found in indexed schedule."
+                                    ),
+                                },
+                            )
+                            return
+                        if slot.get("lesson_id_source") == "slot_derived":
+                            expected_sha = slot.get("lesson_content_sha256")
+                            provided_sha = body.get("lesson_content_sha256")
+                            if not isinstance(provided_sha, str) or provided_sha != expected_sha:
+                                self._send_json(
+                                    409,
+                                    {
+                                        "ok": False,
+                                        "error": (
+                                            "STALE_SLOT_CONTENT_DRIFT: slot_derived lesson feedback "
+                                            "does not match the indexed lesson_content_sha256; "
+                                            "reopen the lesson or rebuild the index."
+                                        ),
+                                    },
+                                )
+                                return
+                            bound_sha = expected_sha
                 entry = self.server.operations.upsert_feedback(
-                    course_id=str(body.get("course_id") or ""),
-                    scope=str(body.get("scope") or "lesson"),
-                    lesson_id=body.get("lesson_id"),
-                    entry_id=body.get("id"),
+                    course_id=course_id,
+                    scope=scope,
+                    lesson_id=raw_lesson_id,
+                    entry_id=entry_id,
                     status=str(body.get("status") or "open"),
                     misconception=str(body.get("misconception") or ""),
                     material_action=str(body.get("material_action") or ""),
                     note=str(body.get("note") or ""),
+                    lesson_content_sha256=bound_sha,
                 )
                 self._send_json(200, {"ok": True, "entry": entry})
             except OperationsCorruptError as exc:
@@ -737,12 +805,91 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
 
         if path == "/api/print-state":
             try:
+                item_key = str(body.get("item_key") or "")
+                bound_sha: str | None = None
+                if item_key.startswith("lesson:"):
+                    try:
+                        pair = self.server.snapshot_store.read_pair()
+                    except SnapshotIntegrityError as exc:
+                        self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
+                        return
+                    schedules = pair.index_payload.get("schedules", [])
+                    matched_slot = next(
+                        (s for s in schedules if _lesson_expected_print_key(s) == item_key),
+                        None,
+                    )
+                    if matched_slot is None:
+                        base_key, sep, _ = item_key.rpartition("#")
+                        if sep:
+                            if any(
+                                s.get("lesson_id_source") == "explicit"
+                                and _lesson_base_print_key(s) == base_key
+                                for s in schedules
+                            ):
+                                self._send_json(
+                                    400,
+                                    {
+                                        "ok": False,
+                                        "error": (
+                                            "EXPLICIT_LESSON_NO_FINGERPRINT_SUFFIX: explicit lesson_id "
+                                            "print_state keys must not include a #sha256 suffix."
+                                        ),
+                                    },
+                                )
+                                return
+                            if any(
+                                s.get("lesson_id_source") == "slot_derived"
+                                and _lesson_base_print_key(s) == base_key
+                                for s in schedules
+                            ):
+                                self._send_json(
+                                    409,
+                                    {
+                                        "ok": False,
+                                        "error": (
+                                            "STALE_SLOT_CONTENT_DRIFT: slot_derived print_state key "
+                                            "does not match the indexed lesson_content_sha256; "
+                                            "reopen the lesson or rebuild the index."
+                                        ),
+                                    },
+                                )
+                                return
+                        elif any(
+                            s.get("lesson_id_source") == "slot_derived"
+                            and _lesson_base_print_key(s) == item_key
+                            for s in schedules
+                        ):
+                            self._send_json(
+                                409,
+                                {
+                                    "ok": False,
+                                    "error": (
+                                        "STALE_SLOT_CONTENT_DRIFT: slot_derived print_state key "
+                                        "requires the indexed #lesson_content_sha256 suffix; "
+                                        "reopen the lesson or rebuild the index."
+                                    ),
+                                },
+                            )
+                            return
+                        self._send_json(
+                            409,
+                            {
+                                "ok": False,
+                                "error": (
+                                    f"UNKNOWN_LESSON: lesson not found in indexed schedule for key {item_key!r}."
+                                ),
+                            },
+                        )
+                        return
+                    if matched_slot.get("lesson_id_source") == "slot_derived":
+                        bound_sha = matched_slot.get("lesson_content_sha256")
                 state = self.server.operations.set_print_state(
-                    item_key=str(body.get("item_key") or ""),
+                    item_key=item_key,
                     printed=body.get("printed"),
                     ready=body.get("ready"),
                     copies=body.get("copies"),
                     note=body.get("note"),
+                    lesson_content_sha256=bound_sha,
                 )
                 self._send_json(200, {"ok": True, "state": state})
             except OperationsCorruptError as exc:

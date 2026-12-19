@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import threading
 import uuid
@@ -20,7 +21,10 @@ from teachinghub.paths import (
 
 ALLOWED_FEEDBACK_STATUSES = frozenset({"open", "addressed", "declined"})
 ALLOWED_FEEDBACK_SCOPES = frozenset({"lesson", "course"})
-ALLOWED_PRINT_ITEM_FIELDS = frozenset({"printed", "ready", "copies", "note", "updated_at"})
+ALLOWED_PRINT_ITEM_FIELDS = frozenset(
+    {"printed", "ready", "copies", "note", "updated_at", "lesson_content_sha256"}
+)
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 OPERATIONS_DIRNAME = ".teachinghub"
 FEEDBACK_FILENAME = "feedback.json"
 PRINT_STATE_FILENAME = "print_state.json"
@@ -117,6 +121,12 @@ class OperationsStore:
                 raise OperationsCorruptError(
                     f"lesson-scoped feedback entry[{idx}] in {FEEDBACK_REL} missing lesson_id"
                 )
+            if "lesson_content_sha256" in entry and entry["lesson_content_sha256"] is not None:
+                sha_val = entry["lesson_content_sha256"]
+                if not isinstance(sha_val, str) or not SHA256_HEX_RE.fullmatch(sha_val):
+                    raise OperationsCorruptError(
+                        f"feedback entry[{idx}] in {FEEDBACK_REL} has invalid lesson_content_sha256"
+                    )
             validated.append(dict(entry))
         return {"schema_version": FEEDBACK_SCHEMA_VERSION, "entries": validated}
 
@@ -164,6 +174,13 @@ class OperationsStore:
             if "updated_at" in v and not isinstance(v["updated_at"], str):
                 raise OperationsCorruptError(
                     f"invalid 'updated_at' type in {PRINT_STATE_REL} for key {k!r}; expected string"
+                )
+            if "lesson_content_sha256" in v and (
+                not isinstance(v["lesson_content_sha256"], str)
+                or not SHA256_HEX_RE.fullmatch(v["lesson_content_sha256"])
+            ):
+                raise OperationsCorruptError(
+                    f"invalid 'lesson_content_sha256' in {PRINT_STATE_REL} for key {k!r}; expected 64-hex sha256"
                 )
             validated[k] = dict(v)
         return {"schema_version": PRINT_STATE_SCHEMA_VERSION, "items": validated}
@@ -230,6 +247,7 @@ class OperationsStore:
         misconception: str = "",
         material_action: str = "",
         note: str = "",
+        lesson_content_sha256: str | None = None,
     ) -> dict[str, Any]:
         if not course_id or not isinstance(course_id, str) or not course_id.strip():
             raise OperationsError("course_id is required")
@@ -241,6 +259,11 @@ class OperationsStore:
             raise OperationsError("lesson_id is required when scope == 'lesson'")
         if status not in ALLOWED_FEEDBACK_STATUSES:
             raise OperationsError(f"status must be one of {sorted(ALLOWED_FEEDBACK_STATUSES)}")
+        if lesson_content_sha256 is not None and (
+            not isinstance(lesson_content_sha256, str)
+            or not SHA256_HEX_RE.fullmatch(lesson_content_sha256)
+        ):
+            raise OperationsError("lesson_content_sha256 must be a 64-char lowercase hex string")
         if not any(str(v or "").strip() for v in (misconception, material_action, note)) and not entry_id:
             raise OperationsError("at least one of misconception, material_action, or note is required")
 
@@ -282,6 +305,8 @@ class OperationsStore:
                     "created_at": now,
                     "updated_at": now,
                 }
+                if scope == "lesson" and lesson_content_sha256 is not None:
+                    target_entry["lesson_content_sha256"] = lesson_content_sha256
                 entries.append(target_entry)
                 action = "feedback.create"
 
@@ -312,17 +337,28 @@ class OperationsStore:
         ready: bool | None = None,
         copies: int | None = None,
         note: str | None = None,
+        lesson_content_sha256: str | None = None,
     ) -> dict[str, Any]:
         if not item_key or not isinstance(item_key, str) or not item_key.strip() or len(item_key) > 256:
             raise OperationsError("item_key must be a non-empty string (<= 256 chars)")
         if copies is not None and (type(copies) is not int or copies < 0 or copies > 10000):
             raise OperationsError("copies must be an integer between 0 and 10000")
+        if lesson_content_sha256 is not None and (
+            not isinstance(lesson_content_sha256, str)
+            or not SHA256_HEX_RE.fullmatch(lesson_content_sha256)
+        ):
+            raise OperationsError("lesson_content_sha256 must be a 64-char lowercase hex string")
 
         now = _utc_now()
         with self._lock:
             data = self._load_print_state_ledger()
             items = data["items"]
             current = dict(items.get(item_key) or {})
+            if lesson_content_sha256 is not None:
+                existing_sha = current.get("lesson_content_sha256")
+                if existing_sha is not None and existing_sha != lesson_content_sha256:
+                    raise OperationsError("lesson_content_sha256 mismatch for existing print_state entry")
+                current["lesson_content_sha256"] = lesson_content_sha256
             if printed is not None:
                 if type(printed) is not bool:
                     raise OperationsError("printed must be a boolean")

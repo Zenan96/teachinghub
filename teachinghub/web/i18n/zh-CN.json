@@ -49,6 +49,8 @@
     "schedule_stale_hint": "课表文件已变更，请先重建索引并重新授权受影响的讲义。",
     "grant_rebuild_hint": "现行课表中该课次已移动或删除，请先重建索引后再授权。",
     "live_slot_changed_detail": "磁盘现行课表已变更为：{date}{period} · {title}。请先重建索引同步课次后再授权讲义。",
+    "history_records": "此课位调课前的历史记录（只读）",
+    "history_records_hint": "以下记录属于该课位调课前的版本或缺少内容指纹，不会自动继承给当前课次；如需修改反馈状态，请在「备课与 QA」页操作。",
     "weekdays": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
   },
   "search": {

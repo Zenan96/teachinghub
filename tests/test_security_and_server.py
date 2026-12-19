@@ -682,7 +682,7 @@ class TestSecurityAndServer(unittest.TestCase):
                     "POST",
                     "/api/print-state",
                     headers=same_origin,
-                    body=json.dumps({"item_key": "lesson:CALC1:L01", "ready": True}).encode("utf-8"),
+                    body=json.dumps({"item_key": "lesson:CALC1:CALC1-L01", "ready": True}).encode("utf-8"),
                 )
                 self.assertEqual(c2, 200)
 
@@ -728,7 +728,7 @@ class TestSecurityAndServer(unittest.TestCase):
                         "POST",
                         "/api/print-state",
                         headers=same_origin,
-                        body=json.dumps({"item_key": "lesson:CALC1:L01", "printed": True}).encode("utf-8"),
+                        body=json.dumps({"item_key": "lesson:CALC1:CALC1-L01", "printed": True}).encode("utf-8"),
                     )
                     self.assertEqual(c_ps, 403, f"expected 403 for print_state with {mode} audit target")
                     self.assertEqual(ps_file.read_bytes(), before_ps)
@@ -871,6 +871,305 @@ class TestSecurityAndServer(unittest.TestCase):
             )
             self.assertEqual(p_bad_serve.returncode, 2)
             self.assertIn("loopback", p_bad_serve.stderr.lower())
+
+    def test_slot_derived_print_and_feedback_do_not_carry_over_on_reschedule(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp))
+            sched_path = ws / "schedules" / "calc1.csv"
+            # Two slot_derived lessons (one rescheduled A->B, one untouched) + one explicit lesson.
+            sched_path.write_text(
+                "lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n"
+                "CALC1-L01,2026-09-07,P1,08:30,09:20,Explicit Limits,lesson,1.1,\n"
+                ",2026-09-08,P1,08:30,09:20,Limits Slot A,lesson,1.1,\n"
+                ",2026-09-10,P2,10:00,10:50,Untouched Continuity,lesson,1.2,\n",
+                encoding="utf-8",
+            )
+            server = create_server(ws, host="127.0.0.1", port=0, auto_build=True)
+            port = server.bound_port
+            same_origin = {
+                "Origin": f"http://127.0.0.1:{port}",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/json",
+            }
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                def get_slots() -> dict[tuple[str, str], dict]:
+                    code, _, raw = _http_request(port, "GET", "/api/index")
+                    self.assertEqual(code, 200)
+                    data = json.loads(raw)
+                    return {(s["course_id"], s["date"]): s for s in data["schedules"]}
+
+                slots_a = get_slots()
+                slot_a = slots_a[("CALC1", "2026-09-08")]
+                slot_keep = slots_a[("CALC1", "2026-09-10")]
+                slot_exp = slots_a[("CALC1", "2026-09-07")]
+                sha_a = slot_a["lesson_content_sha256"]
+                sha_keep = slot_keep["lesson_content_sha256"]
+                key_a = f"lesson:CALC1:{slot_a['lesson_id']}#{sha_a}"
+                key_keep = f"lesson:CALC1:{slot_keep['lesson_id']}#{sha_keep}"
+                key_exp = "lesson:CALC1:CALC1-L01"
+
+                # Record print state & feedback for A, untouched slot, explicit slot, and course-level feedback.
+                for key in (key_a, key_keep, key_exp):
+                    c_p, _, raw_p = _http_request(
+                        port,
+                        "POST",
+                        "/api/print-state",
+                        headers=same_origin,
+                        body=json.dumps({"item_key": key, "ready": True, "printed": True}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_p, 200, raw_p)
+
+                c_fa, _, raw_fa = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": slot_a["lesson_id"],
+                            "lesson_content_sha256": sha_a,
+                            "note": "Old Limits note",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_fa, 200, raw_fa)
+                fb_a_id = json.loads(raw_fa)["entry"]["id"]
+
+                c_fk, _, raw_fk = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": slot_keep["lesson_id"],
+                            "lesson_content_sha256": sha_keep,
+                            "note": "Untouched note",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_fk, 200, raw_fk)
+
+                c_fe, _, raw_fe = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": "CALC1-L01",
+                            "note": "Explicit lesson note",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_fe, 200, raw_fe)
+
+                c_fc, _, raw_fc = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {"course_id": "CALC1", "scope": "course", "note": "Course-wide note"}
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_fc, 200, raw_fc)
+
+                # Explicit lesson print_state rejects #sha256 suffix (400).
+                c_exp_bad, _, raw_exp_bad = _http_request(
+                    port,
+                    "POST",
+                    "/api/print-state",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {"item_key": f"{key_exp}#{'0' * 64}", "ready": True}
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_exp_bad, 400, raw_exp_bad)
+
+                # Reschedule 2026-09-08 P1 from Limits A -> Derivatives B and rename explicit lesson.
+                sched_path.write_text(
+                    "lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n"
+                    "CALC1-L01,2026-09-07,P1,08:30,09:20,Explicit Limits Revised,lesson,1.1,\n"
+                    ",2026-09-08,P1,08:30,09:20,Derivatives Slot B,lesson,2.1,\n"
+                    ",2026-09-10,P2,10:00,10:50,Untouched Continuity,lesson,1.2,\n",
+                    encoding="utf-8",
+                )
+                c_rb, _, raw_rb = _http_request(
+                    port, "POST", "/api/rebuild", headers=same_origin, body=b"{}"
+                )
+                self.assertEqual(c_rb, 200, raw_rb)
+
+                slots_b = get_slots()
+                slot_b = slots_b[("CALC1", "2026-09-08")]
+                sha_b = slot_b["lesson_content_sha256"]
+                self.assertEqual(slot_b["lesson_id"], slot_a["lesson_id"])
+                self.assertNotEqual(sha_b, sha_a)
+                key_b = f"lesson:CALC1:{slot_b['lesson_id']}#{sha_b}"
+
+                # /api/operations preserves A's print record and feedback with sha_a; B has no print record.
+                c_ops, _, raw_ops = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_ops, 200, raw_ops)
+                ops = json.loads(raw_ops)["operations"]
+                self.assertIn(key_a, ops["print_state"])
+                self.assertTrue(ops["print_state"][key_a]["ready"])
+                self.assertTrue(ops["print_state"][key_a]["printed"])
+                self.assertEqual(ops["print_state"][key_a]["lesson_content_sha256"], sha_a)
+                self.assertNotIn(key_b, ops["print_state"])
+                # Untouched slot and explicit slot persist normally.
+                self.assertIn(key_keep, ops["print_state"])
+                self.assertEqual(ops["print_state"][key_keep]["lesson_content_sha256"], sha_keep)
+                self.assertIn(key_exp, ops["print_state"])
+
+                old_fb = next(e for e in ops["feedback"] if e["id"] == fb_a_id)
+                self.assertEqual(old_fb["lesson_content_sha256"], sha_a)
+                self.assertEqual(old_fb["note"], "Old Limits note")
+                self.assertTrue(
+                    any(e["scope"] == "course" and e["note"] == "Course-wide note" for e in ops["feedback"])
+                )
+
+                # Posting with stale key / legacy bare key / stale sha / missing sha -> 409 STALE_SLOT_CONTENT_DRIFT.
+                for stale_key in (key_a, f"lesson:CALC1:{slot_b['lesson_id']}"):
+                    c_st, _, raw_st = _http_request(
+                        port,
+                        "POST",
+                        "/api/print-state",
+                        headers=same_origin,
+                        body=json.dumps({"item_key": stale_key, "ready": False}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_st, 409, raw_st)
+                    self.assertIn("STALE_SLOT_CONTENT_DRIFT", raw_st.decode("utf-8"))
+
+                for stale_sha in (sha_a, None):
+                    payload_fb = {
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": slot_b["lesson_id"],
+                        "note": "Should be rejected",
+                    }
+                    if stale_sha is not None:
+                        payload_fb["lesson_content_sha256"] = stale_sha
+                    c_st_fb, _, raw_st_fb = _http_request(
+                        port,
+                        "POST",
+                        "/api/feedback",
+                        headers=same_origin,
+                        body=json.dumps(payload_fb).encode("utf-8"),
+                    )
+                    self.assertEqual(c_st_fb, 409, raw_st_fb)
+                    self.assertIn("STALE_SLOT_CONTENT_DRIFT", raw_st_fb.decode("utf-8"))
+
+                # Posting with unknown lesson -> 409 UNKNOWN_LESSON.
+                c_unk, _, raw_unk = _http_request(
+                    port,
+                    "POST",
+                    "/api/print-state",
+                    headers=same_origin,
+                    body=json.dumps({"item_key": "lesson:CALC1:NOPE", "ready": True}).encode("utf-8"),
+                )
+                self.assertEqual(c_unk, 409, raw_unk)
+                self.assertIn("UNKNOWN_LESSON", raw_unk.decode("utf-8"))
+
+                # Posting for B with sha_b succeeds and leaves A intact.
+                c_bp, _, raw_bp = _http_request(
+                    port,
+                    "POST",
+                    "/api/print-state",
+                    headers=same_origin,
+                    body=json.dumps({"item_key": key_b, "ready": True, "printed": False}).encode("utf-8"),
+                )
+                self.assertEqual(c_bp, 200, raw_bp)
+                c_bf, _, raw_bf = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": slot_b["lesson_id"],
+                            "lesson_content_sha256": sha_b,
+                            "note": "New Derivatives note",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_bf, 200, raw_bf)
+
+                # Updating old feedback A by entry_id still succeeds and preserves sha_a.
+                c_upd, _, raw_upd = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "id": fb_a_id,
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": slot_a["lesson_id"],
+                            "status": "addressed",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_upd, 200, raw_upd)
+                updated_entry = json.loads(raw_upd)["entry"]
+                self.assertEqual(updated_entry["status"], "addressed")
+                self.assertEqual(updated_entry["lesson_content_sha256"], sha_a)
+
+                # Verify A and B coexist without overwriting each other.
+                _, _, raw_ops2 = _http_request(port, "GET", "/api/operations")
+                ops2 = json.loads(raw_ops2)["operations"]
+                self.assertTrue(ops2["print_state"][key_a]["printed"])
+                self.assertFalse(ops2["print_state"][key_b]["printed"])
+                self.assertEqual(ops2["print_state"][key_b]["lesson_content_sha256"], sha_b)
+
+                # Invalid lesson_content_sha256 in ledgers fails closed (409).
+                ps_file = ws / ".teachinghub" / "print_state.json"
+                bad_ps = json.dumps(
+                    {
+                        "schema_version": "teachinghub-print-state-1",
+                        "items": {key_exp: {"ready": True, "lesson_content_sha256": "not-a-sha"}},
+                    }
+                ).encode("utf-8")
+                ps_file.write_bytes(bad_ps)
+                c_bad_ps, _, _ = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_bad_ps, 409)
+                self.assertEqual(ps_file.read_bytes(), bad_ps)
+
+                ps_file.unlink()
+                fb_file = ws / ".teachinghub" / "feedback.json"
+                bad_fb = json.dumps(
+                    {
+                        "schema_version": "teachinghub-feedback-1",
+                        "entries": [
+                            {
+                                "id": "fb-badsha",
+                                "scope": "lesson",
+                                "course_id": "CALC1",
+                                "lesson_id": "CALC1-L01",
+                                "status": "open",
+                                "note": "bad",
+                                "lesson_content_sha256": "XYZ",
+                            }
+                        ],
+                    }
+                ).encode("utf-8")
+                fb_file.write_bytes(bad_fb)
+                c_bad_fb, _, _ = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_bad_fb, 409)
+                self.assertEqual(fb_file.read_bytes(), bad_fb)
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":

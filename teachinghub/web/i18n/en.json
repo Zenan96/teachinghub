@@ -49,6 +49,8 @@
     "schedule_stale_hint": "Schedule changed on disk. Rebuild index and re-authorize affected handouts.",
     "grant_rebuild_hint": "Lesson moved or removed in current schedule. Rebuild index before authorizing.",
     "live_slot_changed_detail": "Current schedule on disk now lists: {date}{period} · {title}. Rebuild index to sync this lesson before authorizing handouts.",
+    "history_records": "Prior records at this slot (read-only)",
+    "history_records_hint": "These entries belong to an earlier lesson version or lack a content fingerprint. They are not inherited by this lesson; edit feedback status in Prep & QA if needed.",
     "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   },
   "search": {

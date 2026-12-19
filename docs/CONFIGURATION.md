@@ -116,7 +116,7 @@ All three adapters parse into the same canonical slot schema using only the Pyth
 |---|---|---|
 | `lesson_id` | string | Optional in source; if omitted, derived deterministically as `<course_id>@<date>@<period>` |
 | `lesson_id_source` | `"explicit"` \| `"slot_derived"` | Tracks whether the teacher provided a stable ID or the slot fell back to date/period derivation |
-| `lesson_content_sha256` | 64-hex SHA-256 | Fingerprint of normalized `{course_id, title, kind, topics}` used to detect slot-swap content drift |
+| `lesson_content_sha256` | 64-hex SHA-256 | Fingerprint of normalized `{course_id, title, kind, topics}` used to detect slot-swap content drift; for `slot_derived` slots, print state and lesson-scoped feedback bind to this fingerprint so rescheduling and rebuilding never carry old records onto the replacement lesson (prior records remain read-only in the lesson modal) |
 | `date` | `YYYY-MM-DD` | Required ISO date |
 | `period` | string | Period/section label (e.g. `P1`, `Block A`) |
 | `start_time`, `end_time` | string | Optional `HH:MM` labels |

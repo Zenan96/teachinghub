@@ -241,9 +241,24 @@ test('index.html scopes lesson lookup, materials, feedback, and print keys by (c
     ['f2']
   );
 
-  assert.equal(scope.lessonPrintKey('CALC1', 'L01'), 'lesson:CALC1:L01');
-  assert.equal(scope.lessonPrintKey('PHYS1', 'L01'), 'lesson:PHYS1:L01');
-  assert.notEqual(scope.lessonPrintKey('CALC1', 'L01'), scope.lessonPrintKey('PHYS1', 'L01'));
+  const shaA = 'a'.repeat(64);
+  const shaB = 'b'.repeat(64);
+  assert.equal(
+    scope.lessonPrintKey({ course_id: 'CALC1', lesson_id: 'L01', lesson_id_source: 'explicit', lesson_content_sha256: shaA }),
+    'lesson:CALC1:L01'
+  );
+  assert.equal(
+    scope.lessonPrintKey({ course_id: 'PHYS1', lesson_id: 'L01', lesson_id_source: 'explicit', lesson_content_sha256: shaA }),
+    'lesson:PHYS1:L01'
+  );
+  assert.equal(
+    scope.lessonPrintKey({ course_id: 'CALC1', lesson_id: 'CALC1@2026-09-08@P1', lesson_id_source: 'slot_derived', lesson_content_sha256: shaA }),
+    `lesson:CALC1:CALC1@2026-09-08@P1#${shaA}`
+  );
+  assert.notEqual(
+    scope.lessonPrintKey({ course_id: 'CALC1', lesson_id: 'CALC1@2026-09-08@P1', lesson_id_source: 'slot_derived', lesson_content_sha256: shaA }),
+    scope.lessonPrintKey({ course_id: 'CALC1', lesson_id: 'CALC1@2026-09-08@P1', lesson_id_source: 'slot_derived', lesson_content_sha256: shaB })
+  );
 });
 
 test('projection_shell.html scripts parse cleanly and postMessage whitelist accepts only scalar stage state', () => {
@@ -937,4 +952,66 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
       }]
     );
   }
+});
+
+test('partitionLessonRecords isolates slot_derived history (including legacy suffix-less keys) while keeping explicit slots current', () => {
+  const win = loadIndexAppInVm();
+  const { partitionLessonRecords } = win.TeachingHubLessonScope;
+  const shaA = 'a'.repeat(64);
+  const shaB = 'b'.repeat(64);
+  const slotId = 'CALC1@2026-09-08@P1';
+
+  const derivedSlotB = {
+    course_id: 'CALC1',
+    lesson_id: slotId,
+    lesson_id_source: 'slot_derived',
+    lesson_content_sha256: shaB
+  };
+  const derivedSlotA = { ...derivedSlotB, lesson_content_sha256: shaA };
+  const explicitSlot = {
+    course_id: 'CALC1',
+    lesson_id: 'CALC1-L01',
+    lesson_id_source: 'explicit',
+    lesson_content_sha256: shaB
+  };
+
+  const feedback = [
+    { id: 'fb-a', scope: 'lesson', course_id: 'CALC1', lesson_id: slotId, lesson_content_sha256: shaA, note: 'Old A' },
+    { id: 'fb-legacy', scope: 'lesson', course_id: 'CALC1', lesson_id: slotId, note: 'Legacy no sha' },
+    { id: 'fb-b', scope: 'lesson', course_id: 'CALC1', lesson_id: slotId, lesson_content_sha256: shaB, note: 'Current B' },
+    { id: 'fb-exp', scope: 'lesson', course_id: 'CALC1', lesson_id: 'CALC1-L01', note: 'Explicit note' },
+    { id: 'fb-exp-sha', scope: 'lesson', course_id: 'CALC1', lesson_id: 'CALC1-L01', lesson_content_sha256: shaA, note: 'Explicit older sha' },
+    { id: 'fb-course', scope: 'course', course_id: 'CALC1', lesson_id: null, note: 'Course level' }
+  ];
+  const printItems = {
+    [`lesson:CALC1:${slotId}`]: { ready: true, printed: true, updated_at: '2026-09-07T00:00:00Z' },
+    [`lesson:CALC1:${slotId}#${shaA}`]: { ready: true, printed: true, lesson_content_sha256: shaA, updated_at: '2026-09-08T00:00:00Z' },
+    [`lesson:CALC1:${slotId}#${shaB}`]: { ready: false, printed: false, lesson_content_sha256: shaB },
+    [`lesson:CALC1:${slotId}-OTHER#${shaA}`]: { ready: true, printed: true },
+    'lesson:CALC1:CALC1-L01': { ready: true, printed: true }
+  };
+
+  // Rescheduled slot B: sees only shaB as current; shaA and legacy no-suffix/no-sha move to history.
+  const partB = partitionLessonRecords(derivedSlotB, feedback, printItems);
+  assert.equal(partB.printKey, `lesson:CALC1:${slotId}#${shaB}`);
+  assert.equal(partB.printState.ready, false);
+  assert.deepEqual(Array.from(partB.currentFeedback.map((e) => e.id)), ['fb-b']);
+  assert.deepEqual(Array.from(partB.historyFeedback.map((e) => e.id)), ['fb-a', 'fb-legacy']);
+  assert.deepEqual(
+    Array.from(partB.historyPrint.map((p) => p.key)),
+    [`lesson:CALC1:${slotId}`, `lesson:CALC1:${slotId}#${shaA}`]
+  );
+
+  // Unchanged slot A: continues seeing shaA as current while shaB/legacy sit in history.
+  const partA = partitionLessonRecords(derivedSlotA, feedback, printItems);
+  assert.equal(partA.printState.printed, true);
+  assert.deepEqual(Array.from(partA.currentFeedback.map((e) => e.id)), ['fb-a']);
+
+  // Explicit slot: all matching lesson feedback & base print key remain current with empty history.
+  const partExp = partitionLessonRecords(explicitSlot, feedback, printItems);
+  assert.equal(partExp.printKey, 'lesson:CALC1:CALC1-L01');
+  assert.equal(partExp.printState.printed, true);
+  assert.deepEqual(Array.from(partExp.currentFeedback.map((e) => e.id)), ['fb-exp', 'fb-exp-sha']);
+  assert.deepEqual(Array.from(partExp.historyFeedback), []);
+  assert.deepEqual(Array.from(partExp.historyPrint), []);
 });
