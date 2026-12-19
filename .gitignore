@@ -1,0 +1,32 @@
+# Python / test / packaging artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+.venv/
+venv/
+
+# TeachingHub runtime & generated state (never commit)
+.teachinghub/
+index.json
+search_index.json
+SNAPSHOT_HEAD.json
+print_state.json
+student_projection_grants.json
+transactions/
+feedback/
+.teachinghub-native-rollback-*
+
+# Local private rules, receipts, logs, bundles, OS metadata
+*.local.json
+*.log
+*.app/
+.DS_Store
+Thumbs.db
