@@ -16,8 +16,10 @@ import json
 import os
 import posixpath
 import re
+import struct
 import subprocess
 import sys
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -91,6 +93,7 @@ FORBIDDEN_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("PUB-RUNTIME-PATH", re.compile(r"\.py[cod]$")),
     ("PUB-RUNTIME-PATH", re.compile(r"(?:^|/)__pycache__(?:/|$)")),
     ("PUB-RUNTIME-PATH", re.compile(r"\.local\.json$")),
+    ("PUB-RUNTIME-PATH", re.compile(r"(?:^|/)(?:\.DS_Store|Thumbs\.db|Desktop\.ini)$", re.IGNORECASE)),
 )
 
 # Public content rules (generic patterns only; crafted not to match this file itself).
@@ -123,7 +126,14 @@ PUBLIC_CONTENT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "PUB-SECRET-API-KEY",
         re.compile(r"\bAI" + r"za[0-9A-Za-z_-]{35}\b"),
     ),
+    (
+        "PUB-SECRET-SLACK-TOKEN",
+        re.compile(r"\bxox" + r"[baprs]-[0-9A-Za-z-]{16,}\b"),
+    ),
 )
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+GIF_MAGICS = (b"GIF87a", b"GIF89a")
 
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 IDENTITY_LINE_RE = re.compile(r"^(author|committer|tagger) (.*) <([^<>]+)> (\d+) ([+-]\d{4})$")
@@ -389,6 +399,68 @@ def scan_text(
             ctx.add_redacted(rule.rule_id, object_type, full_hash)
 
 
+def _is_valid_screenshot_magic(header: bytes) -> bool:
+    if header.startswith(PNG_MAGIC):
+        return True
+    if header.startswith(GIF_MAGICS):
+        return True
+    if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return True
+    return False
+
+
+def _extract_png_text_chunks(data: bytes) -> list[str]:
+    """Decode PNG tEXt / zTXt / iTXt metadata chunks so hidden compressed metadata is scanned."""
+    chunks: list[str] = []
+    pos = len(PNG_MAGIC)
+    total = len(data)
+    while pos + 12 <= total:
+        length = struct.unpack(">I", data[pos : pos + 4])[0]
+        ctype = data[pos + 4 : pos + 8]
+        body_start = pos + 8
+        body_end = body_start + length
+        if body_end + 4 > total:
+            raise ValueError("truncated PNG chunk")
+        body = data[body_start:body_end]
+        if ctype == b"tEXt":
+            chunks.append(body.decode("latin-1", errors="replace"))
+        elif ctype == b"zTXt":
+            nul = body.find(b"\x00")
+            if nul == -1 or nul + 2 > len(body):
+                raise ValueError("malformed PNG zTXt chunk")
+            keyword = body[:nul].decode("latin-1", errors="replace")
+            try:
+                decompressed = zlib.decompress(body[nul + 2 :])
+            except zlib.error as exc:
+                raise ValueError("corrupt PNG zTXt stream") from exc
+            chunks.append(f"{keyword}\x00{decompressed.decode('latin-1', errors='replace')}")
+        elif ctype == b"iTXt":
+            nul = body.find(b"\x00")
+            if nul == -1 or nul + 3 > len(body):
+                raise ValueError("malformed PNG iTXt chunk")
+            keyword = body[:nul].decode("utf-8", errors="replace")
+            comp_flag = body[nul + 1]
+            rest = body[nul + 3 :]
+            nul2 = rest.find(b"\x00")
+            if nul2 == -1:
+                raise ValueError("malformed PNG iTXt language tag")
+            rest = rest[nul2 + 1 :]
+            nul3 = rest.find(b"\x00")
+            if nul3 == -1:
+                raise ValueError("malformed PNG iTXt translated keyword")
+            text_bytes = rest[nul3 + 1 :]
+            if comp_flag == 1:
+                try:
+                    text_bytes = zlib.decompress(text_bytes)
+                except zlib.error as exc:
+                    raise ValueError("corrupt PNG iTXt stream") from exc
+            chunks.append(f"{keyword}\x00{text_bytes.decode('utf-8', errors='replace')}")
+        pos = body_end + 4
+        if ctype == b"IEND":
+            break
+    return chunks
+
+
 def scan_bytes(
     ctx: AuditContext,
     data: bytes,
@@ -399,6 +471,18 @@ def scan_bytes(
 ) -> None:
     text = data.decode("utf-8", errors="replace")
     scan_text(ctx, text, object_type=object_type, full_hash=full_hash, public_detail=public_detail)
+    if data.startswith(PNG_MAGIC):
+        try:
+            for meta_text in _extract_png_text_chunks(data):
+                scan_text(
+                    ctx,
+                    meta_text,
+                    object_type=object_type,
+                    full_hash=full_hash,
+                    public_detail=f"{public_detail} (png metadata)" if public_detail else "png metadata",
+                )
+        except ValueError as exc:
+            ctx.add_public("PUB-PNG-METADATA-CORRUPT", object_type, full_hash, detail=f"{public_detail}: {exc}")
 
 
 def check_identity(
@@ -427,14 +511,14 @@ def check_identity(
 def verify_asset_table(
     ctx: AuditContext,
     manifest: dict[str, dict[str, Any]],
-    files: dict[str, tuple[int, str, str]],
+    files: dict[str, tuple[int, str, str, bytes]],
     *,
     scope_type: str,
     scope_hash: str,
     stat_key: str,
 ) -> None:
-    """Verify every file in `files` (rel -> (size, sha256, object_hash)) against manifest."""
-    for rel_path, (size, digest, obj_hash) in sorted(files.items()):
+    """Verify every file in `files` (rel -> (size, sha256, object_hash, header_bytes)) against manifest."""
+    for rel_path, (size, digest, obj_hash, header) in sorted(files.items()):
         forbidden = check_forbidden_path(rel_path)
         if forbidden:
             ctx.add_public(forbidden, scope_type, obj_hash, detail=rel_path)
@@ -448,6 +532,8 @@ def verify_asset_table(
             ctx.add_public("PUB-ASSET-SIZE-MISMATCH", scope_type, obj_hash, detail=rel_path)
         if entry["sha256"] != digest:
             ctx.add_public("PUB-ASSET-HASH-MISMATCH", scope_type, obj_hash, detail=rel_path)
+        if entry["asset_class"] == "screenshot" and not _is_valid_screenshot_magic(header):
+            ctx.add_public("PUB-ASSET-INVALID-SCREENSHOT", scope_type, obj_hash, detail=rel_path)
         ctx.stats[stat_key] += 1
 
     for registered_path in sorted(manifest.keys()):
@@ -488,7 +574,7 @@ def audit_worktree(ctx: AuditContext) -> None:
             )
             manifest = {}
 
-    file_table: dict[str, tuple[int, str, str]] = {}
+    file_table: dict[str, tuple[int, str, str, bytes]] = {}
     for rel_path in rel_paths:
         full_path = ctx.repo / rel_path
         path_hash = sha256_bytes(rel_path.encode("utf-8", errors="surrogateescape"))
@@ -503,7 +589,7 @@ def audit_worktree(ctx: AuditContext) -> None:
         data = full_path.read_bytes()
         digest = sha256_bytes(data)
         ctx.stats["worktree_files_scanned"] += 1
-        file_table[rel_path] = (len(data), digest, digest)
+        file_table[rel_path] = (len(data), digest, digest, data[:16])
         scan_text(ctx, rel_path, object_type="worktree_path", full_hash=path_hash, public_detail=rel_path)
         scan_bytes(ctx, data, object_type="worktree_file", full_hash=digest, public_detail=rel_path)
 
@@ -608,7 +694,7 @@ def _audit_commit_trees(
 ) -> None:
     blob_sha256_cache: dict[str, str] = {}
 
-    def blob_digest(blob_sha: str) -> tuple[int, str]:
+    def blob_digest(blob_sha: str) -> tuple[int, str, bytes]:
         if blob_sha not in objects:
             fetched = _read_batch_objects(ctx.repo, [blob_sha])
             objects.update(fetched)
@@ -619,12 +705,12 @@ def _audit_commit_trees(
         if digest is None:
             digest = sha256_bytes(payload)
             blob_sha256_cache[blob_sha] = digest
-        return size, digest
+        return size, digest, payload[:16]
 
     for commit_sha in commit_shas:
         raw_tree = run_git(ctx.repo, ["ls-tree", "-r", "-z", commit_sha])
         entries = [e for e in raw_tree.split(b"\x00") if e]
-        tree_files: dict[str, tuple[int, str, str]] = {}
+        tree_files: dict[str, tuple[int, str, str, bytes]] = {}
         manifest_blob_sha: str | None = None
 
         for entry in entries:
@@ -646,8 +732,8 @@ def _audit_commit_trees(
                 continue
             if obj_type != "blob":
                 continue
-            size, digest = blob_digest(obj_sha)
-            tree_files[rel_path] = (size, digest, obj_sha)
+            size, digest, header = blob_digest(obj_sha)
+            tree_files[rel_path] = (size, digest, obj_sha, header)
             if rel_path == MANIFEST_REL_PATH:
                 manifest_blob_sha = obj_sha
 

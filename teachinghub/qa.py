@@ -45,7 +45,7 @@ def _validate_authorized_hook(hook: AuthorizedHook) -> Path:
         raise QAHookSecurityError("authorized QA hook cannot be a symlink")
     if not stat.S_ISREG(st.st_mode):
         raise QAHookSecurityError("authorized QA hook must be a regular file")
-    if st.st_mode & 0o002:
+    if os.name != "nt" and (st.st_mode & 0o002):
         raise QAHookSecurityError("authorized QA hook must not be world-writable")
     actual = sha256_file(hook.path)
     if actual != digest:

@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  leak-and-provenance-audit:
+    name: Full History Leak & Asset Provenance Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history (non-shallow required)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run fail-closed leak & asset provenance audit
+        run: python3 -B scripts/oss_leak_audit.py --repo . --require-commits
+
+      - name: Run leak audit negative-control suite
+        env:
+          PYTHONPATH: .
+        run: python3 -B -m unittest tests/test_oss_leak_audit.py -v
+
+  test-matrix:
+    name: Test Matrix (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Python unit, security, and grant test suite
+        env:
+          PYTHONPATH: .
+        run: python -B -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Run frontend search and projection session unit tests
+        run: node --test tests/test_search.js
+
+      - name: Verify CLI version and doctor command
+        env:
+          PYTHONPATH: .
+        run: |
+          python -B -m teachinghub --version
+          python -B -m teachinghub doctor
+
+  browser-e2e-isolation:
+    name: Real Chrome CDP E2E & Isolation (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run real Chrome CDP E2E and zero-egress active-deck isolation tests
+        run: node --test tests/e2e_chrome_isolation.js

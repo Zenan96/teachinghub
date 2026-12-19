@@ -2,6 +2,33 @@
   "schema_version": "teachinghub-asset-provenance-1",
   "assets": [
     {
+      "path": "docs/assets/demo-console-en.png",
+      "asset_class": "screenshot",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "Captured via headless Chrome CDP from TeachingHub serve --demo synthetic workspace (en locale)",
+      "bytes": 61031,
+      "sha256": "9e5ae82c6744858f6105c8ace93fcb218cd0ded109c0a90bd80fcd691afab8b3"
+    },
+    {
+      "path": "docs/assets/demo-console-zh.png",
+      "asset_class": "screenshot",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "Captured via headless Chrome CDP from TeachingHub serve --demo synthetic workspace (zh-CN locale)",
+      "bytes": 64791,
+      "sha256": "7a9f3693a3eb8b6f2db5750c35cb2fe91f0d2401eb6d854ab14457e203153b7e"
+    },
+    {
+      "path": "docs/assets/demo-projection-stage.png",
+      "asset_class": "screenshot",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "Captured via headless Chrome CDP from TeachingHub serve --demo /projection synthetic workspace",
+      "bytes": 115612,
+      "sha256": "bfbf38a880bed9c6808954acc29a212aa87ef4ea44276bf38787fa4deff302ae"
+    },
+    {
       "path": "examples/demo-workspace/courses/Calculus_I/notes/U1_Limits_Summary_Student_v1.md",
       "asset_class": "example_document",
       "origin_type": "original_synthetic",

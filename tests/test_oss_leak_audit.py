@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -269,7 +272,7 @@ class TestOssLeakAuditNegativeControls(unittest.TestCase):
 
             shallow_clone = base / "shallow"
             proc = subprocess.run(
-                ["git", "clone", "--depth", "1", f"file://{origin.resolve()}", str(shallow_clone)],
+                ["git", "clone", "--depth", "1", origin.resolve().as_uri(), str(shallow_clone)],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -309,6 +312,134 @@ class TestOssLeakAuditNegativeControls(unittest.TestCase):
             rc3, _, _, stderr3 = _run_audit(repo, "--private-rules-file", str(inside_rules))
             self.assertEqual(rc3, 2)
             self.assertIn("outside", stderr3.lower())
+
+    def test_png_compressed_metadata_invalid_screenshot_and_os_junk_rejected(self) -> None:
+        def _png_chunk(ctype: bytes, body: bytes) -> bytes:
+            crc = zlib.crc32(ctype + body) & 0xFFFFFFFF
+            return struct.pack(">I", len(body)) + ctype + body + struct.pack(">I", crc)
+
+        def _make_png(extra_chunks: bytes = b"") -> bytes:
+            ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+            idat = zlib.compress(b"\x00\xff\xff\xff")
+            return (
+                b"\x89PNG\r\n\x1a\n"
+                + _png_chunk(b"IHDR", ihdr)
+                + extra_chunks
+                + _png_chunk(b"IDAT", idat)
+                + _png_chunk(b"IEND", b"")
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            secret_word = "SYNTHETIC_PNG_ZTXT_SECRET_881"
+            rules = _write_private_rules(base, forbidden_word=secret_word)
+            repo = _init_clean_repo(base)
+
+            # 1. Valid PNG containing a compressed zTXt chunk hiding a private rule hit -> caught & redacted.
+            ztxt_body = b"Comment\x00\x00" + zlib.compress(f"hidden {secret_word}".encode("utf-8"))
+            png_bytes = _make_png(_png_chunk(b"zTXt", ztxt_body))
+            shot = repo / "docs" / "assets" / "demo.png"
+            shot.parent.mkdir(parents=True)
+            shot.write_bytes(png_bytes)
+
+            # 2. Non-image text masquerading as asset_class="screenshot" -> caught.
+            fake_shot = repo / "docs" / "assets" / "fake.png"
+            fake_bytes = b"<html><body>Not an image</body></html>\n"
+            fake_shot.write_bytes(fake_bytes)
+
+            manifest = {
+                "schema_version": "teachinghub-asset-provenance-1",
+                "assets": [
+                    {
+                        "path": "docs/assets/demo.png",
+                        "asset_class": "screenshot",
+                        "origin_type": "original_synthetic",
+                        "license": "MIT",
+                        "generation_or_source": "unit test fixture",
+                        "bytes": len(png_bytes),
+                        "sha256": hashlib.sha256(png_bytes).hexdigest(),
+                    },
+                    {
+                        "path": "docs/assets/fake.png",
+                        "asset_class": "screenshot",
+                        "origin_type": "original_synthetic",
+                        "license": "MIT",
+                        "generation_or_source": "unit test fixture",
+                        "bytes": len(fake_bytes),
+                        "sha256": hashlib.sha256(fake_bytes).hexdigest(),
+                    },
+                ],
+            }
+            (repo / "assets" / "ASSET_PROVENANCE_MANIFEST.json").write_text(
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+            )
+
+            # 3. OS junk file `.DS_Store` rejected.
+            (repo / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1")
+
+            rc, payload, stdout, stderr = _run_audit(repo, "--private-rules-file", str(rules))
+            self.assertEqual(rc, 1)
+            rule_ids = {f["rule_id"] for f in payload["findings"]}
+            self.assertIn("PRIV-TEST-001", rule_ids)
+            self.assertIn("PUB-ASSET-INVALID-SCREENSHOT", rule_ids)
+            self.assertIn("PUB-RUNTIME-PATH", rule_ids)
+            self.assertNotIn(secret_word, stdout)
+            self.assertNotIn(secret_word, stderr)
+
+    def test_repo_docs_links_registered_screenshots_and_ci_invariants(self) -> None:
+        required_docs = [
+            "README.md",
+            "README.zh-CN.md",
+            "LICENSE",
+            "SECURITY.md",
+            "CONTRIBUTING.md",
+            "docs/CONFIGURATION.md",
+            "docs/PROJECTION.md",
+            "docs/SECURITY.md",
+            ".github/workflows/ci.yml",
+        ]
+        for rel in required_docs:
+            self.assertTrue((REPO_ROOT / rel).is_file(), f"missing required file: {rel}")
+
+        manifest = json.loads(
+            (REPO_ROOT / "assets" / "ASSET_PROVENANCE_MANIFEST.json").read_text(encoding="utf-8")
+        )
+        manifest_by_path = {a["path"]: a for a in manifest["assets"]}
+
+        link_re = re.compile(r"(!?)\[[^\]]+\]\(([^)#]+)\)")
+        referenced_images: set[str] = set()
+        for rel in [
+            "README.md",
+            "README.zh-CN.md",
+            "SECURITY.md",
+            "CONTRIBUTING.md",
+            "docs/CONFIGURATION.md",
+            "docs/PROJECTION.md",
+            "docs/SECURITY.md",
+        ]:
+            doc_path = REPO_ROOT / rel
+            text = doc_path.read_text(encoding="utf-8")
+            for is_img, target in link_re.findall(text):
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                resolved = (doc_path.parent / target).resolve()
+                self.assertTrue(
+                    resolved.exists() and (resolved == REPO_ROOT or REPO_ROOT in resolved.parents),
+                    f"broken relative link {target!r} in {rel}",
+                )
+                if is_img == "!":
+                    img_rel = resolved.relative_to(REPO_ROOT).as_posix()
+                    referenced_images.add(img_rel)
+                    self.assertIn(img_rel, manifest_by_path, f"unregistered doc image: {img_rel}")
+                    self.assertEqual(manifest_by_path[img_rel]["asset_class"], "screenshot")
+
+        self.assertGreaterEqual(len(referenced_images), 3)
+
+        ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("fetch-depth: 0", ci_text)
+        self.assertIn("oss_leak_audit.py", ci_text)
+        for runner in ("ubuntu-latest", "macos-latest", "windows-latest"):
+            self.assertIn(runner, ci_text)
 
 
 if __name__ == "__main__":

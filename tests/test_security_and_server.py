@@ -49,6 +49,17 @@ def _http_request(
         conn.close()
 
 
+def _try_symlink(target: Path, link_path: Path, *, target_is_directory: bool = False) -> bool:
+    """Create symlink; always raises on POSIX, returns False only on unprivileged Windows."""
+    try:
+        os.symlink(target, link_path, target_is_directory=target_is_directory)
+        return True
+    except OSError:
+        if os.name == "nt":
+            return False
+        raise
+
+
 class TestSecurityAndServer(unittest.TestCase):
     def test_path_traversal_and_symlink_escape_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -64,18 +75,18 @@ class TestSecurityAndServer(unittest.TestCase):
 
             # Symlink pointing outside workspace rejected.
             sym_file = ws / "courses" / "Calc1" / "escape.txt"
-            os.symlink(outside, sym_file)
-            with self.assertRaises(PathSecurityError):
-                resolve_workspace_path(ws, "courses/Calc1/escape.txt", allow_missing=False)
+            if _try_symlink(outside, sym_file):
+                with self.assertRaises(PathSecurityError):
+                    resolve_workspace_path(ws, "courses/Calc1/escape.txt", allow_missing=False)
 
-            # Scanner skips symlinks cleanly and records warning without leaking outside bytes.
-            cfg = load_config(ws)
-            store = SnapshotStore(ws)
-            pair = store.build_and_commit(cfg)
-            rels = {m["rel"] for m in pair.index_payload["materials"]}
-            self.assertNotIn("courses/Calc1/escape.txt", rels)
-            codes = {w["code"] for w in pair.index_payload["warnings"]}
-            self.assertIn("SYMLINK_SKIPPED", codes)
+                # Scanner skips symlinks cleanly and records warning without leaking outside bytes.
+                cfg = load_config(ws)
+                store = SnapshotStore(ws)
+                pair = store.build_and_commit(cfg)
+                rels = {m["rel"] for m in pair.index_payload["materials"]}
+                self.assertNotIn("courses/Calc1/escape.txt", rels)
+                codes = {w["code"] for w in pair.index_payload["warnings"]}
+                self.assertIn("SYMLINK_SKIPPED", codes)
 
     def test_non_loopback_server_host_rejected_fail_closed(self) -> None:
         for bad_host in ("0.0.0.0", "::", "192.168.1.50", "example.com", ""):
@@ -148,9 +159,13 @@ class TestSecurityAndServer(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             marker = base / "hook_executed.marker"
-            untrusted_script = base / "workspace_hook.sh"
-            untrusted_script.write_text(f"#!/bin/sh\necho pwn > '{marker}'\n", encoding="utf-8")
-            untrusted_script.chmod(0o755)
+            if os.name == "nt":
+                untrusted_script = base / "workspace_hook.cmd"
+                untrusted_script.write_text(f'@echo off\r\necho pwn > "{marker}"\r\n', encoding="utf-8")
+            else:
+                untrusted_script = base / "workspace_hook.sh"
+                untrusted_script.write_text(f"#!/bin/sh\necho pwn > '{marker}'\n", encoding="utf-8")
+                untrusted_script.chmod(0o755)
 
             ws = build_synthetic_workspace(
                 base / "ws",
@@ -169,20 +184,21 @@ class TestSecurityAndServer(unittest.TestCase):
                 run_qa(cfg, authorized_hooks=[AuthorizedHook(path=untrusted_script, expected_sha256="0" * 64)])
             self.assertFalse(marker.exists())
 
-            # World-writable hook rejected fail-closed without execution.
-            untrusted_script.chmod(0o777)
             real_sha = sha256_file(untrusted_script)
-            with self.assertRaises(QAHookSecurityError):
-                run_qa(cfg, authorized_hooks=[AuthorizedHook(path=untrusted_script, expected_sha256=real_sha)])
-            self.assertFalse(marker.exists())
+            if os.name != "nt":
+                # World-writable hook rejected fail-closed without execution.
+                untrusted_script.chmod(0o777)
+                with self.assertRaises(QAHookSecurityError):
+                    run_qa(cfg, authorized_hooks=[AuthorizedHook(path=untrusted_script, expected_sha256=real_sha)])
+                self.assertFalse(marker.exists())
+                untrusted_script.chmod(0o755)
 
             # Symlink hook rejected fail-closed.
-            untrusted_script.chmod(0o755)
-            sym_hook = base / "sym_hook.sh"
-            os.symlink(untrusted_script, sym_hook)
-            with self.assertRaises(QAHookSecurityError):
-                run_qa(cfg, authorized_hooks=[AuthorizedHook(path=sym_hook, expected_sha256=real_sha)])
-            self.assertFalse(marker.exists())
+            sym_hook = base / ("sym_hook.cmd" if os.name == "nt" else "sym_hook.sh")
+            if _try_symlink(untrusted_script, sym_hook):
+                with self.assertRaises(QAHookSecurityError):
+                    run_qa(cfg, authorized_hooks=[AuthorizedHook(path=sym_hook, expected_sha256=real_sha)])
+                self.assertFalse(marker.exists())
 
             # Explicitly authorized pinned hook executes cleanly.
             ok_report = run_qa(
@@ -198,7 +214,7 @@ class TestSecurityAndServer(unittest.TestCase):
             ws = build_synthetic_workspace(base / "ws")
             outside = base / "secret.txt"
             outside.write_text("top-secret", encoding="utf-8")
-            os.symlink(outside, ws / "courses" / "Calc1" / "sym.txt")
+            sym_created = _try_symlink(outside, ws / "courses" / "Calc1" / "sym.txt")
             (ws / "courses" / "Calc1" / "untrusted.html").write_text(
                 "<script>alert(1)</script>", encoding="utf-8"
             )
@@ -250,12 +266,14 @@ class TestSecurityAndServer(unittest.TestCase):
                     self.assertEqual(code, 200, f"failed GET {url}")
 
                 # 4. File containment: traversal, symlink, config, dotfile rejected; HTML neutralized.
-                for blocked_rel in (
+                blocked_rels = [
                     "../secret.txt",
-                    "courses/Calc1/sym.txt",
                     "teachinghub.json",
                     ".teachinghub/runtime/SNAPSHOT_HEAD.json",
-                ):
+                ]
+                if sym_created:
+                    blocked_rels.insert(1, "courses/Calc1/sym.txt")
+                for blocked_rel in blocked_rels:
                     code, _, _ = _http_request(port, "GET", f"/api/file?rel={blocked_rel}")
                     self.assertEqual(code, 403, f"expected 403 for {blocked_rel}")
 
@@ -406,40 +424,41 @@ class TestSecurityAndServer(unittest.TestCase):
             # Case A: symlinked .teachinghub pointing outside workspace fails closed for config, ops & snapshot.
             ws_sym_root = build_synthetic_workspace(base / "ws_sym_root")
             cfg_a = load_config(ws_sym_root)
-            os.symlink(outside, ws_sym_root / ".teachinghub")
-            with self.assertRaises(ConfigError):
-                load_config(ws_sym_root)
-            ops_a = OperationsStore(ws_sym_root)
-            with self.assertRaises(PathSecurityError):
-                ops_a.upsert_feedback(course_id="CALC1", scope="course", note="escape")
-            with self.assertRaises(PathSecurityError):
-                ops_a.set_print_state(item_key="lesson:CALC1:L01", ready=True)
-            with self.assertRaises(PathSecurityError):
-                ops_a.append_audit("test", {})
-            with self.assertRaises(PathSecurityError):
-                SnapshotStore(ws_sym_root).build_and_commit(cfg_a)
-            self.assertEqual(sorted(p.name for p in outside.iterdir()), ["do_not_touch.txt"])
-            self.assertEqual(outside_sentinel.read_text(encoding="utf-8"), "original-outside-bytes\n")
+            if _try_symlink(outside, ws_sym_root / ".teachinghub", target_is_directory=True):
+                with self.assertRaises(ConfigError):
+                    load_config(ws_sym_root)
+                ops_a = OperationsStore(ws_sym_root)
+                with self.assertRaises(PathSecurityError):
+                    ops_a.upsert_feedback(course_id="CALC1", scope="course", note="escape")
+                with self.assertRaises(PathSecurityError):
+                    ops_a.set_print_state(item_key="lesson:CALC1:L01", ready=True)
+                with self.assertRaises(PathSecurityError):
+                    ops_a.append_audit("test", {})
+                with self.assertRaises(PathSecurityError):
+                    SnapshotStore(ws_sym_root).build_and_commit(cfg_a)
+                self.assertEqual(sorted(p.name for p in outside.iterdir()), ["do_not_touch.txt"])
+                self.assertEqual(outside_sentinel.read_text(encoding="utf-8"), "original-outside-bytes\n")
 
             # Case B: symlinked .teachinghub/feedback.json and audit_log.jsonl fail closed.
             ws_sym_file = build_synthetic_workspace(base / "ws_sym_file")
             (ws_sym_file / ".teachinghub").mkdir()
-            os.symlink(outside_sentinel, ws_sym_file / ".teachinghub" / "feedback.json")
-            os.symlink(outside_sentinel, ws_sym_file / ".teachinghub" / "audit_log.jsonl")
-            ops_b = OperationsStore(ws_sym_file)
-            with self.assertRaises(PathSecurityError):
-                ops_b.upsert_feedback(course_id="CALC1", scope="course", note="symlink-file")
-            with self.assertRaises(PathSecurityError):
-                ops_b.append_audit("test", {})
-            self.assertEqual(outside_sentinel.read_text(encoding="utf-8"), "original-outside-bytes\n")
+            if _try_symlink(outside_sentinel, ws_sym_file / ".teachinghub" / "feedback.json") and _try_symlink(
+                outside_sentinel, ws_sym_file / ".teachinghub" / "audit_log.jsonl"
+            ):
+                ops_b = OperationsStore(ws_sym_file)
+                with self.assertRaises(PathSecurityError):
+                    ops_b.upsert_feedback(course_id="CALC1", scope="course", note="symlink-file")
+                with self.assertRaises(PathSecurityError):
+                    ops_b.append_audit("test", {})
+                self.assertEqual(outside_sentinel.read_text(encoding="utf-8"), "original-outside-bytes\n")
 
             # Case C: symlinked .teachinghub/runtime/generations pointing outside workspace fails closed.
             ws_sym_gen = build_synthetic_workspace(base / "ws_sym_gen")
             (ws_sym_gen / ".teachinghub" / "runtime").mkdir(parents=True)
-            os.symlink(outside, ws_sym_gen / ".teachinghub" / "runtime" / "generations")
-            with self.assertRaises(PathSecurityError):
-                SnapshotStore(ws_sym_gen).build_and_commit(load_config(ws_sym_gen))
-            self.assertEqual(sorted(p.name for p in outside.iterdir()), ["do_not_touch.txt"])
+            if _try_symlink(outside, ws_sym_gen / ".teachinghub" / "runtime" / "generations", target_is_directory=True):
+                with self.assertRaises(PathSecurityError):
+                    SnapshotStore(ws_sym_gen).build_and_commit(load_config(ws_sym_gen))
+                self.assertEqual(sorted(p.name for p in outside.iterdir()), ["do_not_touch.txt"])
 
             # Case D: old generation pruning ONLY deletes verified tool-created generations,
             # leaving unrelated dirs, unmarked hex dirs, and dirs with extra user files untouched.
@@ -689,7 +708,8 @@ class TestSecurityAndServer(unittest.TestCase):
                         audit_file.rmdir()
 
                     if mode == "symlink":
-                        os.symlink(outside_target, audit_file)
+                        if not _try_symlink(outside_target, audit_file):
+                            continue
                     else:
                         audit_file.mkdir()
 
@@ -754,22 +774,23 @@ class TestSecurityAndServer(unittest.TestCase):
             t.start()
             try:
                 # 1. Audit log missing, .teachinghub read-only (0555), runtime/ writable (0755):
-                # rebuild MUST fail closed (403) BEFORE switching SNAPSHOT_HEAD.json.
-                runtime_dir.chmod(0o755)
-                state_dir.chmod(0o555)
-                try:
-                    c_ro, _, _ = _http_request(
-                        port,
-                        "POST",
-                        "/api/rebuild",
-                        headers=same_origin,
-                        body=b"{}",
-                    )
-                    self.assertEqual(c_ro, 403)
-                    self.assertEqual(head_file.read_bytes(), before_head)
-                    self.assertFalse(audit_file.exists())
-                finally:
-                    state_dir.chmod(0o755)
+                # rebuild MUST fail closed (403) BEFORE switching SNAPSHOT_HEAD.json (POSIX non-root).
+                if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() != 0:
+                    runtime_dir.chmod(0o755)
+                    state_dir.chmod(0o555)
+                    try:
+                        c_ro, _, _ = _http_request(
+                            port,
+                            "POST",
+                            "/api/rebuild",
+                            headers=same_origin,
+                            body=b"{}",
+                        )
+                        self.assertEqual(c_ro, 403)
+                        self.assertEqual(head_file.read_bytes(), before_head)
+                        self.assertFalse(audit_file.exists())
+                    finally:
+                        state_dir.chmod(0o755)
 
                 # 2. Restoring writable .teachinghub (0755) allows first-time audit log creation
                 # and completes rebuild, switching SNAPSHOT_HEAD.json and logging the audit record.

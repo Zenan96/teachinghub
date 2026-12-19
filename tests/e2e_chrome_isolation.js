@@ -26,8 +26,11 @@ function findChromeBinary() {
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
     '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
     '/usr/bin/chromium',
-    '/usr/bin/chromium-browser'
+    '/usr/bin/chromium-browser',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
   ].filter(Boolean);
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
@@ -104,21 +107,21 @@ async function launchChrome() {
   const chromeBin = findChromeBinary();
   assert.ok(chromeBin, 'Google Chrome or Chromium binary must be available for browser E2E');
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-chrome-'));
-  const proc = spawn(
-    chromeBin,
-    [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-gpu',
-      '--disable-extensions',
-      '--disable-background-networking',
-      `--user-data-dir=${userDataDir}`,
-      'about:blank'
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
-  );
+  const chromeArgs = [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-gpu',
+    '--disable-extensions',
+    '--disable-background-networking',
+    `--user-data-dir=${userDataDir}`,
+    'about:blank'
+  ];
+  if (process.platform === 'linux') {
+    chromeArgs.unshift('--no-sandbox', '--disable-dev-shm-usage');
+  }
+  const proc = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
 
   let stderrBuf = '';
   const wsBrowserUrl = await new Promise((resolve, reject) => {
@@ -170,15 +173,19 @@ async function launchChrome() {
         await client.send('Page.navigate', { url: 'about:blank' });
       } catch (_) {}
       await client.close();
-      proc.kill('SIGTERM');
+      if (process.platform === 'win32') proc.kill();
+      else proc.kill('SIGTERM');
       await new Promise((r) => proc.once('exit', r));
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      try {
+        fs.rmSync(userDataDir, { recursive: true, force: true });
+      } catch (_) {}
     }
   };
 }
 
 async function startTeachingHub(args) {
-  const proc = spawn('python3', ['-B', '-m', 'teachinghub', ...args], {
+  const pythonBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+  const proc = spawn(pythonBin, ['-B', '-m', 'teachinghub', ...args], {
     env: { ...process.env, PYTHONPATH: REPO_ROOT },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -210,7 +217,8 @@ async function startTeachingHub(args) {
     stagePort: stageMatch ? Number(stageMatch[1]) : null,
     banner,
     async stop() {
-      proc.kill('SIGTERM');
+      if (process.platform === 'win32') proc.kill();
+      else proc.kill('SIGTERM');
       await new Promise((r) => proc.once('exit', r));
     }
   };
