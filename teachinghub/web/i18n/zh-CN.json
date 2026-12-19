@@ -1,0 +1,100 @@
+{
+  "app_title": "TeachingHub · 教学工作台",
+  "nav": {
+    "calendar": "教学日历",
+    "search": "资料检索",
+    "recent": "最近与合册",
+    "operations": "备课与 QA"
+  },
+  "topbar": {
+    "search_placeholder": "搜索课件、学案、单元或正文… (/)",
+    "rebuild": "重建索引",
+    "rebuilding": "重建中…",
+    "lang_toggle": "EN",
+    "theme_light": "浅色",
+    "theme_dark": "深色",
+    "theme_auto": "自动"
+  },
+  "strip": {
+    "qa_pass": "QA 通过",
+    "qa_warn": "QA 提示",
+    "qa_fail": "QA 异常",
+    "stale_yes": "文件有变更 · 需重建",
+    "stale_no": "索引最新",
+    "open_feedback": "待处理反馈",
+    "printed_ready": "已印/就绪",
+    "generation": "快照代次"
+  },
+  "calendar": {
+    "week": "周视图",
+    "day": "日视图",
+    "prev": "上一周期",
+    "today": "今天",
+    "next": "下一周期",
+    "all_courses": "全部课程",
+    "hide_weekends": "隐藏普通周末",
+    "no_lessons": "当前范围暂无排课记录",
+    "holiday": "节假日",
+    "lesson_detail": "课次详情",
+    "linked_materials": "关联资料",
+    "no_materials": "暂无关联资料",
+    "lesson_feedback": "本课反馈台账",
+    "add_feedback": "新增反馈",
+    "print_ready": "已就绪",
+    "printed": "已打印",
+    "weekdays": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+  },
+  "search": {
+    "all_audiences": "全部受众",
+    "audience_student": "学生版",
+    "audience_teacher": "教师版",
+    "audience_unknown": "未知（仅教师可见）",
+    "show_source": "显示源文件",
+    "show_archive": "显示归档",
+    "results_summary": "共 {groups} 组 · {hits} 份资料",
+    "empty": "未找到匹配资料，可尝试切换关键词、中英文术语或筛选条件。",
+    "unknown_note": "受众未明确（仅教师控制台可见，绝不自动进入学生投屏）",
+    "open_file": "打开"
+  },
+  "recent": {
+    "window_days": "近 {days} 天",
+    "filter_placeholder": "快速模糊筛选标题或课题…",
+    "recent_materials": "最近更新资料",
+    "booklets": "合册视图（自动折叠历史版本）",
+    "older_versions": "历史版本 ({count})",
+    "empty": "所选时间窗口内暂无资料。"
+  },
+  "operations": {
+    "feedback_title": "课程与单课反馈台账",
+    "qa_title": "离线质量检查（QA）",
+    "scope_lesson": "单课",
+    "scope_course": "课程级",
+    "status_open": "待处理",
+    "status_addressed": "已修订",
+    "status_declined": "暂不改",
+    "misconception": "学生常见误区",
+    "material_action": "资料修订动作",
+    "note": "备注",
+    "submit": "保存记录",
+    "course": "课程",
+    "blocked_hooks": "工作区声明的外部 Hook 已默认禁用（零自动执行）"
+  },
+  "kinds": {
+    "lesson": "授课",
+    "quiz": "小测",
+    "exam": "考试",
+    "review": "复习",
+    "holiday": "假期",
+    "slides": "课件",
+    "ws": "学案",
+    "hw": "作业",
+    "notes": "讲义",
+    "other": "其他"
+  },
+  "common": {
+    "close": "关闭",
+    "loading": "加载中…",
+    "error_load": "加载工作区数据失败",
+    "saved": "已保存"
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "app_title": "TeachingHub · Teaching Workspace",
+  "nav": {
+    "calendar": "Calendar",
+    "search": "Search",
+    "recent": "Recent & Booklets",
+    "operations": "Prep & QA"
+  },
+  "topbar": {
+    "search_placeholder": "Search slides, worksheets, units, or text… (/)",
+    "rebuild": "Rebuild Index",
+    "rebuilding": "Rebuilding…",
+    "lang_toggle": "中文",
+    "theme_light": "Light",
+    "theme_dark": "Dark",
+    "theme_auto": "Auto"
+  },
+  "strip": {
+    "qa_pass": "QA Pass",
+    "qa_warn": "QA Warn",
+    "qa_fail": "QA Fail",
+    "stale_yes": "Changes Detected · Rebuild",
+    "stale_no": "Index Up-to-Date",
+    "open_feedback": "Open Feedback",
+    "printed_ready": "Printed / Ready",
+    "generation": "Generation"
+  },
+  "calendar": {
+    "week": "Week",
+    "day": "Day",
+    "prev": "Prev",
+    "today": "Today",
+    "next": "Next",
+    "all_courses": "All Courses",
+    "hide_weekends": "Hide Ordinary Weekends",
+    "no_lessons": "No scheduled lessons in this range.",
+    "holiday": "Holiday",
+    "lesson_detail": "Lesson Details",
+    "linked_materials": "Linked Materials",
+    "no_materials": "No linked materials yet.",
+    "lesson_feedback": "Lesson Feedback",
+    "add_feedback": "Add Feedback",
+    "print_ready": "Ready",
+    "printed": "Printed",
+    "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+  },
+  "search": {
+    "all_audiences": "All Audiences",
+    "audience_student": "Student",
+    "audience_teacher": "Teacher",
+    "audience_unknown": "Unknown (Teacher Only)",
+    "show_source": "Include Source",
+    "show_archive": "Include Archive",
+    "results_summary": "{groups} groups · {hits} files",
+    "empty": "No matching materials found. Try adjusting keywords or filters.",
+    "unknown_note": "Unknown audience (teacher console only; never auto-projected to students)",
+    "open_file": "Open"
+  },
+  "recent": {
+    "window_days": "Last {days}d",
+    "filter_placeholder": "Fuzzy filter by title or topic…",
+    "recent_materials": "Recent Materials",
+    "booklets": "Booklets (Historical Versions Collapsed)",
+    "older_versions": "Older versions ({count})",
+    "empty": "No materials updated within this window."
+  },
+  "operations": {
+    "feedback_title": "Lesson & Course Feedback Ledger",
+    "qa_title": "Offline Consistency QA",
+    "scope_lesson": "Lesson",
+    "scope_course": "Course",
+    "status_open": "Open",
+    "status_addressed": "Addressed",
+    "status_declined": "Declined",
+    "misconception": "Common Misconception",
+    "material_action": "Material Action",
+    "note": "Note",
+    "submit": "Save Entry",
+    "course": "Course",
+    "blocked_hooks": "Workspace-declared external hooks are blocked by default (zero auto-execution)"
+  },
+  "kinds": {
+    "lesson": "Lesson",
+    "quiz": "Quiz",
+    "exam": "Exam",
+    "review": "Review",
+    "holiday": "Holiday",
+    "slides": "Slides",
+    "ws": "Worksheet",
+    "hw": "Homework",
+    "notes": "Notes",
+    "other": "Other"
+  },
+  "common": {
+    "close": "Close",
+    "loading": "Loading…",
+    "error_load": "Failed to load workspace data",
+    "saved": "Saved"
+  }
+}

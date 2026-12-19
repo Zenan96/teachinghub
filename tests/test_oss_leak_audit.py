@@ -283,6 +283,33 @@ class TestOssLeakAuditNegativeControls(unittest.TestCase):
             self.assertTrue(payload["shallow_repository"])
             self.assertIn("PUB-SHALLOW-REPO", {f["rule_id"] for f in payload["findings"]})
 
+    def test_extra_annotated_tag_and_runtime_file_and_inrepo_rules_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            secret_word = "SYNTHETIC_TAG_LEAK_777"
+            rules = _write_private_rules(base, forbidden_word=secret_word)
+            repo = _init_clean_repo(base)
+
+            # Annotated tag with forbidden word in tag message.
+            _git(repo, "tag", "-a", "v0.0.1-test", "-m", f"Release note {secret_word}")
+            rc, payload, stdout, _ = _run_audit(repo, "--private-rules-file", str(rules))
+            self.assertEqual(rc, 1)
+            self.assertIn("PRIV-TEST-001", {f["rule_id"] for f in payload["findings"]})
+            self.assertNotIn(secret_word, stdout)
+
+            # Forbidden runtime file `index.json` in worktree rejected.
+            (repo / "index.json").write_text("{}\n", encoding="utf-8")
+            rc2, payload2, _, _ = _run_audit(repo)
+            self.assertEqual(rc2, 1)
+            self.assertIn("PUB-RUNTIME-PATH", {f["rule_id"] for f in payload2["findings"]})
+
+            # Passing a private rules file inside the repo fails closed with exit code 2.
+            inside_rules = repo / "inside.local.json"
+            inside_rules.write_text("{}\n", encoding="utf-8")
+            rc3, _, _, stderr3 = _run_audit(repo, "--private-rules-file", str(inside_rules))
+            self.assertEqual(rc3, 2)
+            self.assertIn("outside", stderr3.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
