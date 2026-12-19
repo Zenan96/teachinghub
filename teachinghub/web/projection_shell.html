@@ -119,6 +119,8 @@ button:disabled{opacity:.48;cursor:not-allowed}
 
   const state = {
     catalog: null,
+    sessionId: null,
+    selectSeq: 0,
     selectedKey: '',
     selectedDeckId: '',
     stageState: null
@@ -155,27 +157,52 @@ button:disabled{opacity:.48;cursor:not-allowed}
     }
   });
 
-  function mountStageIframe(deck) {
+  async function requestSessionDeckLease(deckId) {
+    const res = await fetch('/api/projection/session/select', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: state.sessionId,
+        deck_id: deckId || null
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || ('HTTP ' + res.status));
+    }
+    state.sessionId = data.session_id || state.sessionId;
+    return data;
+  }
+
+  async function mountStageIframe(deck) {
+    const reqSeq = ++state.selectSeq;
     const host = document.getElementById('stage-host');
     const stateBadge = document.getElementById('stage-state-badge');
     state.stageState = null;
     if (stateBadge) stateBadge.textContent = '—';
 
-    if (!deck) {
-      host.innerHTML = '<div class="empty-stage">No projection deck linked to this lesson.</div>';
-      return;
+    try {
+      const lease = await requestSessionDeckLease(deck ? deck.deck_id : null);
+      if (reqSeq !== state.selectSeq) return;
+      if (!deck || !lease.stage_url) {
+        host.innerHTML = '<div class="empty-stage">No projection deck linked to this lesson.</div>';
+        return;
+      }
+      const activeMode = state.catalog && state.catalog.mode === 'sandboxed_active';
+      const iframe = document.createElement('iframe');
+      iframe.id = 'stage-frame';
+      iframe.referrerPolicy = 'no-referrer';
+      // Fail-closed sandbox: static_only uses empty sandbox=""; active mode adds ONLY allow-scripts
+      // (explicitly omitting allow-same-origin, allow-top-navigation, allow-popups, allow-forms, allow-modals).
+      iframe.setAttribute('sandbox', activeMode ? 'allow-scripts' : '');
+      iframe.src = lease.stage_url;
+      host.innerHTML = '';
+      host.appendChild(iframe);
+    } catch (err) {
+      if (reqSeq !== state.selectSeq) return;
+      host.innerHTML = '<div class="empty-stage">Failed to authorize stage deck: ' + esc(err.message) + '</div>';
     }
-
-    const activeMode = state.catalog && state.catalog.mode === 'sandboxed_active';
-    const iframe = document.createElement('iframe');
-    iframe.id = 'stage-frame';
-    iframe.referrerPolicy = 'no-referrer';
-    // Fail-closed sandbox: static_only uses empty sandbox=""; active mode adds ONLY allow-scripts
-    // (explicitly omitting allow-same-origin, allow-top-navigation, allow-popups, allow-forms, allow-modals).
-    iframe.setAttribute('sandbox', activeMode ? 'allow-scripts' : '');
-    iframe.src = deck.stage_url;
-    host.innerHTML = '';
-    host.appendChild(iframe);
   }
 
   function selectLesson(courseId, lessonId) {

@@ -27,7 +27,18 @@ from teachinghub.paths import (
     sha256_file,
 )
 from teachinghub.scanner import TEACHER_SIGNAL_RE, classify_audience
-from teachinghub.search_catalog import extract_document_text
+from teachinghub.search_catalog import (
+    MetadataUnverifiableError,
+    extract_document_text,
+    inspect_document_metadata,
+)
+
+ROLE_METADATA_KEYS = frozenset(
+    {"audience", "role", "target_audience", "user_role", "edition", "version_role"}
+)
+ALLOWED_STUDENT_ROLE_VALUES = frozenset(
+    {"student", "students", "student edition", "student handout", "学生", "学生版"}
+)
 
 GRANTS_SCHEMA_VERSION = "teachinghub-student-grants-1"
 ALLOWED_GRANT_STATUSES = frozenset({"active", "revoked"})
@@ -187,12 +198,35 @@ def inspect_handout_file_safety(
             "unknown-audience files can never be granted for student projection"
         )
 
-    # 2. Content/metadata teacher-answer signal check (catches renamed answer keys).
+    # 2. Fail-closed document metadata verification (PDF /Info + XMP, OOXML docProps, text frontmatter).
     ext = target.suffix.lower().lstrip(".")
     try:
+        metadata = inspect_document_metadata(target, ext)
+    except MetadataUnverifiableError as exc:
+        raise GrantPolicyError(f"METADATA_UNVERIFIABLE: {exc} ({rel_path})") from exc
+
+    for raw_key, raw_val in metadata.items():
+        key_l = str(raw_key or "").strip().lower()
+        base_key = key_l.split(":")[-1]
+        val_str = str(raw_val or "").strip()
+        if not val_str:
+            continue
+        if TEACHER_SIGNAL_RE.search(val_str):
+            raise GrantPolicyError(
+                f"TEACHER_SIGNAL_DETECTED: document metadata '{raw_key}' indicates teacher material: {rel_path}"
+            )
+        if base_key in ROLE_METADATA_KEYS and val_str.lower() not in ALLOWED_STUDENT_ROLE_VALUES:
+            raise GrantPolicyError(
+                f"AUDIENCE_NOT_STUDENT: document metadata '{raw_key}' declares non-student role {val_str!r}: {rel_path}"
+            )
+
+    # 3. Fail-closed document body teacher-signal check (catches renamed answer keys).
+    try:
         text, _ = extract_document_text(target, ext, pdf_backend="auto")
-    except Exception:
-        text = ""
+    except Exception as exc:
+        raise GrantPolicyError(
+            f"METADATA_UNVERIFIABLE: failed inspecting document text for teacher signals: {exc} ({rel_path})"
+        ) from exc
     if text and TEACHER_SIGNAL_RE.search(text):
         raise GrantPolicyError(
             f"TEACHER_SIGNAL_DETECTED: document text contains teacher/answer-key signal: {rel_path}"
@@ -397,7 +431,14 @@ def evaluate_student_handout_grant(
         return deny("PATH_SECURITY_VIOLATION", str(exc), grant)
     except GrantPolicyError as exc:
         msg = str(exc)
-        code = "TEACHER_SIGNAL_DETECTED" if msg.startswith("TEACHER_SIGNAL_DETECTED") else "AUDIENCE_NOT_STUDENT"
+        if msg.startswith("TEACHER_SIGNAL_DETECTED"):
+            code = "TEACHER_SIGNAL_DETECTED"
+        elif msg.startswith("METADATA_UNVERIFIABLE"):
+            code = "METADATA_UNVERIFIABLE"
+        elif msg.startswith("ACTIVE_CONTENT_FORBIDDEN"):
+            code = "ACTIVE_CONTENT_FORBIDDEN"
+        else:
+            code = "AUDIENCE_NOT_STUDENT"
         return deny(code, msg, grant)
 
     if live_bytes != grant.get("bytes"):

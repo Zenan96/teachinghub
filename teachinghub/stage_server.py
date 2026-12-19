@@ -3,8 +3,10 @@
 Security invariants (OPEN_SOURCE_PLAN.md §3.3):
 - Runs on its own loopback port separate from the teacher hub origin.
 - Exposes ZERO `/api/*` endpoints, ZERO write methods, ZERO `3xx` redirects, ZERO CORS headers.
-- Serves ONLY files inside the explicitly allowlisted single deck directory requested via
-  `/decks/<deck_id>/<rel_within_deck>`, blocking traversal, symlinks, hidden files, and BUILD.json.
+- Authorizes ONLY the single deck currently selected for each active projection session via
+  per-session opaque lease tokens (`/s/<lease_token>/<rel_within_deck>`). Switching A -> B
+  immediately revokes A's lease for that session; unselected decks are never served; distinct
+  sessions remain isolated and do not interfere with one another.
 - Enforces fail-closed `static_only` mode by default (`script-src 'none'` + HTML sanitization);
   active sandboxed script decks are served ONLY when BOTH `static_only=False` AND
   `allow_sandboxed_active_decks=True` are explicitly configured.
@@ -16,9 +18,11 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import socket
 import stat
 import threading
+import time
 import urllib.parse
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,6 +35,9 @@ from teachinghub.scanner import TEACHER_SIGNAL_RE
 from teachinghub.snapshot import SnapshotIntegrityError, SnapshotStore
 
 DECK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
+SESSION_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+LEASE_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+
 ALLOWED_STAGE_ASSET_EXTS = frozenset(
     {
         ".html",
@@ -93,6 +100,99 @@ class RegisteredDeck:
     lesson_id: str | None
 
 
+@dataclass(frozen=True)
+class ActiveDeckLease:
+    session_id: str
+    lease_token: str
+    deck_id: str
+    deck: RegisteredDeck
+    updated_at: float
+
+
+class StageSessionRegistry:
+    """Per-session active-deck allowlist binding each projection session to at most one deck."""
+
+    def __init__(self, *, max_sessions: int = 256, ttl_seconds: float = 86400.0) -> None:
+        self._lock = threading.Lock()
+        self._sessions: dict[str, ActiveDeckLease] = {}
+        self._tokens: dict[str, str] = {}
+        self._max_sessions = max(1, int(max_sessions))
+        self._ttl_seconds = float(ttl_seconds)
+
+    def _evict_expired_unlocked(self, now: float) -> None:
+        expired_sids = [
+            sid
+            for sid, lease in self._sessions.items()
+            if (now - lease.updated_at) > self._ttl_seconds
+        ]
+        for sid in expired_sids:
+            old = self._sessions.pop(sid, None)
+            if old is not None:
+                self._tokens.pop(old.lease_token, None)
+
+    def select_deck(
+        self,
+        session_id: str | None,
+        deck: RegisteredDeck | None,
+    ) -> tuple[str, ActiveDeckLease | None]:
+        now = time.monotonic()
+        with self._lock:
+            self._evict_expired_unlocked(now)
+            if isinstance(session_id, str) and SESSION_ID_RE.fullmatch(session_id):
+                sid = session_id
+            else:
+                sid = secrets.token_hex(16)
+
+            # Immediately revoke any prior deck lease belonging to THIS session.
+            prev = self._sessions.pop(sid, None)
+            if prev is not None:
+                self._tokens.pop(prev.lease_token, None)
+
+            if deck is None:
+                return sid, None
+
+            # Enforce bounded session table by evicting oldest idle session if full.
+            if len(self._sessions) >= self._max_sessions:
+                oldest_sid = min(self._sessions, key=lambda k: self._sessions[k].updated_at)
+                evicted = self._sessions.pop(oldest_sid, None)
+                if evicted is not None:
+                    self._tokens.pop(evicted.lease_token, None)
+
+            lease_token = secrets.token_hex(16)
+            lease = ActiveDeckLease(
+                session_id=sid,
+                lease_token=lease_token,
+                deck_id=deck.deck_id,
+                deck=deck,
+                updated_at=now,
+            )
+            self._sessions[sid] = lease
+            self._tokens[lease_token] = sid
+            return sid, lease
+
+    def lookup_lease(
+        self,
+        lease_token: str,
+        *,
+        current_decks: dict[str, RegisteredDeck],
+    ) -> ActiveDeckLease | None:
+        if not isinstance(lease_token, str) or not LEASE_TOKEN_RE.fullmatch(lease_token):
+            return None
+        now = time.monotonic()
+        with self._lock:
+            self._evict_expired_unlocked(now)
+            sid = self._tokens.get(lease_token)
+            if sid is None:
+                return None
+            lease = self._sessions.get(sid)
+            if lease is None or lease.lease_token != lease_token:
+                return None
+            live_deck = current_decks.get(lease.deck_id)
+            if live_deck is None or live_deck.deck_dir != lease.deck.deck_dir:
+                return None
+            return lease
+
+
 def compute_deck_id(build_rel: str) -> str:
     return hashlib.sha256(build_rel.encode("utf-8")).hexdigest()[:16]
 
@@ -117,7 +217,7 @@ def discover_registered_decks(
     config: WorkspaceConfig,
     index_payload: dict[str, Any],
 ) -> dict[str, RegisteredDeck]:
-    """Build allowlist mapping `deck_id -> RegisteredDeck` verified inside workspace & course roots."""
+    """Build catalog mapping `deck_id -> RegisteredDeck` verified inside workspace & course roots."""
     decks: dict[str, RegisteredDeck] = {}
     root_real = config.workspace_root.resolve()
     for cand in index_payload.get("projection_candidates", []):
@@ -147,7 +247,6 @@ def discover_registered_decks(
             if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                 continue
             entry_rel = entry_path.relative_to(deck_dir).as_posix()
-            # Read optional lesson_id hint from BUILD.json (purely display hint, never a grant).
             lesson_id = None
             try:
                 bmeta = json.loads(build_path.read_text(encoding="utf-8"))
@@ -190,6 +289,7 @@ class ProjectionStageServer(ThreadingHTTPServer):
         self.hub_port = int(hub_port)
         self._deck_lock = threading.Lock()
         self._deck_cache: tuple[str | None, dict[str, RegisteredDeck]] = (None, {})
+        self.sessions = StageSessionRegistry()
         super().__init__(server_address, ProjectionStageHandler)
         self.bound_port = int(self.server_address[1])
 
@@ -282,15 +382,23 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         raw_path = parsed.path
 
-        # Only `/decks/<deck_id>/<rel_within_deck>` is served; ZERO `/api/*` endpoints.
-        if not raw_path.startswith("/decks/"):
+        # ONLY per-session active-deck leases `/s/<lease_token>/<rel_within_deck>` are served.
+        # Blanket `/decks/*` and `/api/*` endpoints do not exist on stage.
+        if not raw_path.startswith("/s/"):
             self._send_stage(404, b"not found\n", "text/plain; charset=utf-8")
             return
 
-        remainder = raw_path[len("/decks/") :]
-        deck_id, sep, asset_rel = remainder.partition("/")
-        if not sep or not DECK_ID_RE.fullmatch(deck_id) or not asset_rel:
-            self._send_stage(404, b"invalid deck resource path\n", "text/plain; charset=utf-8")
+        remainder = raw_path[len("/s/") :]
+        lease_token, sep, asset_rel = remainder.partition("/")
+        if not sep or not LEASE_TOKEN_RE.fullmatch(lease_token) or not asset_rel:
+            self._send_stage(403, b"invalid stage lease path\n", "text/plain; charset=utf-8")
+            return
+
+        lease = self.server.sessions.lookup_lease(
+            lease_token, current_decks=self.server.get_decks()
+        )
+        if lease is None:
+            self._send_stage(403, b"deck not authorized for active session\n", "text/plain; charset=utf-8")
             return
 
         decoded_rel = urllib.parse.unquote(asset_rel)
@@ -299,14 +407,9 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
             self._send_stage(403, b"forbidden deck path\n", "text/plain; charset=utf-8")
             return
 
-        deck = self.server.get_decks().get(deck_id)
-        if deck is None:
-            self._send_stage(404, b"deck not found\n", "text/plain; charset=utf-8")
-            return
-
         try:
             target = resolve_workspace_path(
-                deck.deck_dir,
+                lease.deck.deck_dir,
                 decoded_rel,
                 allow_missing=False,
                 forbid_symlinks=True,

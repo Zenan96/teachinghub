@@ -493,7 +493,6 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                             "deck_id": deck.deck_id,
                             "title": deck.title,
                             "entry_rel": deck.entry_rel,
-                            "stage_url": f"{stage_origin}/decks/{deck.deck_id}/{deck.entry_rel}" if stage_origin else "",
                             "verified": False,
                         }
                     )
@@ -698,6 +697,40 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
         if path == "/api/qa":
             report = run_qa(self.server.config, snapshot_store=self.server.snapshot_store)
             self._send_json(200, {"ok": True, "qa": report})
+            return
+
+        if path == "/api/projection/session/select":
+            if not self.server.config.projection.enabled or self.server.stage_server is None:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            stage_origin = self._stage_origin_for_request()
+            raw_sid = body.get("session_id")
+            session_id = str(raw_sid).strip() if isinstance(raw_sid, str) and raw_sid.strip() else None
+            raw_deck = body.get("deck_id")
+            deck_id = str(raw_deck).strip() if isinstance(raw_deck, str) and raw_deck.strip() else None
+
+            if deck_id is None:
+                sid, _ = self.server.stage_server.sessions.select_deck(session_id, None)
+                self._send_json(200, {"ok": True, "session_id": sid, "deck_id": None, "stage_url": None})
+                return
+
+            deck = self.server.stage_server.get_decks().get(deck_id)
+            if deck is None:
+                self._send_json(404, {"ok": False, "error": f"unknown deck_id: {deck_id}"})
+                return
+
+            sid, lease = self.server.stage_server.sessions.select_deck(session_id, deck)
+            assert lease is not None
+            stage_url = f"{stage_origin}/s/{lease.lease_token}/{deck.entry_rel}" if stage_origin else ""
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "session_id": sid,
+                    "deck_id": deck.deck_id,
+                    "stage_url": stage_url,
+                },
+            )
             return
 
         if path == "/api/projection/grant":

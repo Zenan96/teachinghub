@@ -282,23 +282,40 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/projection`);
     const projState = await chrome.client.evaluate(`(async () => {
       for (let i = 0; i < 30; i++) {
-        if (document.querySelectorAll('.lesson-item').length > 0) break;
+        const f = document.getElementById('stage-frame');
+        if (document.querySelectorAll('.lesson-item').length > 0 && f && f.getAttribute('src')) break;
         await new Promise(r => setTimeout(r, 100));
       }
-      const frame = document.getElementById('stage-frame');
+      const frame1 = document.getElementById('stage-frame');
+      const frame1Src = frame1 ? frame1.getAttribute('src') : '';
+      const frame1Sandbox = frame1 ? frame1.getAttribute('sandbox') : null;
       const btnHandout = document.getElementById('btn-handout');
       const calcL01Enabled = !btnHandout.disabled;
+
+      // Switch to PHYS1-L01 (Deck B) and verify new lease URL is minted.
+      const physBtn = Array.from(document.querySelectorAll('.lesson-item'))
+        .find(b => b.dataset.lessonId === 'PHYS1-L01');
+      if (physBtn) physBtn.click();
+      let frame2Src = '';
+      for (let i = 0; i < 30; i++) {
+        const f = document.getElementById('stage-frame');
+        const s = f ? f.getAttribute('src') : '';
+        if (s && s !== frame1Src) { frame2Src = s; break; }
+        await new Promise(r => setTimeout(r, 100));
+      }
+
       // Switch to CALC1-L02 (no grant) and check handout button disables with GRANT_MISSING.
       const l02Btn = Array.from(document.querySelectorAll('.lesson-item'))
         .find(b => b.dataset.lessonId === 'CALC1-L02');
       if (l02Btn) l02Btn.click();
-      await new Promise(r => setTimeout(r, 150));
+      await new Promise(r => setTimeout(r, 200));
       return {
         mode: document.getElementById('mode-badge').textContent,
         lessonCount: document.querySelectorAll('.lesson-item').length,
         hasPointer: Boolean(document.querySelector('.pointer')),
-        frameSrc: frame ? frame.getAttribute('src') : '',
-        frameSandbox: frame ? frame.getAttribute('sandbox') : null,
+        frame1Src,
+        frame2Src,
+        frameSandbox: frame1Sandbox,
         calcL01Enabled,
         calcL02Disabled: btnHandout.disabled,
         calcL02Reason: document.getElementById('handout-reason').textContent
@@ -308,7 +325,12 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
     assert.equal(projState.mode, 'static_only');
     assert.ok(projState.lessonCount >= 4);
     assert.equal(projState.hasPointer, true);
-    assert.ok(projState.frameSrc.startsWith(`http://127.0.0.1:${hub.stagePort}/decks/`));
+    assert.ok(projState.frame1Src.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
+    assert.ok(projState.frame2Src.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
+    assert.notEqual(projState.frame1Src, projState.frame2Src);
+    // Verify superseded Deck A and Deck B leases are revoked after switching to CALC1-L02 (no deck).
+    assert.equal((await fetch(projState.frame1Src)).status, 403);
+    assert.equal((await fetch(projState.frame2Src)).status, 403);
     assert.equal(projState.frameSandbox, '');
     assert.equal(projState.calcL01Enabled, true);
     assert.equal(projState.calcL02Disabled, true);

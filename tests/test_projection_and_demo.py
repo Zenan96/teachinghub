@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from pathlib import Path
 
 from tests.test_core_engine import _write_minimal_pdf, build_synthetic_workspace
@@ -220,9 +221,18 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
                 self.assertFalse(drifted_entry["handout_grant"]["allowed"])
                 self.assertEqual(drifted_entry["handout_grant"]["reason_code"], "STALE_SLOT_CONTENT_DRIFT")
 
-                # Slide deck on isolated stage still serves 200.
+                # Slide deck on isolated stage requires per-session active lease; blanket /decks/ is gone.
                 l01_entry = next(l for l in cat["lessons"] if l["lesson_id"] == "CALC1-L01")
-                stage_path = "/" + l01_entry["decks"][0]["stage_url"].split("/", 3)[3]
+                l01_deck_id = l01_entry["decks"][0]["deck_id"]
+                c_sel, _, raw_sel = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"deck_id": l01_deck_id}).encode("utf-8"),
+                )
+                self.assertEqual(c_sel, 200)
+                stage_path = "/" + json.loads(raw_sel)["stage_url"].split("/", 3)[3]
                 c_stage, stage_hdrs, stage_body = _http_request(stage_port, "GET", stage_path)
                 self.assertEqual(c_stage, 200)
                 self.assertIn("Static Limits Deck", stage_body.decode("utf-8"))
@@ -299,6 +309,196 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
                 )
             self.assertEqual(grants_path.read_bytes(), corrupt_raw)
 
+    def test_document_metadata_verification_allows_student_and_rejects_teacher_or_unverifiable(self) -> None:
+        def make_pdf_with_metadata(
+            body_text: str,
+            *,
+            info_dict_raw: bytes | None = None,
+            xmp_xml: bytes | None = None,
+            extra_raw: bytes = b"",
+            include_eof: bool = True,
+        ) -> bytes:
+            objs: list[bytes] = [
+                b"<< /Type /Catalog /Pages 2 0 R" + (b" /Metadata 6 0 R" if xmp_xml else b"") + b" >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
+                f"<< /Length {len(body_text) + 12} >>\nstream\nBT ({body_text}) Tj ET\nendstream".encode("ascii"),
+            ]
+            info_ref = b""
+            if info_dict_raw is not None:
+                objs.append(info_dict_raw)
+                info_ref = b" /Info 5 0 R"
+            else:
+                objs.append(b"<< >>")
+            if xmp_xml is not None:
+                objs.append(
+                    f"<< /Type /Metadata /Subtype /XML /Length {len(xmp_xml)} >>\nstream\n".encode("ascii")
+                    + xmp_xml
+                    + b"\nendstream"
+                )
+            out = bytearray(b"%PDF-1.4\n")
+            for idx, body in enumerate(objs, start=1):
+                out.extend(f"{idx} 0 obj\n".encode("ascii") + body + b"\nendobj\n")
+            out.extend(extra_raw)
+            out.extend(b"trailer\n<< /Root 1 0 R" + info_ref + b" >>\n")
+            if include_eof:
+                out.extend(b"%%EOF\n")
+            return bytes(out)
+
+        def make_docx_with_core_xml(body_text: str, core_xml: str) -> bytes:
+            import io
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as zf:
+                zf.writestr(
+                    "word/document.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                    f"<w:body><w:p><w:r><w:t>{body_text}</w:t></w:r></w:p></w:body></w:document>",
+                )
+                zf.writestr("docProps/core.xml", core_xml)
+            return buf.getvalue()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws")
+            ws_dir = ws / "courses" / "Calc1" / "worksheets"
+
+            # 1. Valid student PDF with explicit student /Info metadata -> ALLOWED.
+            ok_pdf = ws_dir / "L01_MetaValid_Student.pdf"
+            ok_pdf.write_bytes(
+                make_pdf_with_metadata(
+                    "Evaluate limits from table",
+                    info_dict_raw=b"<< /Title (Limits Handout) /Subject (Student Handout) /Audience (student) >>",
+                )
+            )
+
+            # 2. Clean body + student filename, but /Info metadata declares teacher role -> REJECTED.
+            meta_teacher_pdf = ws_dir / "L01_MetaTeacher_Student.pdf"
+            meta_teacher_pdf.write_bytes(
+                make_pdf_with_metadata(
+                    "Evaluate x + 2 as x approaches 3",
+                    info_dict_raw=b"<< /Title (Limits Practice) /Subject (Teacher Answer Key) /Role /Teacher >>",
+                )
+            )
+
+            # 3. Clean body + student filename, but UTF-16BE hex /Title declares Teacher -> REJECTED.
+            utf16_teacher_hex = (b"\xfe\xff" + "Teacher Edition".encode("utf-16-be")).hex().encode("ascii")
+            hex_teacher_pdf = ws_dir / "L01_HexMeta_Student.pdf"
+            hex_teacher_pdf.write_bytes(
+                make_pdf_with_metadata(
+                    "Clean problem statement",
+                    info_dict_raw=b"<< /Title <" + utf16_teacher_hex + b"> >>",
+                )
+            )
+
+            # 4. Clean body + student filename, but XMP /Metadata stream declares Teacher Solutions -> REJECTED.
+            xmp_teacher = (
+                b'<?xml version="1.0" encoding="UTF-8"?>'
+                b'<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+                b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
+                b'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                b'<rdf:Description><dc:subject>Teacher Solutions</dc:subject></rdf:Description>'
+                b'</rdf:RDF></x:xmpmeta>'
+            )
+            xmp_teacher_pdf = ws_dir / "L01_XmpMeta_Student.pdf"
+            xmp_teacher_pdf.write_bytes(
+                make_pdf_with_metadata("Clean practice sheet", xmp_xml=xmp_teacher)
+            )
+
+            # 5. Clean DOCX body + student filename, but docProps/core.xml declares Teacher Answer Key -> REJECTED.
+            teacher_docx = ws_dir / "L01_CoreMeta_Student.docx"
+            teacher_docx.write_bytes(
+                make_docx_with_core_xml(
+                    "Clean student problem",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+                    'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                    '<dc:title>Teacher Answer Key</dc:title></cp:coreProperties>',
+                )
+            )
+
+            # 6. Clean Markdown + student filename, but frontmatter declares role: teacher -> REJECTED.
+            teacher_md = ws_dir / "L01_Frontmatter_Student.md"
+            teacher_md.write_text("---\ntitle: Practice\nrole: teacher\n---\nEvaluate lim x->0 x.\n", encoding="utf-8")
+
+            # 7. Unverifiable documents: truncated PDF, encrypted PDF, dangling /Info ref, unsupported .bin.
+            corrupt_pdf = ws_dir / "L01_Truncated_Student.pdf"
+            corrupt_pdf.write_bytes(make_pdf_with_metadata("Clean", include_eof=False))
+
+            encrypted_pdf = ws_dir / "L01_Encrypted_Student.pdf"
+            encrypted_pdf.write_bytes(make_pdf_with_metadata("Clean", extra_raw=b"9 0 obj << /Encrypt 10 0 R >> endobj\n"))
+
+            dangling_info_pdf = ws_dir / "L01_DanglingInfo_Student.pdf"
+            dangling_info_pdf.write_bytes(b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R /Info 99 0 R >>\n%%EOF\n")
+
+            opaque_bin = ws_dir / "L01_Opaque_Student.bin"
+            opaque_bin.write_bytes(b"\x00\x01\x02binary-payload")
+
+            cfg = load_config(ws)
+            slots = load_all_schedules(cfg)
+            slot_l01 = next(s for s in slots if s["lesson_id"] == "CALC1-L01")
+
+            # Valid synthetic student PDF passes grant & evaluation cleanly.
+            rec = grant_student_handout(
+                cfg,
+                course_id="CALC1",
+                lesson_id="CALC1-L01",
+                rel_path="courses/Calc1/worksheets/L01_MetaValid_Student.pdf",
+            )
+            self.assertEqual(rec["status"], "active")
+            v_ok = evaluate_student_handout_grant(cfg, course_id="CALC1", lesson_id="CALC1-L01", slot=slot_l01)
+            self.assertTrue(v_ok["allowed"])
+
+            # Every teacher-metadata document MUST be rejected with TEACHER_SIGNAL_DETECTED.
+            for fname in (
+                "L01_MetaTeacher_Student.pdf",
+                "L01_HexMeta_Student.pdf",
+                "L01_XmpMeta_Student.pdf",
+                "L01_CoreMeta_Student.docx",
+                "L01_Frontmatter_Student.md",
+            ):
+                rel = f"courses/Calc1/worksheets/{fname}"
+                with self.assertRaises(GrantPolicyError, msg=f"expected rejection for {fname}") as ctx:
+                    grant_student_handout(cfg, course_id="CALC1", lesson_id="CALC1-L01", rel_path=rel)
+                self.assertIn("TEACHER_SIGNAL_DETECTED", str(ctx.exception))
+
+            # Every unverifiable document MUST be rejected fail-closed with METADATA_UNVERIFIABLE
+            # at BOTH grant time AND runtime evaluation (even if manually planted into grants JSON).
+            grants_path = ws / ".teachinghub" / "student_projection_grants.json"
+            for fname in (
+                "L01_Truncated_Student.pdf",
+                "L01_Encrypted_Student.pdf",
+                "L01_DanglingInfo_Student.pdf",
+                "L01_Opaque_Student.bin",
+            ):
+                rel = f"courses/Calc1/worksheets/{fname}"
+                with self.assertRaises(GrantPolicyError, msg=f"expected METADATA_UNVERIFIABLE for {fname}") as ctx:
+                    grant_student_handout(cfg, course_id="CALC1", lesson_id="CALC1-L01", rel_path=rel)
+                self.assertIn("METADATA_UNVERIFIABLE", str(ctx.exception))
+
+                # Manually plant a matching SHA grant and confirm runtime evaluation still refuses display.
+                raw_f = (ws / rel).read_bytes()
+                planted = {
+                    "schema_version": "teachinghub-student-grants-1",
+                    "grants": [
+                        {
+                            "course_id": "CALC1",
+                            "lesson_id": "CALC1-L01",
+                            "lesson_id_source": "explicit",
+                            "lesson_content_sha256": slot_l01["lesson_content_sha256"],
+                            "audience": "student",
+                            "rel_path": rel,
+                            "bytes": len(raw_f),
+                            "sha256": hashlib.sha256(raw_f).hexdigest(),
+                            "status": "active",
+                            "granted_at": "2026-09-07T08:00:00Z",
+                        }
+                    ],
+                }
+                grants_path.write_text(json.dumps(planted, indent=2), encoding="utf-8")
+                v_unver = evaluate_student_handout_grant(cfg, course_id="CALC1", lesson_id="CALC1-L01", slot=slot_l01)
+                self.assertFalse(v_unver["allowed"])
+                self.assertEqual(v_unver["reason_code"], "METADATA_UNVERIFIABLE")
+
 
 class TestStageServerAndDemoCli(unittest.TestCase):
     def test_stage_server_containment_static_sanitization_and_no_api(self) -> None:
@@ -328,13 +528,22 @@ class TestStageServerAndDemoCli(unittest.TestCase):
             t = threading.Thread(target=server.serve_forever, daemon=True)
             t.start()
             try:
-                # Stage has ZERO /api/* routes and rejects POST/OPTIONS/bad Host/BUILD.json/traversal.
+                same_origin = {
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                # Stage has ZERO /api/* or blanket /decks/* routes and rejects POST/bad Host.
                 c_api, _, _ = _http_request(stage_port, "GET", "/api/index")
                 self.assertEqual(c_api, 404)
-                c_post, _, _ = _http_request(stage_port, "POST", "/decks/0123456789abcdef/deck.html", body=b"{}")
+                c_old_decks, _, _ = _http_request(stage_port, "GET", "/decks/0123456789abcdef/deck.html")
+                self.assertEqual(c_old_decks, 404)
+                c_unauth_lease, _, _ = _http_request(stage_port, "GET", "/s/" + ("a" * 32) + "/deck.html")
+                self.assertEqual(c_unauth_lease, 403)
+                c_post, _, _ = _http_request(stage_port, "POST", "/s/" + ("a" * 32) + "/deck.html", body=b"{}")
                 self.assertEqual(c_post, 405)
                 c_host, _, _ = _http_request(
-                    stage_port, "GET", "/decks/0123456789abcdef/deck.html", headers={"Host": f"evil.example:{stage_port}"}
+                    stage_port, "GET", "/s/" + ("a" * 32) + "/deck.html", headers={"Host": f"evil.example:{stage_port}"}
                 )
                 self.assertEqual(c_host, 403)
 
@@ -345,23 +554,104 @@ class TestStageServerAndDemoCli(unittest.TestCase):
                 self.assertIn(f"frame-src http://127.0.0.1:{stage_port}", csp)
                 self.assertIn(f"child-src http://127.0.0.1:{stage_port}", csp)
 
-                # Deck asset works, while BUILD.json and traversal inside deck are rejected.
+                # Catalog returns deck metadata WITHOUT pre-authorized stage URLs.
                 _, _, cat_raw = _http_request(port, "GET", "/api/projection/catalog")
                 cat = json.loads(cat_raw)
-                deck = next(l["decks"][0] for l in cat["lessons"] if l["decks"])
-                deck_id = deck["deck_id"]
-                c_build, _, _ = _http_request(stage_port, "GET", f"/decks/{deck_id}/BUILD.json")
+                all_decks = [d for l in cat["lessons"] for d in l["decks"]]
+                self.assertGreaterEqual(len(all_decks), 2)
+                for d in all_decks:
+                    self.assertNotIn("stage_url", d)
+                deck_a, deck_b = all_decks[0], all_decks[1]
+
+                # Session selection requires dual same-origin CSRF headers.
+                c_csrf, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers={"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"},
+                    body=json.dumps({"deck_id": deck_a["deck_id"]}).encode("utf-8"),
+                )
+                self.assertEqual(c_csrf, 403)
+
+                # Session 1 selects Deck A -> authorized; Session 2 selects Deck B -> isolated.
+                c_s1a, _, raw_s1a = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"deck_id": deck_a["deck_id"]}).encode("utf-8"),
+                )
+                self.assertEqual(c_s1a, 200)
+                s1a = json.loads(raw_s1a)
+                s1_id = s1a["session_id"]
+                s1_path_a = "/" + s1a["stage_url"].split("/", 3)[3]
+                s1_token_a = s1_path_a.split("/")[2]
+
+                c_s2b, _, raw_s2b = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"deck_id": deck_b["deck_id"]}).encode("utf-8"),
+                )
+                self.assertEqual(c_s2b, 200)
+                s2b = json.loads(raw_s2b)
+                self.assertNotEqual(s2b["session_id"], s1_id)
+                s2_path_b = "/" + s2b["stage_url"].split("/", 3)[3]
+
+                # Both sessions can access ONLY their own active deck.
+                self.assertEqual(_http_request(stage_port, "GET", s1_path_a)[0], 200)
+                self.assertEqual(_http_request(stage_port, "GET", s2_path_b)[0], 200)
+
+                # Session 1 switches A -> B: new B lease works, old A lease is IMMEDIATELY revoked,
+                # and Session 2's B lease continues working unaffected!
+                c_s1b, _, raw_s1b = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"session_id": s1_id, "deck_id": deck_b["deck_id"]}).encode("utf-8"),
+                )
+                self.assertEqual(c_s1b, 200)
+                s1_path_b = "/" + json.loads(raw_s1b)["stage_url"].split("/", 3)[3]
+                self.assertEqual(_http_request(stage_port, "GET", s1_path_b)[0], 200)
+                self.assertEqual(_http_request(stage_port, "GET", s1_path_a)[0], 403)
+                self.assertEqual(_http_request(stage_port, "GET", s2_path_b)[0], 200)
+
+                # Clearing Session 1 revokes Session 1's B lease while leaving Session 2's lease intact.
+                c_s1_clr, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"session_id": s1_id, "deck_id": None}).encode("utf-8"),
+                )
+                self.assertEqual(c_s1_clr, 200)
+                self.assertEqual(_http_request(stage_port, "GET", s1_path_b)[0], 403)
+                self.assertEqual(_http_request(stage_port, "GET", s2_path_b)[0], 200)
+
+                # Re-select Deck A on Session 1 to test BUILD.json, traversal, PDF & teacher asset blocks.
+                _, _, raw_s1a2 = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"session_id": s1_id, "deck_id": deck_a["deck_id"]}).encode("utf-8"),
+                )
+                tok_a2 = json.loads(raw_s1a2)["stage_url"].split("/")[4]
+                self.assertNotEqual(tok_a2, s1_token_a)
+                c_build, _, _ = _http_request(stage_port, "GET", f"/s/{tok_a2}/BUILD.json")
                 self.assertEqual(c_build, 403)
-                c_trav, _, _ = _http_request(stage_port, "GET", f"/decks/{deck_id}/../../teachinghub.json")
+                c_trav, _, _ = _http_request(stage_port, "GET", f"/s/{tok_a2}/../../teachinghub.json")
                 self.assertEqual(c_trav, 403)
 
                 # Even if a PDF or teacher-named asset is planted inside a deck directory, stage rejects it.
                 deck_dir = ws / "courses" / "Calculus_I" / "projection" / "L01_limits"
                 _write_minimal_pdf(deck_dir / "leaked_handout.pdf", "Should not serve from stage")
                 (deck_dir / "teacher_notes.html").write_text("<h1>Teacher Notes</h1>", encoding="utf-8")
-                c_pdf, _, _ = _http_request(stage_port, "GET", f"/decks/{deck_id}/leaked_handout.pdf")
+                c_pdf, _, _ = _http_request(stage_port, "GET", f"/s/{tok_a2}/leaked_handout.pdf")
                 self.assertEqual(c_pdf, 403)
-                c_tea, _, _ = _http_request(stage_port, "GET", f"/decks/{deck_id}/teacher_notes.html")
+                c_tea, _, _ = _http_request(stage_port, "GET", f"/s/{tok_a2}/teacher_notes.html")
                 self.assertEqual(c_tea, 403)
             finally:
                 server.shutdown()
@@ -516,6 +806,49 @@ class TestStageServerAndDemoCli(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(p_rev.returncode, 0, p_rev.stderr)
+
+    def test_scaffold_workspace_preflights_all_targets_with_zero_writes_on_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+
+            # Case 1: existing schedules/course1.csv (no teachinghub.json) -> fail closed, ZERO writes!
+            ws_sched_conflict = base / "ws_sched_conflict"
+            (ws_sched_conflict / "schedules").mkdir(parents=True)
+            existing_csv = b"lesson_id,date,period,title,kind\nKEEP-1,2026-09-01,P1,Keep Me,lesson\n"
+            csv_path = ws_sched_conflict / "schedules" / "course1.csv"
+            csv_path.write_bytes(existing_csv)
+
+            with self.assertRaises(FileExistsError):
+                scaffold_workspace(ws_sched_conflict)
+
+            self.assertEqual(csv_path.read_bytes(), existing_csv)
+            self.assertFalse((ws_sched_conflict / "teachinghub.json").exists())
+            self.assertFalse((ws_sched_conflict / "schedules" / "holidays.json").exists())
+            self.assertFalse((ws_sched_conflict / "courses").exists())
+
+            # Case 2: existing schedules/holidays.json (no teachinghub.json) -> fail closed, ZERO writes!
+            ws_hol_conflict = base / "ws_hol_conflict"
+            (ws_hol_conflict / "schedules").mkdir(parents=True)
+            existing_hol = b'[{"date":"2026-10-01","name":"Keep Holiday"}]\n'
+            hol_path = ws_hol_conflict / "schedules" / "holidays.json"
+            hol_path.write_bytes(existing_hol)
+
+            with self.assertRaises(FileExistsError):
+                scaffold_workspace(ws_hol_conflict)
+
+            self.assertEqual(hol_path.read_bytes(), existing_hol)
+            self.assertFalse((ws_hol_conflict / "teachinghub.json").exists())
+            self.assertFalse((ws_hol_conflict / "schedules" / "course1.csv").exists())
+            self.assertFalse((ws_hol_conflict / "courses").exists())
+
+            # Case 3: existing empty directory still initializes cleanly.
+            ws_empty = base / "ws_empty"
+            ws_empty.mkdir()
+            res = scaffold_workspace(ws_empty, workspace_name="Empty Init")
+            self.assertTrue(res["ok"])
+            self.assertTrue((ws_empty / "teachinghub.json").is_file())
+            self.assertTrue((ws_empty / "schedules" / "course1.csv").is_file())
+            self.assertTrue((ws_empty / "schedules" / "holidays.json").is_file())
 
 
 if __name__ == "__main__":

@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from teachinghub.config import COURSE_ID_RE
-from teachinghub.paths import PathSecurityError, atomic_write_bytes, atomic_write_json
+from teachinghub.paths import (
+    PathSecurityError,
+    atomic_write_bytes,
+    atomic_write_json,
+    ensure_safe_managed_dir,
+    resolve_safe_write_target,
+)
 
 DEMO_TEMPLATE_REL = Path("examples") / "demo-workspace"
 SEED_MAPPING = (
@@ -90,29 +96,71 @@ def scaffold_workspace(
     course_id: str = "COURSE1",
     course_name: str = "Course 1",
 ) -> dict[str, Any]:
-    """Create a clean starter TeachingHub workspace (fail-closed if teachinghub.json already exists)."""
+    """Create a clean starter TeachingHub workspace (zero writes if ANY target conflicts)."""
     if not isinstance(course_id, str) or not COURSE_ID_RE.fullmatch(course_id):
         raise ValueError(f"invalid course_id {course_id!r}; must match {COURSE_ID_RE.pattern}")
-    dest = Path(target_dir).resolve()
-    dest.mkdir(parents=True, exist_ok=True)
-    cfg_path = dest / "teachinghub.json"
-    if cfg_path.exists() or cfg_path.is_symlink():
-        raise FileExistsError(f"{cfg_path} already exists; refusing to overwrite")
 
-    (dest / "schedules").mkdir(exist_ok=True)
-    (dest / "courses" / course_id / "slides").mkdir(parents=True, exist_ok=True)
-    (dest / "courses" / course_id / "worksheets").mkdir(parents=True, exist_ok=True)
-    (dest / "courses" / course_id / "notes").mkdir(parents=True, exist_ok=True)
+    raw_dest = Path(target_dir)
+    if raw_dest.is_symlink():
+        raise PathSecurityError(f"target workspace directory cannot be a symlink: {raw_dest}")
+    if raw_dest.exists() and not raw_dest.is_dir():
+        raise FileExistsError(f"target workspace path exists and is not a directory: {raw_dest}")
 
     schedule_rel = f"schedules/{course_id.lower()}.csv"
+    planned_dirs = (
+        "schedules",
+        "courses",
+        f"courses/{course_id}",
+        f"courses/{course_id}/slides",
+        f"courses/{course_id}/worksheets",
+        f"courses/{course_id}/notes",
+    )
+    planned_files = (
+        "teachinghub.json",
+        schedule_rel,
+        "schedules/holidays.json",
+    )
+
+    # Preflight EVERY planned directory and file target before creating or writing anything.
+    if raw_dest.exists():
+        dest_real = raw_dest.resolve()
+        for rel_dir in planned_dirs:
+            cursor = dest_real
+            for seg in rel_dir.split("/"):
+                cursor = cursor / seg
+                try:
+                    st = os.lstat(cursor)
+                except FileNotFoundError:
+                    break
+                if stat.S_ISLNK(st.st_mode):
+                    raise PathSecurityError(f"refusing to scaffold across symlink directory: {rel_dir}")
+                if not stat.S_ISDIR(st.st_mode):
+                    raise FileExistsError(f"planned directory conflicts with existing file: {rel_dir}")
+        for rel_file in planned_files:
+            candidate = dest_real / rel_file
+            try:
+                os.lstat(candidate)
+            except FileNotFoundError:
+                continue
+            raise FileExistsError(f"{rel_file} already exists in {dest_real}; refusing to overwrite")
+
+    raw_dest.mkdir(parents=True, exist_ok=True)
+    dest = raw_dest.resolve()
+    for rel_dir in planned_dirs:
+        ensure_safe_managed_dir(dest, rel_dir)
+
+    sched_target = resolve_safe_write_target(dest, schedule_rel, create_parents=False)
+    holidays_target = resolve_safe_write_target(dest, "schedules/holidays.json", create_parents=False)
+    cfg_target = resolve_safe_write_target(dest, "teachinghub.json", create_parents=False)
+
     atomic_write_bytes(
-        dest / schedule_rel,
+        sched_target,
         (
             "lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n"
             f"{course_id}-L01,2026-09-07,P1,08:30,09:20,First Lesson,lesson,1.1,Starter lesson\n"
         ).encode("utf-8"),
     )
-    atomic_write_json(dest / "schedules" / "holidays.json", [])
+    atomic_write_json(holidays_target, [])
 
     cfg = {
         "schema_version": "teachinghub-config-1",
@@ -149,7 +197,7 @@ def scaffold_workspace(
             "student_grants_file": ".teachinghub/student_projection_grants.json",
         },
     }
-    atomic_write_json(cfg_path, cfg)
+    atomic_write_json(cfg_target, cfg)
     return {
         "ok": True,
         "workspace": str(dest),
