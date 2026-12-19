@@ -422,6 +422,33 @@ class TestCoreEngine(unittest.TestCase):
                 store.set_print_state(item_key="lesson:CALC1:L01", ready=True)
             self.assertEqual(ps_path.read_bytes(), bad_schema_ps)
 
+            # 4. Invalid field types inside print_state items (e.g. string "false" for printed,
+            # bool/negative/string copies, non-string note) fail closed on both summary & write.
+            fb_path.unlink()
+            bad_field_cases = [
+                {"lesson:CALC1:L01": {"printed": "false"}},
+                {"lesson:CALC1:L01": {"ready": 1}},
+                {"lesson:CALC1:L01": {"copies": True}},
+                {"lesson:CALC1:L01": {"copies": -3}},
+                {"lesson:CALC1:L01": {"copies": "20"}},
+                {"lesson:CALC1:L01": {"note": 42}},
+                {"lesson:CALC1:L01": {"unexpected_field": True}},
+            ]
+            for bad_items in bad_field_cases:
+                raw_bad = (
+                    json.dumps(
+                        {"schema_version": "teachinghub-print-state-1", "items": bad_items},
+                        indent=2,
+                    )
+                    + "\n"
+                ).encode("utf-8")
+                ps_path.write_bytes(raw_bad)
+                with self.assertRaises(OperationsCorruptError):
+                    store.summary()
+                with self.assertRaises(OperationsCorruptError):
+                    store.set_print_state(item_key="lesson:PHYS1:L02", printed=True)
+                self.assertEqual(ps_path.read_bytes(), raw_bad)
+
     def test_bilingual_i18n_bundles_have_identical_keys(self) -> None:
         i18n_dir = Path(__file__).resolve().parent.parent / "teachinghub" / "web" / "i18n"
         zh = json.loads((i18n_dir / "zh-CN.json").read_text(encoding="utf-8"))

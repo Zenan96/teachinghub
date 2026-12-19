@@ -381,7 +381,11 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             try:
                 with self.server.rebuild_lock:
                     fresh_cfg = load_config(self.server.config.workspace_root)
-                    pair = self.server.snapshot_store.build_and_commit(fresh_cfg)
+                    self.server.operations.validate_audit_target()
+                    pair = self.server.snapshot_store.build_and_commit(
+                        fresh_cfg,
+                        pre_commit_hook=lambda _gen_dir, _head: self.server.operations.validate_audit_target(),
+                    )
                     self.server.config = fresh_cfg
                     self.server.operations.append_audit(
                         "snapshot.rebuild",
@@ -396,6 +400,8 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         "material_count": len(pair.index_payload.get("materials", [])),
                     },
                 )
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})
             return

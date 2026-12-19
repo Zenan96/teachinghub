@@ -599,6 +599,130 @@ class TestSecurityAndServer(unittest.TestCase):
                 )
                 self.assertEqual(c_corrupt_post, 409)
                 self.assertEqual(fb_file.read_bytes(), corrupt_bytes)
+
+                # Restore clean feedback.json; test invalid print_state field type ("printed": "false") via HTTP.
+                fb_file.unlink()
+                ps_file = ws / ".teachinghub" / "print_state.json"
+                bad_ps_bytes = (
+                    json.dumps(
+                        {
+                            "schema_version": "teachinghub-print-state-1",
+                            "items": {"lesson:CALC1:L01": {"printed": "false"}},
+                        },
+                        indent=2,
+                    )
+                    + "\n"
+                ).encode("utf-8")
+                ps_file.write_bytes(bad_ps_bytes)
+
+                c_ps_get, _, _ = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_ps_get, 409)
+                self.assertEqual(ps_file.read_bytes(), bad_ps_bytes)
+
+                c_ps_post, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/print-state",
+                    headers=same_origin,
+                    body=json.dumps({"item_key": "lesson:PHYS1:L01", "printed": True}).encode("utf-8"),
+                )
+                self.assertEqual(c_ps_post, 409)
+                self.assertEqual(ps_file.read_bytes(), bad_ps_bytes)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_invalid_audit_target_blocks_feedback_print_and_rebuild_before_state_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            outside_target = base / "outside_audit.txt"
+            outside_target.write_text("outside-untouched\n", encoding="utf-8")
+            ws = build_synthetic_workspace(base / "ws")
+
+            server = create_server(ws, host="127.0.0.1", port=0, auto_build=True)
+            port = server.bound_port
+            same_origin = {
+                "Origin": f"http://127.0.0.1:{port}",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/json",
+            }
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                # Seed valid feedback, print state, and initial snapshot HEAD.
+                c1, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps({"course_id": "CALC1", "scope": "course", "note": "Initial"}).encode("utf-8"),
+                )
+                self.assertEqual(c1, 200)
+                c2, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/print-state",
+                    headers=same_origin,
+                    body=json.dumps({"item_key": "lesson:CALC1:L01", "ready": True}).encode("utf-8"),
+                )
+                self.assertEqual(c2, 200)
+
+                fb_file = ws / ".teachinghub" / "feedback.json"
+                ps_file = ws / ".teachinghub" / "print_state.json"
+                head_file = ws / ".teachinghub" / "runtime" / "SNAPSHOT_HEAD.json"
+                audit_file = ws / ".teachinghub" / "audit_log.jsonl"
+
+                before_fb = fb_file.read_bytes()
+                before_ps = ps_file.read_bytes()
+                before_head = head_file.read_bytes()
+
+                # Add a new workspace file so a successful rebuild would otherwise create a new HEAD.
+                (ws / "courses" / "Calc1" / "worksheets" / "New_After_Seed.md").write_text(
+                    "Triggers new generation if rebuild runs", encoding="utf-8"
+                )
+
+                # Test both non-compliant audit targets: (1) symlink outside workspace, (2) directory.
+                for mode in ("symlink", "directory"):
+                    if audit_file.is_symlink() or audit_file.is_file():
+                        audit_file.unlink()
+                    elif audit_file.is_dir():
+                        audit_file.rmdir()
+
+                    if mode == "symlink":
+                        os.symlink(outside_target, audit_file)
+                    else:
+                        audit_file.mkdir()
+
+                    c_fb, _, _ = _http_request(
+                        port,
+                        "POST",
+                        "/api/feedback",
+                        headers=same_origin,
+                        body=json.dumps({"course_id": "CALC1", "scope": "course", "note": f"Blocked {mode}"}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_fb, 403, f"expected 403 for feedback with {mode} audit target")
+                    self.assertEqual(fb_file.read_bytes(), before_fb)
+
+                    c_ps, _, _ = _http_request(
+                        port,
+                        "POST",
+                        "/api/print-state",
+                        headers=same_origin,
+                        body=json.dumps({"item_key": "lesson:CALC1:L01", "printed": True}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_ps, 403, f"expected 403 for print_state with {mode} audit target")
+                    self.assertEqual(ps_file.read_bytes(), before_ps)
+
+                    c_rb, _, _ = _http_request(
+                        port,
+                        "POST",
+                        "/api/rebuild",
+                        headers=same_origin,
+                        body=b"{}",
+                    )
+                    self.assertEqual(c_rb, 403, f"expected 403 for rebuild with {mode} audit target")
+                    self.assertEqual(head_file.read_bytes(), before_head)
+                    self.assertEqual(outside_target.read_text(encoding="utf-8"), "outside-untouched\n")
             finally:
                 server.shutdown()
                 server.server_close()

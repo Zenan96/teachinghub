@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from teachinghub.paths import (
+    PathSecurityError,
     atomic_write_json,
     resolve_safe_write_target,
     resolve_workspace_path,
@@ -19,6 +20,7 @@ from teachinghub.paths import (
 
 ALLOWED_FEEDBACK_STATUSES = frozenset({"open", "addressed", "declined"})
 ALLOWED_FEEDBACK_SCOPES = frozenset({"lesson", "course"})
+ALLOWED_PRINT_ITEM_FIELDS = frozenset({"printed", "ready", "copies", "note", "updated_at"})
 OPERATIONS_DIRNAME = ".teachinghub"
 FEEDBACK_FILENAME = "feedback.json"
 PRINT_STATE_FILENAME = "print_state.json"
@@ -132,12 +134,59 @@ class OperationsStore:
             raise OperationsCorruptError(f"invalid 'items' field in {PRINT_STATE_REL}; expected object")
         validated: dict[str, dict[str, Any]] = {}
         for k, v in items.items():
-            if not isinstance(k, str) or not k.strip() or not isinstance(v, dict):
+            if not isinstance(k, str) or not k.strip() or len(k) > 256 or not isinstance(v, dict):
                 raise OperationsCorruptError(
                     f"invalid print_state entry for key {k!r} in {PRINT_STATE_REL}"
                 )
+            unknown_fields = set(v.keys()) - ALLOWED_PRINT_ITEM_FIELDS
+            if unknown_fields:
+                raise OperationsCorruptError(
+                    f"unknown fields {sorted(unknown_fields)} in {PRINT_STATE_REL} for key {k!r}"
+                )
+            if "printed" in v and type(v["printed"]) is not bool:
+                raise OperationsCorruptError(
+                    f"invalid 'printed' type in {PRINT_STATE_REL} for key {k!r}; expected bool"
+                )
+            if "ready" in v and type(v["ready"]) is not bool:
+                raise OperationsCorruptError(
+                    f"invalid 'ready' type in {PRINT_STATE_REL} for key {k!r}; expected bool"
+                )
+            if "copies" in v and (
+                type(v["copies"]) is not int or v["copies"] < 0 or v["copies"] > 10000
+            ):
+                raise OperationsCorruptError(
+                    f"invalid 'copies' value in {PRINT_STATE_REL} for key {k!r}; expected int 0..10000"
+                )
+            if "note" in v and not isinstance(v["note"], str):
+                raise OperationsCorruptError(
+                    f"invalid 'note' type in {PRINT_STATE_REL} for key {k!r}; expected string"
+                )
+            if "updated_at" in v and not isinstance(v["updated_at"], str):
+                raise OperationsCorruptError(
+                    f"invalid 'updated_at' type in {PRINT_STATE_REL} for key {k!r}; expected string"
+                )
             validated[k] = dict(v)
         return {"schema_version": PRINT_STATE_SCHEMA_VERSION, "items": validated}
+
+    def validate_audit_target(self) -> Path:
+        """Verify audit log path is inside workspace, non-symlink, regular, and writable."""
+        with self._lock:
+            target = resolve_safe_write_target(
+                self.workspace_root, AUDIT_LOG_REL, create_parents=True
+            )
+            try:
+                os.lstat(target)
+            except FileNotFoundError:
+                return target
+            flags = os.O_WRONLY | os.O_APPEND
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            try:
+                fd = os.open(str(target), flags)
+                os.close(fd)
+            except OSError as exc:
+                raise PathSecurityError(f"audit log target is not safely writable: {exc}") from exc
+            return target
 
     def append_audit(self, action: str, details: dict[str, Any]) -> None:
         with self._lock:
@@ -240,6 +289,7 @@ class OperationsStore:
                 entries.append(target_entry)
                 action = "feedback.create"
 
+            self.validate_audit_target()
             write_target = resolve_safe_write_target(self.workspace_root, FEEDBACK_REL)
             atomic_write_json(write_target, data)
             self.append_audit(
@@ -288,9 +338,12 @@ class OperationsStore:
             if copies is not None:
                 current["copies"] = copies
             if note is not None:
-                current["note"] = str(note).strip()
+                if not isinstance(note, str):
+                    raise OperationsError("note must be a string")
+                current["note"] = note.strip()
             current["updated_at"] = now
             items[item_key] = current
+            self.validate_audit_target()
             write_target = resolve_safe_write_target(self.workspace_root, PRINT_STATE_REL)
             atomic_write_json(write_target, data)
             self.append_audit(
@@ -304,8 +357,8 @@ class OperationsStore:
         print_state = self.get_print_state()
         open_feedback = [e for e in entries if e.get("status") == "open"]
         items = print_state["items"]
-        printed_count = sum(1 for v in items.values() if isinstance(v, dict) and v.get("printed"))
-        ready_count = sum(1 for v in items.values() if isinstance(v, dict) and v.get("ready"))
+        printed_count = sum(1 for v in items.values() if isinstance(v, dict) and v.get("printed") is True)
+        ready_count = sum(1 for v in items.values() if isinstance(v, dict) and v.get("ready") is True)
         return {
             "feedback_total": len(entries),
             "feedback_open": len(open_feedback),
