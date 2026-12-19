@@ -1,0 +1,4 @@
+lesson_id,date,period,start_time,end_time,title,kind,topics,notes
+CALC1-L01,2026-09-07,P1,08:30,09:20,Introduction to Limits and Continuity,lesson,1.1;1.2,Use graphical exploration first
+CALC1-L02,2026-09-09,P1,08:30,09:20,Derivatives as Instantaneous Rates,lesson,2.1,Compare secant and tangent slopes
+,2026-09-11,P1,08:30,09:20,Unit 1 Limits Quick Check,quiz,1.1;1.2,20-minute formative quiz

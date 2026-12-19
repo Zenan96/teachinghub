@@ -1,0 +1,29 @@
+{
+  "schema_version": "teachinghub-feedback-1",
+  "entries": [
+    {
+      "id": "fb-demo-0001",
+      "scope": "lesson",
+      "course_id": "CALC1",
+      "lesson_id": "CALC1-L01",
+      "status": "open",
+      "misconception": "Confusing f(c) with the two-sided limit at x = c",
+      "material_action": "Add side-by-side removable vs jump graph comparison",
+      "note": "Synthetic demo feedback entry",
+      "created_at": "2026-09-07T10:00:00Z",
+      "updated_at": "2026-09-07T10:00:00Z"
+    },
+    {
+      "id": "fb-demo-0002",
+      "scope": "course",
+      "course_id": "PHYS1",
+      "lesson_id": null,
+      "status": "addressed",
+      "misconception": "Forgetting signed area under velocity graphs",
+      "material_action": "Highlighted negative displacement examples in v2 booklet",
+      "note": "Synthetic demo course feedback",
+      "created_at": "2026-09-08T11:00:00Z",
+      "updated_at": "2026-09-08T12:00:00Z"
+    }
+  ]
+}

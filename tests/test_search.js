@@ -245,3 +245,55 @@ test('index.html scopes lesson lookup, materials, feedback, and print keys by (c
   assert.equal(scope.lessonPrintKey('PHYS1', 'L01'), 'lesson:PHYS1:L01');
   assert.notEqual(scope.lessonPrintKey('CALC1', 'L01'), scope.lessonPrintKey('PHYS1', 'L01'));
 });
+
+test('projection_shell.html scripts parse cleanly and postMessage whitelist accepts only scalar stage state', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(
+    path.join(__dirname, '..', 'teachinghub', 'web', 'projection_shell.html'),
+    'utf8'
+  );
+  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  assert.ok(matches.length >= 2);
+  for (const m of matches) {
+    assert.doesNotThrow(() => new vm.Script(m[1]));
+  }
+
+  const noopEl = () => ({
+    textContent: '',
+    innerHTML: '',
+    disabled: false,
+    title: '',
+    className: '',
+    dataset: {},
+    querySelectorAll: () => [],
+    appendChild() {}
+  });
+  const win = {
+    addEventListener() {},
+    matchMedia: () => ({ matches: false }),
+    open() {}
+  };
+  const sandbox = {
+    window: win,
+    document: {
+      documentElement: { setAttribute() {} },
+      getElementById: () => noopEl(),
+      createElement: () => ({ setAttribute() {} })
+    },
+    localStorage: { getItem: () => 'auto' },
+    fetch: () => new Promise(() => {})
+  };
+  vm.runInNewContext(matches[matches.length - 1][1], sandbox);
+
+  const parse = win.TeachingHubProjectionShell.parseWhitelistedStageMessage;
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(parse({ type: 'stage:state', slideIndex: 1, totalSlides: 5, paused: false, extraSecret: '/etc/passwd' }))),
+    { type: 'stage:state', slideIndex: 1, totalSlides: 5, paused: false }
+  );
+  assert.equal(parse({ type: 'stage:exec', slideIndex: 0, totalSlides: 1, paused: false }), null);
+  assert.equal(parse({ type: 'stage:state', slideIndex: -1, totalSlides: 1, paused: false }), null);
+  assert.equal(parse({ type: 'stage:state', slideIndex: '0', totalSlides: 1, paused: false }), null);
+  assert.equal(parse({ type: 'stage:state', slideIndex: 0, totalSlides: 1, paused: 'false' }), null);
+});

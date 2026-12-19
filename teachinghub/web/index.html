@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
 <title>TeachingHub</title>
 <script>
 (function () {
@@ -173,6 +174,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
       <input id="global-search" type="search" autocomplete="off">
     </div>
     <div class="top-actions">
+      <a class="btn" id="btn-projection" href="/projection"></a>
       <button id="btn-lang" type="button"></button>
       <button id="btn-theme" type="button"></button>
       <button id="btn-rebuild" type="button"></button>
@@ -325,6 +327,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     document.getElementById('nav-recent').textContent = t('nav.recent');
     document.getElementById('nav-operations').textContent = t('nav.operations');
     document.getElementById('global-search').placeholder = t('topbar.search_placeholder');
+    document.getElementById('btn-projection').textContent = t('topbar.projection');
     document.getElementById('btn-lang').textContent = t('topbar.lang_toggle');
     const curTheme = document.documentElement.getAttribute('data-theme') || 'auto';
     document.getElementById('btn-theme').textContent =
@@ -519,6 +522,9 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         '<label class="pill"><input type="checkbox" id="chk-ready" ' + (pState.ready ? 'checked' : '') + '> ' + esc(t('calendar.print_ready')) + '</label>' +
         '<label class="pill"><input type="checkbox" id="chk-printed" ' + (pState.printed ? 'checked' : '') + '> ' + esc(t('calendar.printed')) + '</label>' +
       '</div>' +
+      '<div class="card" id="lesson-grant-box" style="margin-bottom:10px">' +
+        '<div class="muted">' + esc(t('calendar.student_handout_grant')) + ': ' + esc(t('common.loading')) + '</div>' +
+      '</div>' +
       '<h3 style="margin:10px 0 6px;font-size:14px">' + esc(t('calendar.linked_materials')) + '</h3>' +
       '<div class="stack">' + matsHtml + '</div>' +
       '<h3 style="margin:14px 0 6px;font-size:14px">' + esc(t('calendar.lesson_feedback')) + '</h3>' +
@@ -588,6 +594,63 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         toast(err.message);
       }
     };
+
+    // Load live student handout grant status for (course_id, lesson_id).
+    apiGet('/api/projection/catalog').then((cat) => {
+      const box = modal.querySelector('#lesson-grant-box');
+      if (!box) return;
+      const entry = (cat.lessons || []).find(
+        (l) => l.course_id === slot.course_id && l.lesson_id === slot.lesson_id
+      );
+      const g = (entry && entry.handout_grant) || { allowed: false, reason_code: 'GRANT_MISSING', reason: '' };
+      const cands = (entry && entry.student_candidates) || [];
+      box.innerHTML =
+        '<div class="toolbar" style="margin-bottom:6px">' +
+          '<strong>' + esc(t('calendar.student_handout_grant')) + '</strong>' +
+          '<span class="pill ' + (g.allowed ? 'ok' : 'warn') + '">' + esc(g.allowed ? 'OK · ' + g.file_rel : g.reason_code) + '</span>' +
+        '</div>' +
+        '<div class="toolbar-group">' +
+          (cands.length
+            ? '<select id="grant-file-sel" style="flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel)">' +
+                cands.map((c) => '<option value="' + esc(c.rel) + '">' + esc(c.name) + '</option>').join('') +
+              '</select>' +
+              '<button type="button" id="btn-grant-handout" class="primary">' + esc(t('calendar.grant_btn')) + '</button>'
+            : '') +
+          (g.allowed ? '<button type="button" id="btn-revoke-handout">' + esc(t('calendar.revoke_btn')) + '</button>' : '') +
+        '</div>';
+      const gBtn = box.querySelector('#btn-grant-handout');
+      if (gBtn) {
+        gBtn.onclick = async () => {
+          try {
+            const relPath = box.querySelector('#grant-file-sel').value;
+            await apiPost('/api/projection/grant', {
+              course_id: slot.course_id,
+              lesson_id: slot.lesson_id,
+              rel_path: relPath
+            });
+            toast(t('common.saved'));
+            openLessonModal(slot.course_id, slot.lesson_id);
+          } catch (err) {
+            toast(err.message);
+          }
+        };
+      }
+      const rBtn = box.querySelector('#btn-revoke-handout');
+      if (rBtn) {
+        rBtn.onclick = async () => {
+          try {
+            await apiPost('/api/projection/revoke', {
+              course_id: slot.course_id,
+              lesson_id: slot.lesson_id
+            });
+            toast(t('common.saved'));
+            openLessonModal(slot.course_id, slot.lesson_id);
+          } catch (err) {
+            toast(err.message);
+          }
+        };
+      }
+    }).catch(() => {});
   }
 
   function renderSearch(container) {

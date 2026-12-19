@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TeachingHub · Classroom Projection</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('th-theme') || 'auto';
+    var resolved = (t === 'light' || t === 'dark')
+      ? t
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-resolved-theme', resolved);
+  } catch (_) {}
+})();
+</script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f5f2eb; --panel:#fdfcf9; --subtle:#f3efe6; --hover:#ebe6da;
+  --line:#e6e0d4; --line-strong:#d4ccbc; --tx:#1f1d1a; --dim:#756c5e;
+  --accent:#2c5d82; --accent-soft:rgba(44,93,130,.10);
+  --ok-soft:#ebf5f0; --ok-tx:#215440; --ok-bd:#c1dfd1;
+  --warn-soft:#f9f0d8; --warn-tx:#7f550d; --warn-bd:#e5ca8c;
+  --err-soft:#f9ebe9; --err-tx:#8e2c27; --err-bd:#e8c4bf;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Monaco,Consolas,monospace;
+}
+html[data-resolved-theme="dark"]{
+  --bg:#151310; --panel:#1e1b17; --subtle:#191613; --hover:#2b2620;
+  --line:#312b24; --line-strong:#433b31; --tx:#efeae0; --dim:#9d9384;
+  --accent:#78a9cc; --accent-soft:rgba(120,169,204,.16);
+  --ok-soft:rgba(114,181,154,.14); --ok-tx:#8ecab2; --ok-bd:rgba(114,181,154,.28);
+  --warn-soft:rgba(217,155,46,.14); --warn-tx:#ecc36c; --warn-bd:rgba(217,155,46,.28);
+  --err-soft:rgba(214,110,104,.15); --err-tx:#f0a6a1; --err-bd:rgba(214,110,104,.30);
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--tx);font:14px/1.45 var(--font);display:flex;flex-direction:column}
+button,.btn{
+  appearance:none;display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:6px;
+  border:1px solid var(--line-strong);background:var(--panel);color:var(--tx);cursor:pointer;
+  text-decoration:none;font-size:13px;font-weight:500;white-space:nowrap;
+}
+button:hover:not(:disabled),.btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+button:disabled{opacity:.48;cursor:not-allowed}
+.topbar{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.topbar h1{font-size:15px;font-weight:650}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--subtle);font-size:12px}
+.pill.ok{background:var(--ok-soft);color:var(--ok-tx);border-color:var(--ok-bd)}
+.pill.warn{background:var(--warn-soft);color:var(--warn-tx);border-color:var(--warn-bd)}
+.pill.err{background:var(--err-soft);color:var(--err-tx);border-color:var(--err-bd)}
+.mono{font-family:var(--mono);font-size:11.5px}
+.spacer{flex:1}
+.layout{flex:1;display:grid;grid-template-columns:310px 1fr;min-height:0}
+@media (max-width:860px){.layout{grid-template-columns:1fr;grid-template-rows:220px 1fr}}
+.sidebar{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.lesson-item{display:flex;flex-direction:column;gap:4px;padding:9px 10px;border:1px solid var(--line);border-left:4px solid var(--course-color,var(--accent));border-radius:7px;background:var(--subtle);cursor:pointer;text-align:left}
+.lesson-item.active{background:var(--panel);border-color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.lesson-row{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--dim)}
+.pointer{color:var(--accent);font-weight:700;margin-right:3px}
+.stage-wrap{display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+.stage-bar{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--subtle);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.stage-host{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center}
+#stage-frame{width:100%;height:100%;border:0;background:#fff}
+.empty-stage{padding:30px;color:var(--dim);text-align:center}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="btn" href="/" id="btn-back">← Console</a>
+  <h1 id="shell-title">Classroom Projection</h1>
+  <span class="pill" id="mode-badge">static_only</span>
+  <span class="pill mono" id="stage-state-badge">—</span>
+  <span class="spacer"></span>
+  <button type="button" id="btn-handout" disabled>Student Handout</button>
+  <span class="pill" id="handout-reason">—</span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="lesson-directory"></aside>
+  <section class="stage-wrap">
+    <div class="stage-bar">
+      <strong id="active-lesson-title">—</strong>
+      <select id="deck-select" style="padding:4px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel)"></select>
+      <span class="pill mono" id="stage-origin-label">—</span>
+    </div>
+    <div class="stage-host" id="stage-host">
+      <div class="empty-stage" id="empty-stage">Select a lesson deck to project.</div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const ALLOWED_MSG_TYPES = new Set(['stage:ready', 'stage:state']);
+
+  function parseWhitelistedStageMessage(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    if (!ALLOWED_MSG_TYPES.has(data.type)) return null;
+    if (!Number.isInteger(data.slideIndex) || data.slideIndex < 0 || data.slideIndex > 10000) return null;
+    if (!Number.isInteger(data.totalSlides) || data.totalSlides < 0 || data.totalSlides > 10000) return null;
+    if (typeof data.paused !== 'boolean') return null;
+    return {
+      type: data.type,
+      slideIndex: data.slideIndex,
+      totalSlides: data.totalSlides,
+      paused: data.paused
+    };
+  }
+
+  window.TeachingHubProjectionShell = {
+    parseWhitelistedStageMessage
+  };
+
+  const state = {
+    catalog: null,
+    selectedKey: '',
+    selectedDeckId: '',
+    stageState: null
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function lessonKey(courseId, lessonId) {
+    return String(courseId || '') + '::' + String(lessonId || '');
+  }
+
+  function currentStageFrame() {
+    return document.getElementById('stage-frame');
+  }
+
+  window.addEventListener('message', function (event) {
+    const frame = currentStageFrame();
+    if (!frame || event.source !== frame.contentWindow) return;
+    const clean = parseWhitelistedStageMessage(event.data);
+    if (!clean) return;
+    state.stageState = clean;
+    const badge = document.getElementById('stage-state-badge');
+    if (badge) {
+      badge.textContent =
+        'Slide ' + (clean.slideIndex + 1) + ' / ' + Math.max(1, clean.totalSlides) +
+        (clean.paused ? ' (Paused)' : '');
+    }
+  });
+
+  function mountStageIframe(deck) {
+    const host = document.getElementById('stage-host');
+    const stateBadge = document.getElementById('stage-state-badge');
+    state.stageState = null;
+    if (stateBadge) stateBadge.textContent = '—';
+
+    if (!deck) {
+      host.innerHTML = '<div class="empty-stage">No projection deck linked to this lesson.</div>';
+      return;
+    }
+
+    const activeMode = state.catalog && state.catalog.mode === 'sandboxed_active';
+    const iframe = document.createElement('iframe');
+    iframe.id = 'stage-frame';
+    iframe.referrerPolicy = 'no-referrer';
+    // Fail-closed sandbox: static_only uses empty sandbox=""; active mode adds ONLY allow-scripts
+    // (explicitly omitting allow-same-origin, allow-top-navigation, allow-popups, allow-forms, allow-modals).
+    iframe.setAttribute('sandbox', activeMode ? 'allow-scripts' : '');
+    iframe.src = deck.stage_url;
+    host.innerHTML = '';
+    host.appendChild(iframe);
+  }
+
+  function selectLesson(courseId, lessonId) {
+    if (!state.catalog) return;
+    const item = (state.catalog.lessons || []).find(
+      (l) => l.course_id === courseId && l.lesson_id === lessonId
+    );
+    if (!item) return;
+    state.selectedKey = lessonKey(courseId, lessonId);
+
+    document.getElementById('active-lesson-title').textContent =
+      item.course_short + ' · ' + item.date + ' · ' + item.title;
+
+    const btnHandout = document.getElementById('btn-handout');
+    const reasonEl = document.getElementById('handout-reason');
+    const grant = item.handout_grant || { allowed: false, reason_code: 'GRANT_MISSING', reason: 'Unavailable' };
+    if (grant.allowed) {
+      btnHandout.disabled = false;
+      btnHandout.onclick = function () {
+        window.open(
+          '/api/projection/handout?course_id=' +
+            encodeURIComponent(item.course_id) +
+            '&lesson_id=' +
+            encodeURIComponent(item.lesson_id),
+          '_blank',
+          'noopener,noreferrer'
+        );
+      };
+      reasonEl.className = 'pill ok';
+      reasonEl.textContent = 'Handout Verified (student)';
+      reasonEl.title = grant.file_rel || '';
+    } else {
+      btnHandout.disabled = true;
+      btnHandout.onclick = null;
+      reasonEl.className = 'pill warn';
+      reasonEl.textContent = grant.reason_code || 'GRANT_MISSING';
+      reasonEl.title = grant.reason || '';
+    }
+
+    const decks = item.decks || [];
+    const sel = document.getElementById('deck-select');
+    if (decks.length) {
+      sel.disabled = false;
+      sel.innerHTML = decks
+        .map((d) => '<option value="' + esc(d.deck_id) + '">' + esc(d.title) + '</option>')
+        .join('');
+      state.selectedDeckId = decks[0].deck_id;
+      sel.onchange = function () {
+        state.selectedDeckId = sel.value;
+        const chosen = decks.find((d) => d.deck_id === state.selectedDeckId) || null;
+        mountStageIframe(chosen);
+      };
+      mountStageIframe(decks[0]);
+    } else {
+      sel.disabled = true;
+      sel.innerHTML = '<option value="">(No deck)</option>';
+      state.selectedDeckId = '';
+      mountStageIframe(null);
+    }
+
+    renderDirectory();
+  }
+
+  function renderDirectory() {
+    const dir = document.getElementById('lesson-directory');
+    const lessons = (state.catalog && state.catalog.lessons) || [];
+    const ptr = state.catalog && state.catalog.pointer_lesson;
+    const ptrKey = ptr ? lessonKey(ptr.course_id, ptr.lesson_id) : '';
+
+    dir.innerHTML = lessons
+      .map((item) => {
+        const key = lessonKey(item.course_id, item.lesson_id);
+        const isPtr = key === ptrKey;
+        const isSel = key === state.selectedKey;
+        const grantOk = Boolean(item.handout_grant && item.handout_grant.allowed);
+        const deckCnt = (item.decks || []).length;
+        return (
+          '<button type="button" class="lesson-item ' + (isSel ? 'active' : '') + '" ' +
+          'style="--course-color:' + esc(item.course_color || '#2c5d82') + '" ' +
+          'data-course-id="' + esc(item.course_id) + '" data-lesson-id="' + esc(item.lesson_id) + '">' +
+            '<div class="lesson-row">' +
+              '<span>' + (isPtr ? '<span class="pointer" title="Today / Next">▸</span>' : '') +
+              '<strong>' + esc(item.course_short) + '</strong> · ' + esc(item.date) + '</span>' +
+              '<span class="mono">' + (deckCnt ? deckCnt + ' deck' : 'no deck') + '</span>' +
+            '</div>' +
+            '<div><strong>' + esc(item.title) + '</strong></div>' +
+            '<div class="lesson-row">' +
+              '<span class="mono">' + esc(item.lesson_id) + '</span>' +
+              '<span class="pill ' + (grantOk ? 'ok' : 'warn') + '">' +
+              esc(grantOk ? 'Handout OK' : (item.handout_grant ? item.handout_grant.reason_code : 'NO_GRANT')) +
+              '</span>' +
+            '</div>' +
+          '</button>'
+        );
+      })
+      .join('');
+
+    dir.querySelectorAll('.lesson-item').forEach((btn) => {
+      btn.onclick = () => selectLesson(btn.dataset.courseId, btn.dataset.lessonId);
+    });
+  }
+
+  async function init() {
+    const res = await fetch('/api/projection/catalog', { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const catalog = await res.json();
+    state.catalog = catalog;
+
+    const modeBadge = document.getElementById('mode-badge');
+    modeBadge.textContent = catalog.mode === 'sandboxed_active' ? 'sandboxed_active' : 'static_only';
+    modeBadge.className = 'pill ' + (catalog.mode === 'sandboxed_active' ? 'warn' : 'ok');
+    document.getElementById('stage-origin-label').textContent = catalog.stage_origin || '—';
+
+    renderDirectory();
+    const initial =
+      (catalog.lessons || []).find((l) => (l.decks || []).length > 0) ||
+      catalog.pointer_lesson ||
+      (catalog.lessons || [])[0];
+    if (initial) {
+      selectLesson(initial.course_id, initial.lesson_id);
+    }
+  }
+
+  init().catch(function (err) {
+    document.getElementById('stage-host').innerHTML =
+      '<div class="empty-stage">Projection failed to load: ' + esc(err.message) + '</div>';
+  });
+})();
+</script>
+</body>
+</html>

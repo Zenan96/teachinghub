@@ -1,4 +1,167 @@
 {
   "schema_version": "teachinghub-asset-provenance-1",
-  "assets": []
+  "assets": [
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/notes/U1_Limits_Summary_Student_v1.md",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 189,
+      "sha256": "da7825f0ae06f6fe6ac1a90c968edc0aad16e6b78186bf6436d4d9829fb41602"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/notes/U1_Limits_Summary_Student_v2.md",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 246,
+      "sha256": "7178c776112522002b16f36f45aa58a9f16188aaab41d903e0179128981d1e68"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/projection/L01_limits/BUILD.json",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 175,
+      "sha256": "b8d082f0232db9f8a1239fcf6f705a86c9f79c5b1813a35b310923e1f2403f3e"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/projection/L01_limits/deck.html",
+      "asset_class": "example_html_deck",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 1134,
+      "sha256": "09cdc3714f707e6723389aee860dd77ca1516af00bb941c69b8d1a78ee35f11f"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/worksheets/CALC1-L01_Limits_Student.pdf",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 894,
+      "sha256": "03bf759ddf30d9751ea4ef7eebc607a12c9832ed751164a3f781b8e2075094f5"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/worksheets/CALC1-L01_Limits_Teacher_Key.pdf",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 861,
+      "sha256": "ea86eab7a65f4ff4e120fde7f065546e7fc9757d22cc9946eadc3b552d82ef8e"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/worksheets/CALC1-L02_Derivatives_Practice.pdf",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 798,
+      "sha256": "95e16452bca5fe8431f4c5fa12e3c3265b1e1d7302dc006a9e3e025f4d0fb9b6"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Physics_I/notes/PHYS1-L01_Kinematics_Booklet_Student_v1.md",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 115,
+      "sha256": "57cf9cc79a5e28cacd699fa8ebb6e2644f5d5b02992b2e6870a70fa7deefb939"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Physics_I/notes/PHYS1-L01_Kinematics_Booklet_Student_v2.md",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 148,
+      "sha256": "78bcd58ba12b446fe09fd27e7568eb8c90ca668b8447d8033f170e6fd55d26b9"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Physics_I/projection/L01_kinematics/BUILD.json",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 134,
+      "sha256": "37e7295400e20cb6b39fd70296fbd244309f3e66d48469a9adfa8ade18ba1664"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Physics_I/projection/L01_kinematics/deck.html",
+      "asset_class": "example_html_deck",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 2166,
+      "sha256": "35609aa7f2ef00f2ea776336c9e9dde04c6e88097d5918a7dbfbc764ba6873f7"
+    },
+    {
+      "path": "examples/demo-workspace/schedules/calc1.csv",
+      "asset_class": "example_schedule",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 394,
+      "sha256": "436118f4a9659f7bf7af640efdb7f2a3c51c662e535a69d429f2090a690b1035"
+    },
+    {
+      "path": "examples/demo-workspace/schedules/holidays.json",
+      "asset_class": "example_schedule",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 94,
+      "sha256": "c230316b52fe47a8d3606d8b76aaa00a0cd31b75a25ad41e6a9d045ee494309c"
+    },
+    {
+      "path": "examples/demo-workspace/schedules/phys1.json",
+      "asset_class": "example_schedule",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 572,
+      "sha256": "2f129adf2abb6adaa8261aee5346348a60dbe905201d6360f9267c604bbcb643"
+    },
+    {
+      "path": "examples/demo-workspace/seed_state/feedback.seed.json",
+      "asset_class": "example_seed",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 946,
+      "sha256": "3f8ab434d581a2129c6d0ed95ac1b4ef9616c4db531448cbdb8920878aed1907"
+    },
+    {
+      "path": "examples/demo-workspace/seed_state/print_state.seed.json",
+      "asset_class": "example_seed",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 261,
+      "sha256": "25ac7f4d87718f692c65523ca1d20a48f235c8a1df92f80da4c47f211db71f9b"
+    },
+    {
+      "path": "examples/demo-workspace/seed_state/student_grants.seed.json",
+      "asset_class": "example_seed",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 565,
+      "sha256": "44707aa7e8536d92d2302d8b3fd889ca1a17c0e670464eac9bbab82abf774a48"
+    },
+    {
+      "path": "examples/demo-workspace/teachinghub.json",
+      "asset_class": "example_config",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
+      "bytes": 1649,
+      "sha256": "a077b28b95dd4f9908a2c4b236ed006b2989d7940e0836fbe4c426f7b6da60ab"
+    }
+  ]
 }

@@ -3,16 +3,38 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
 from teachinghub import __version__
+from teachinghub.adapters import load_all_schedules
 from teachinghub.config import ConfigError, load_config
+from teachinghub.demo import prepare_demo_runtime, scaffold_workspace
 from teachinghub.paths import PathSecurityError
+from teachinghub.projection_grants import (
+    GrantError,
+    evaluate_student_handout_grant,
+    grant_student_handout,
+    load_grants_ledger,
+    revoke_student_handout,
+)
 from teachinghub.qa import AuthorizedHook, QAHookSecurityError, run_qa
 from teachinghub.search_catalog import detect_pdf_backend
 from teachinghub.server import LoopbackBindingError, create_server
 from teachinghub.snapshot import SnapshotIntegrityError, SnapshotStore
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    result = scaffold_workspace(
+        args.workspace,
+        workspace_name=args.name,
+        locale=args.locale,
+        course_id=args.course_id,
+        course_name=args.course_name,
+    )
+    sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    return 0
 
 
 def _cmd_build(args: argparse.Namespace) -> int:
@@ -33,25 +55,42 @@ def _cmd_build(args: argparse.Namespace) -> int:
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
-    server = create_server(
-        args.workspace,
-        host=args.host,
-        port=args.port,
-        auto_build=not args.no_auto_build,
-    )
-    host_display = "[::1]" if server.address_family.name == "AF_INET6" else "127.0.0.1"
-    sys.stdout.write(
-        f"TeachingHub v{__version__} listening on http://{host_display}:{server.bound_port}/ "
-        f"(workspace={server.config.workspace_name})\n"
-    )
-    sys.stdout.flush()
+    temp_demo_dir: Path | None = None
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        if args.demo:
+            temp_demo_dir = prepare_demo_runtime()
+            workspace = temp_demo_dir
+        else:
+            workspace = args.workspace
+
+        server = create_server(
+            workspace,
+            host=args.host,
+            port=args.port,
+            auto_build=not args.no_auto_build,
+        )
+        host_display = "[::1]" if server.address_family.name == "AF_INET6" else "127.0.0.1"
+        stage_info = (
+            f" | stage=http://{host_display}:{server.stage_port}/"
+            if server.stage_port is not None
+            else ""
+        )
+        sys.stdout.write(
+            f"TeachingHub v{__version__} listening on http://{host_display}:{server.bound_port}/ "
+            f"(projection: http://{host_display}:{server.bound_port}/projection{stage_info}, "
+            f"workspace={server.config.workspace_name})\n"
+        )
+        sys.stdout.flush()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+        return 0
     finally:
-        server.server_close()
-    return 0
+        if temp_demo_dir is not None and temp_demo_dir.exists():
+            shutil.rmtree(temp_demo_dir, ignore_errors=True)
 
 
 def _cmd_qa(args: argparse.Namespace) -> int:
@@ -69,6 +108,48 @@ def _cmd_qa(args: argparse.Namespace) -> int:
     report = run_qa(cfg, authorized_hooks=hooks)
     sys.stdout.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     return 0 if report["ok"] else 1
+
+
+def _cmd_projection_grant(args: argparse.Namespace) -> int:
+    cfg = load_config(args.workspace)
+    record = grant_student_handout(
+        cfg,
+        course_id=args.course,
+        lesson_id=args.lesson,
+        rel_path=args.file,
+    )
+    sys.stdout.write(json.dumps({"ok": True, "grant": record}, ensure_ascii=False, indent=2) + "\n")
+    return 0
+
+
+def _cmd_projection_revoke(args: argparse.Namespace) -> int:
+    cfg = load_config(args.workspace)
+    record = revoke_student_handout(cfg, course_id=args.course, lesson_id=args.lesson)
+    sys.stdout.write(json.dumps({"ok": True, "grant": record}, ensure_ascii=False, indent=2) + "\n")
+    return 0
+
+
+def _cmd_projection_check(args: argparse.Namespace) -> int:
+    cfg = load_config(args.workspace)
+    schedules = load_all_schedules(cfg)
+    ledger = load_grants_ledger(cfg)
+    results = []
+    for slot in schedules:
+        if args.course and slot["course_id"] != args.course:
+            continue
+        if args.lesson and slot["lesson_id"] != args.lesson:
+            continue
+        results.append(
+            evaluate_student_handout_grant(
+                cfg,
+                course_id=slot["course_id"],
+                lesson_id=slot["lesson_id"],
+                slot=slot,
+                grants_ledger=ledger,
+            )
+        )
+    sys.stdout.write(json.dumps({"ok": True, "results": results}, ensure_ascii=False, indent=2) + "\n")
+    return 0
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
@@ -110,6 +191,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"teachinghub {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_init = sub.add_parser("init", help="Initialize a clean starter workspace.")
+    p_init.add_argument("--workspace", required=True, type=Path, help="Target directory for the new workspace.")
+    p_init.add_argument("--name", default="My Teaching Workspace", help="Display name for the workspace.")
+    p_init.add_argument("--locale", default="zh-CN", choices=["zh-CN", "en"], help="Default UI locale.")
+    p_init.add_argument("--course-id", default="COURSE1", help="Initial course ID.")
+    p_init.add_argument("--course-name", default="Course 1", help="Initial course display name.")
+    p_init.set_defaults(func=_cmd_init)
+
     p_build = sub.add_parser("build", help="Build atomic index + search_index snapshot generation.")
     p_build.add_argument("--workspace", required=True, type=Path, help="Workspace directory containing teachinghub.json.")
     p_build.add_argument(
@@ -120,8 +209,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_build.set_defaults(func=_cmd_build)
 
-    p_serve = sub.add_parser("serve", help="Start strict loopback TeachingHub web console.")
-    p_serve.add_argument("--workspace", required=True, type=Path, help="Workspace directory containing teachinghub.json.")
+    p_serve = sub.add_parser("serve", help="Start strict loopback TeachingHub web console & projection stage.")
+    target_group = p_serve.add_mutually_exclusive_group(required=True)
+    target_group.add_argument("--workspace", type=Path, help="Workspace directory containing teachinghub.json.")
+    target_group.add_argument(
+        "--demo",
+        action="store_true",
+        help="Run the built-in synthetic demo workspace in an isolated temporary runtime directory.",
+    )
     p_serve.add_argument("--host", default=None, help="Loopback bind address override (127.0.0.1, ::1, localhost).")
     p_serve.add_argument("--port", default=None, type=int, help="Port override.")
     p_serve.add_argument("--no-auto-build", action="store_true", help="Do not auto-build snapshot if missing.")
@@ -143,6 +238,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_qa.set_defaults(func=_cmd_qa)
 
+    p_proj = sub.add_parser("projection", help="Manage explicit student handout projection grants.")
+    proj_sub = p_proj.add_subparsers(dest="projection_cmd", required=True)
+
+    p_grant = proj_sub.add_parser("grant", help="Explicitly grant a verified student handout for one lesson.")
+    p_grant.add_argument("--workspace", required=True, type=Path)
+    p_grant.add_argument("--course", required=True, help="Course ID.")
+    p_grant.add_argument("--lesson", required=True, help="Lesson ID.")
+    p_grant.add_argument("--file", required=True, help="Workspace-relative path to student handout file.")
+    p_grant.set_defaults(func=_cmd_projection_grant)
+
+    p_revoke = proj_sub.add_parser("revoke", help="Revoke a student handout grant for one lesson.")
+    p_revoke.add_argument("--workspace", required=True, type=Path)
+    p_revoke.add_argument("--course", required=True, help="Course ID.")
+    p_revoke.add_argument("--lesson", required=True, help="Lesson ID.")
+    p_revoke.set_defaults(func=_cmd_projection_revoke)
+
+    p_check = proj_sub.add_parser("check", help="Evaluate live student handout grant status.")
+    p_check.add_argument("--workspace", required=True, type=Path)
+    p_check.add_argument("--course", default=None, help="Optional Course ID filter.")
+    p_check.add_argument("--lesson", default=None, help="Optional Lesson ID filter.")
+    p_check.set_defaults(func=_cmd_projection_check)
+
     p_doc = sub.add_parser("doctor", help="Inspect Python environment, PDF backend, and workspace status.")
     p_doc.add_argument("--workspace", default=None, type=Path, help="Optional workspace directory to inspect.")
     p_doc.set_defaults(func=_cmd_doctor)
@@ -157,10 +274,14 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except (
         ConfigError,
+        FileExistsError,
+        FileNotFoundError,
+        GrantError,
         LoopbackBindingError,
         PathSecurityError,
         QAHookSecurityError,
         SnapshotIntegrityError,
+        ValueError,
     ) as exc:
         sys.stderr.write(f"ERROR: {exc}\n")
         return 2

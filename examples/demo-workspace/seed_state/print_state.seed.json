@@ -1,0 +1,12 @@
+{
+  "schema_version": "teachinghub-print-state-1",
+  "items": {
+    "lesson:CALC1:CALC1-L01": {
+      "printed": true,
+      "ready": true,
+      "copies": 24,
+      "note": "Synthetic demo handout ready",
+      "updated_at": "2026-09-07T08:00:00Z"
+    }
+  }
+}

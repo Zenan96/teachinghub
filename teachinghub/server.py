@@ -8,6 +8,7 @@ import re
 import socket
 import threading
 import urllib.parse
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -15,11 +16,21 @@ from typing import Any
 from teachinghub import __version__
 from teachinghub.config import ConfigError, WorkspaceConfig, load_config, validate_loopback_host
 from teachinghub.operations import OperationsCorruptError, OperationsError, OperationsStore
-from teachinghub.paths import PathSecurityError, resolve_workspace_path
+from teachinghub.paths import PathSecurityError, resolve_workspace_path, sha256_bytes
+from teachinghub.projection_grants import (
+    GrantCorruptError,
+    GrantError,
+    GrantPolicyError,
+    evaluate_student_handout_grant,
+    grant_student_handout,
+    load_grants_ledger,
+    revoke_student_handout,
+)
 from teachinghub.qa import run_qa
 from teachinghub.recent import build_recent_view
 from teachinghub.scanner import compute_workspace_fingerprint
 from teachinghub.snapshot import SnapshotIntegrityError, SnapshotStore
+from teachinghub.stage_server import ProjectionStageServer, is_sandboxed_active_mode
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_POST_BYTES = 4 * 1024 * 1024
@@ -49,8 +60,37 @@ class TeachingHubServer(ThreadingHTTPServer):
         self.snapshot_store = snapshot_store
         self.operations = operations
         self.rebuild_lock = threading.Lock()
+        self.stage_server: ProjectionStageServer | None = None
+        self._stage_thread: threading.Thread | None = None
         super().__init__(server_address, TeachingHubHandler)
         self.bound_port = int(self.server_address[1])
+
+    def attach_stage_server(self, stage_server: ProjectionStageServer) -> None:
+        self.stage_server = stage_server
+        self._stage_thread = threading.Thread(
+            target=stage_server.serve_forever, name="teachinghub-stage", daemon=True
+        )
+        self._stage_thread.start()
+
+    @property
+    def stage_port(self) -> int | None:
+        return self.stage_server.bound_port if self.stage_server is not None else None
+
+    def server_close(self) -> None:
+        if self.stage_server is not None:
+            try:
+                self.stage_server.shutdown()
+            except Exception:
+                pass
+            try:
+                self.stage_server.server_close()
+            except Exception:
+                pass
+            if self._stage_thread is not None:
+                self._stage_thread.join(timeout=2)
+            self.stage_server = None
+            self._stage_thread = None
+        super().server_close()
 
     @property
     def allowed_hosts(self) -> set[str]:
@@ -137,7 +177,28 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
         ctype = ctypes[0].split(";")[0].strip().lower()
         return ctype == "application/json"
 
-    def _serve_web_file(self, filename: str, content_type: str, *, is_html: bool = False) -> None:
+    def _stage_origin_for_request(self) -> str | None:
+        stage_port = self.server.stage_port
+        if stage_port is None:
+            return None
+        hosts = self.headers.get_all("Host", [])
+        host_val = hosts[0].strip().lower() if hosts else ""
+        if host_val.startswith("[::1]:"):
+            host_only = "[::1]"
+        elif host_val.startswith("localhost:"):
+            host_only = "localhost"
+        else:
+            host_only = "[::1]" if self.server.address_family == socket.AF_INET6 else "127.0.0.1"
+        return f"http://{host_only}:{stage_port}"
+
+    def _serve_web_file(
+        self,
+        filename: str,
+        content_type: str,
+        *,
+        is_html: bool = False,
+        frame_src: str | None = None,
+    ) -> None:
         try:
             target = resolve_workspace_path(WEB_DIR, filename, allow_missing=False)
         except PathSecurityError:
@@ -145,10 +206,15 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
         headers: dict[str, str] = {}
         if is_html:
+            frame_policy = (
+                f"frame-src {frame_src}; child-src {frame_src};"
+                if frame_src
+                else "frame-src 'none'; child-src 'none';"
+            )
             headers["Content-Security-Policy"] = (
                 "default-src 'self'; script-src 'self' 'unsafe-inline'; "
                 "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+                f"connect-src 'self'; {frame_policy} object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
             )
         self._send(200, target.read_bytes(), content_type=content_type, extra_headers=headers)
 
@@ -197,8 +263,22 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
 
+        if path == "/favicon.ico":
+            self._send(204, b"", content_type="image/x-icon")
+            return
         if path in {"/", "/index.html", "/calendar", "/materials", "/recent"}:
             self._serve_web_file("index.html", "text/html; charset=utf-8", is_html=True)
+            return
+        if path in {"/projection", "/projection_shell.html"}:
+            if not self.server.config.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            self._serve_web_file(
+                "projection_shell.html",
+                "text/html; charset=utf-8",
+                is_html=True,
+                frame_src=self._stage_origin_for_request(),
+            )
             return
         if path == "/search.js":
             self._serve_web_file("search.js", "application/javascript; charset=utf-8")
@@ -347,6 +427,176 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             self._serve_workspace_file(rel)
             return
 
+        if path == "/api/projection/catalog":
+            if not self.server.config.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            try:
+                pair = self.server.snapshot_store.read_pair()
+            except SnapshotIntegrityError as exc:
+                self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
+                return
+            cfg = self.server.config
+            stage_origin = self._stage_origin_for_request()
+            decks_map = self.server.stage_server.get_decks() if self.server.stage_server is not None else {}
+            grants_load_error: str | None = None
+            try:
+                grants_ledger: dict[str, Any] | None = load_grants_ledger(cfg)
+            except (GrantCorruptError, PathSecurityError) as exc:
+                grants_ledger = None
+                grants_load_error = str(exc)
+
+            course_map = {c.id: c for c in cfg.courses}
+            materials = pair.index_payload.get("materials", [])
+            schedules = pair.index_payload.get("schedules", [])
+            today_iso = date.today().isoformat()
+
+            pointer_lesson = None
+            for slot in schedules:
+                if slot.get("date", "") >= today_iso:
+                    pointer_lesson = {"course_id": slot["course_id"], "lesson_id": slot["lesson_id"]}
+                    break
+            if pointer_lesson is None and schedules:
+                pointer_lesson = {"course_id": schedules[0]["course_id"], "lesson_id": schedules[0]["lesson_id"]}
+
+            lessons_out: list[dict[str, Any]] = []
+            for slot in schedules:
+                cid = slot["course_id"]
+                lid = slot["lesson_id"]
+                c_obj = course_map.get(cid)
+                if grants_load_error is not None:
+                    verdict = {
+                        "allowed": False,
+                        "reason_code": "GRANT_LEDGER_INVALID",
+                        "reason": f"Student grants ledger unreadable or unsafe: {grants_load_error}",
+                        "course_id": cid,
+                        "lesson_id": lid,
+                        "file_rel": None,
+                        "grant": None,
+                    }
+                else:
+                    verdict = evaluate_student_handout_grant(
+                        cfg,
+                        course_id=cid,
+                        lesson_id=lid,
+                        slot=slot,
+                        grants_ledger=grants_ledger,
+                    )
+                matched_decks = []
+                for deck in decks_map.values():
+                    if deck.course_id != cid:
+                        continue
+                    if deck.lesson_id is not None and deck.lesson_id != lid:
+                        continue
+                    matched_decks.append(
+                        {
+                            "deck_id": deck.deck_id,
+                            "title": deck.title,
+                            "entry_rel": deck.entry_rel,
+                            "stage_url": f"{stage_origin}/decks/{deck.deck_id}/{deck.entry_rel}" if stage_origin else "",
+                            "verified": False,
+                        }
+                    )
+                student_candidates = [
+                    {"rel": m["rel"], "name": m["name"], "audience": m["audience"], "unverified_candidate": True}
+                    for m in materials
+                    if m.get("course") == cid and m.get("audience") == "student"
+                ]
+                lessons_out.append(
+                    {
+                        "course_id": cid,
+                        "course_name": c_obj.name if c_obj else cid,
+                        "course_short": c_obj.short if c_obj else cid,
+                        "course_color": c_obj.color if c_obj else "#2C5D82",
+                        "lesson_id": lid,
+                        "lesson_id_source": slot["lesson_id_source"],
+                        "date": slot["date"],
+                        "period": slot.get("period", ""),
+                        "title": slot["title"],
+                        "kind": slot["kind"],
+                        "decks": matched_decks,
+                        "handout_grant": verdict,
+                        "student_candidates": student_candidates,
+                    }
+                )
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "mode": "sandboxed_active" if is_sandboxed_active_mode(cfg) else "static_only",
+                    "stage_origin": stage_origin,
+                    "pointer_lesson": pointer_lesson,
+                    "lessons": lessons_out,
+                },
+            )
+            return
+
+        if path == "/api/projection/handout":
+            if not self.server.config.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            cid = (query.get("course_id") or [""])[0]
+            lid = (query.get("lesson_id") or [""])[0]
+            try:
+                pair = self.server.snapshot_store.read_pair()
+            except SnapshotIntegrityError as exc:
+                self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
+                return
+            slot = next(
+                (s for s in pair.index_payload.get("schedules", []) if s["course_id"] == cid and s["lesson_id"] == lid),
+                None,
+            )
+            verdict = evaluate_student_handout_grant(
+                self.server.config,
+                course_id=cid,
+                lesson_id=lid,
+                slot=slot,
+            )
+            if not verdict["allowed"] or not verdict.get("file_rel"):
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": verdict["reason_code"],
+                        "error": verdict["reason"],
+                    },
+                )
+                return
+            try:
+                target = resolve_workspace_path(
+                    self.server.config.workspace_root,
+                    verdict["file_rel"],
+                    allow_missing=False,
+                    forbid_symlinks=True,
+                )
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "reason_code": "PATH_SECURITY_VIOLATION", "error": str(exc)})
+                return
+            raw_bytes = target.read_bytes()
+            if len(raw_bytes) != verdict.get("bytes") or sha256_bytes(raw_bytes) != verdict.get("sha256"):
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "FILE_HASH_MISMATCH",
+                        "error": "Handout file changed during delivery; re-authorization required.",
+                    },
+                )
+                return
+            guessed, _ = mimetypes.guess_type(target.name)
+            ctype = guessed or "application/octet-stream"
+            safe_name = SAFE_FILENAME_RE.sub("_", target.name) or "handout"
+            self._send(
+                200,
+                raw_bytes,
+                content_type=ctype,
+                extra_headers={
+                    "Content-Disposition": f'inline; filename="{safe_name}"',
+                    "Content-Security-Policy": "sandbox; default-src 'none'",
+                },
+            )
+            return
+
         self._send_json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:
@@ -450,6 +700,49 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "qa": report})
             return
 
+        if path == "/api/projection/grant":
+            if not self.server.config.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            try:
+                pair = self.server.snapshot_store.read_pair()
+                record = grant_student_handout(
+                    self.server.config,
+                    course_id=str(body.get("course_id") or ""),
+                    lesson_id=str(body.get("lesson_id") or ""),
+                    rel_path=str(body.get("rel_path") or ""),
+                    schedules=pair.index_payload.get("schedules", []),
+                )
+                self._send_json(200, {"ok": True, "grant": record})
+            except GrantCorruptError as exc:
+                self._send_json(409, {"ok": False, "error": str(exc)})
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
+            except (GrantPolicyError, GrantError) as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+            except SnapshotIntegrityError as exc:
+                self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
+            return
+
+        if path == "/api/projection/revoke":
+            if not self.server.config.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            try:
+                record = revoke_student_handout(
+                    self.server.config,
+                    course_id=str(body.get("course_id") or ""),
+                    lesson_id=str(body.get("lesson_id") or ""),
+                )
+                self._send_json(200, {"ok": True, "grant": record})
+            except GrantCorruptError as exc:
+                self._send_json(409, {"ok": False, "error": str(exc)})
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
+            except (GrantPolicyError, GrantError) as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+            return
+
         self._send_json(404, {"ok": False, "error": "not found"})
 
 
@@ -458,9 +751,10 @@ def create_server(
     *,
     host: str | None = None,
     port: int | None = None,
+    stage_port: int = 0,
     auto_build: bool = True,
 ) -> TeachingHubServer:
-    """Create a strictly loopback-bound TeachingHub HTTP server."""
+    """Create a strictly loopback-bound TeachingHub HTTP server (+ isolated stage server)."""
     config = load_config(workspace_root)
     raw_host = config.server.host if host is None else host
     try:
@@ -477,10 +771,20 @@ def create_server(
         snapshot_store.build_and_commit(config)
 
     operations = OperationsStore(config.workspace_root)
-    return TeachingHubServer(
+    hub = TeachingHubServer(
         (bind_ip, bind_port),
         config=config,
         snapshot_store=snapshot_store,
         operations=operations,
         bind_ipv6=bind_ipv6,
     )
+    if config.projection.enabled:
+        stage = ProjectionStageServer(
+            (bind_ip, int(stage_port)),
+            config_getter=lambda: hub.config,
+            snapshot_store=snapshot_store,
+            hub_port=hub.bound_port,
+            bind_ipv6=bind_ipv6,
+        )
+        hub.attach_stage_server(stage)
+    return hub

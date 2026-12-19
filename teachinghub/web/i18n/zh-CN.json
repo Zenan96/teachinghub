@@ -8,6 +8,7 @@
   },
   "topbar": {
     "search_placeholder": "搜索课件、学案、单元或正文… (/)",
+    "projection": "课堂投屏",
     "rebuild": "重建索引",
     "rebuilding": "重建中…",
     "lang_toggle": "EN",
@@ -42,6 +43,9 @@
     "add_feedback": "新增反馈",
     "print_ready": "已就绪",
     "printed": "已打印",
+    "student_handout_grant": "学生讲义投屏授权",
+    "grant_btn": "确认授权学生讲义",
+    "revoke_btn": "撤销授权",
     "weekdays": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
   },
   "search": {

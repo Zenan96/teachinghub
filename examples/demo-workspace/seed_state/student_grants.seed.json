@@ -1,0 +1,17 @@
+{
+  "schema_version": "teachinghub-student-grants-1",
+  "grants": [
+    {
+      "course_id": "CALC1",
+      "lesson_id": "CALC1-L01",
+      "lesson_id_source": "explicit",
+      "lesson_content_sha256": "9b3ed78b1971b32adaf3e7808a0db765833f1a44f37f928e46301a0b6507cc3f",
+      "audience": "student",
+      "rel_path": "courses/Calculus_I/worksheets/CALC1-L01_Limits_Student.pdf",
+      "bytes": 894,
+      "sha256": "03bf759ddf30d9751ea4ef7eebc607a12c9832ed751164a3f781b8e2075094f5",
+      "status": "active",
+      "granted_at": "2026-09-07T08:00:00Z"
+    }
+  ]
+}

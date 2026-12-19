@@ -8,6 +8,7 @@
   },
   "topbar": {
     "search_placeholder": "Search slides, worksheets, units, or text… (/)",
+    "projection": "Projection",
     "rebuild": "Rebuild Index",
     "rebuilding": "Rebuilding…",
     "lang_toggle": "中文",
@@ -42,6 +43,9 @@
     "add_feedback": "Add Feedback",
     "print_ready": "Ready",
     "printed": "Printed",
+    "student_handout_grant": "Student Handout Projection Grant",
+    "grant_btn": "Authorize Student Handout",
+    "revoke_btn": "Revoke Grant",
     "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   },
   "search": {

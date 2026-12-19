@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Physics I · L01 Kinematics Motion Graphs</title>
+<style>
+body{margin:0;background:#f5f2eb;color:#1f1d1a;font:18px/1.6 system-ui,-apple-system,sans-serif;padding:32px}
+.slide{max-width:860px;margin:0 auto 24px;background:#fffefb;border:1px solid #d7e4de;border-radius:12px;padding:32px}
+h1,h2{margin:0 0 12px;color:#2e6f56}
+.controls{max-width:860px;margin:0 auto 16px;display:flex;gap:10px}
+button{padding:6px 14px;border-radius:6px;border:1px solid #2e6f56;background:#fff;color:#2e6f56;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="controls">
+  <button type="button" id="prev-slide">Prev</button>
+  <button type="button" id="next-slide">Next</button>
+  <span id="slide-counter">1 / 2</span>
+</div>
+<section class="slide" data-slide="0">
+  <h1>Kinematics: Position and Velocity</h1>
+  <p>The slope of a position-time graph represents instantaneous velocity.</p>
+</section>
+<section class="slide" data-slide="1">
+  <h2>Area Under Velocity-Time Graphs</h2>
+  <p>The signed area between the velocity curve and the time axis gives displacement.</p>
+</section>
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var idx = 0;
+  function publish(type) {
+    try {
+      window.parent.postMessage({
+        type: type,
+        slideIndex: idx,
+        totalSlides: slides.length,
+        paused: false
+      }, '*');
+    } catch (_) {}
+  }
+  function render() {
+    slides.forEach(function (el, i) { el.style.display = i === idx ? 'block' : 'none'; });
+    var counter = document.getElementById('slide-counter');
+    if (counter) counter.textContent = (idx + 1) + ' / ' + slides.length;
+    publish('stage:state');
+  }
+  var prev = document.getElementById('prev-slide');
+  var next = document.getElementById('next-slide');
+  if (prev) prev.onclick = function () { idx = Math.max(0, idx - 1); render(); };
+  if (next) next.onclick = function () { idx = Math.min(slides.length - 1, idx + 1); render(); };
+  render();
+  publish('stage:ready');
+})();
+</script>
+</body>
+</html>

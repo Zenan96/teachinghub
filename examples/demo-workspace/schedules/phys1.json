@@ -1,0 +1,25 @@
+{
+  "lessons": [
+    {
+      "lesson_id": "PHYS1-L01",
+      "date": "2026-09-08",
+      "period": "P2",
+      "start_time": "10:00",
+      "end_time": "10:50",
+      "title": "Kinematics Position and Velocity",
+      "kind": "lesson",
+      "topics": ["1.1"],
+      "notes": "Motion graph warm-up"
+    },
+    {
+      "date": "2026-09-10",
+      "period": "P2",
+      "start_time": "10:00",
+      "end_time": "10:50",
+      "title": "Energy Conservation Review",
+      "kind": "review",
+      "topics": ["2.1"],
+      "notes": "Work-energy theorem discussion"
+    }
+  ]
+}

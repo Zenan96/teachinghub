@@ -1,0 +1,60 @@
+{
+  "schema_version": "teachinghub-config-1",
+  "workspace_name": "TeachingHub Demo Workspace",
+  "locale": "zh-CN",
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8787
+  },
+  "courses": [
+    {
+      "id": "CALC1",
+      "name": "Calculus I",
+      "short": "Calc I",
+      "color": "#2C5D82",
+      "root": "courses/Calculus_I",
+      "schedule": {
+        "format": "csv",
+        "path": "schedules/calc1.csv"
+      },
+      "topics": {
+        "1.1": "Limits and Graphical Behavior",
+        "1.2": "Continuity at a Point",
+        "2.1": "Derivatives and Tangent Lines"
+      }
+    },
+    {
+      "id": "PHYS1",
+      "name": "Physics I",
+      "short": "Phys I",
+      "color": "#2E6F56",
+      "root": "courses/Physics_I",
+      "schedule": {
+        "format": "json",
+        "path": "schedules/phys1.json"
+      },
+      "topics": {
+        "1.1": "One-Dimensional Kinematics",
+        "2.1": "Conservation of Energy"
+      }
+    }
+  ],
+  "taxonomy": {
+    "kinds": ["slides", "ws", "hw", "quiz", "exam", "notes", "other"],
+    "audiences": ["student", "teacher", "unknown"],
+    "unknown_audience_policy": "teacher_only_never_project",
+    "ignore_dirs": [".git", "__pycache__", "node_modules", "_archive", "tmp", ".teachinghub"]
+  },
+  "calendar": {
+    "holidays_file": "schedules/holidays.json",
+    "hide_ordinary_weekends": true
+  },
+  "projection": {
+    "enabled": true,
+    "static_only": true,
+    "allow_sandboxed_active_decks": false,
+    "require_explicit_lesson_id_for_grants": false,
+    "decks_glob": "courses/**/projection/**/BUILD.json",
+    "student_grants_file": ".teachinghub/student_projection_grants.json"
+  }
+}
