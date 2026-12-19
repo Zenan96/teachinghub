@@ -416,9 +416,30 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
                 )
             )
 
-            # 6. Clean Markdown + student filename, but frontmatter declares role: teacher -> REJECTED.
+            # 6. Clean Markdown + student filename:
+            #    (a) frontmatter declares role: teacher -> TEACHER_SIGNAL_DETECTED;
+            #    (b) valid student frontmatter -> ALLOWED;
+            #    (c) plain student markdown without frontmatter -> ALLOWED;
+            #    (d) unclosed / malformed / nested frontmatter -> METADATA_UNVERIFIABLE.
             teacher_md = ws_dir / "L01_Frontmatter_Student.md"
             teacher_md.write_text("---\ntitle: Practice\nrole: teacher\n---\nEvaluate lim x->0 x.\n", encoding="utf-8")
+
+            valid_fm_md = ws_dir / "L01_ValidFrontmatter_Student.md"
+            valid_fm_md.write_text(
+                "---\ntitle: Limits Student Handout\naudience: student\n---\nEvaluate lim x->2 (x+2).\n",
+                encoding="utf-8",
+            )
+            plain_student_md = ws_dir / "L01_Plain_Student.md"
+            plain_student_md.write_text("# Limits Practice\nEvaluate lim x->2 (x+2).\n", encoding="utf-8")
+
+            unclosed_fm_md = ws_dir / "L01_UnclosedFrontmatter_Student.md"
+            unclosed_fm_md.write_text("---\ntitle: Practice\nrole: teacher\nEvaluate lim x->0 x.\n", encoding="utf-8")
+
+            nested_fm_md = ws_dir / "L01_NestedFrontmatter_Student.md"
+            nested_fm_md.write_text("---\nmeta:\n  role: teacher\n---\nEvaluate lim x->0 x.\n", encoding="utf-8")
+
+            unquoted_fm_md = ws_dir / "L01_BrokenQuoteFrontmatter_Student.md"
+            unquoted_fm_md.write_text('---\ntitle: "Unclosed quote\n---\nEvaluate lim x->0 x.\n', encoding="utf-8")
 
             # 7. Unverifiable documents: truncated PDF, encrypted PDF, dangling /Info ref, unsupported .bin.
             corrupt_pdf = ws_dir / "L01_Truncated_Student.pdf"
@@ -437,16 +458,21 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
             slots = load_all_schedules(cfg)
             slot_l01 = next(s for s in slots if s["lesson_id"] == "CALC1-L01")
 
-            # Valid synthetic student PDF passes grant & evaluation cleanly.
-            rec = grant_student_handout(
-                cfg,
-                course_id="CALC1",
-                lesson_id="CALC1-L01",
-                rel_path="courses/Calc1/worksheets/L01_MetaValid_Student.pdf",
-            )
-            self.assertEqual(rec["status"], "active")
-            v_ok = evaluate_student_handout_grant(cfg, course_id="CALC1", lesson_id="CALC1-L01", slot=slot_l01)
-            self.assertTrue(v_ok["allowed"])
+            # Valid synthetic student PDF & normal student Markdown (with and without valid frontmatter) pass cleanly.
+            for valid_rel in (
+                "courses/Calc1/worksheets/L01_MetaValid_Student.pdf",
+                "courses/Calc1/worksheets/L01_ValidFrontmatter_Student.md",
+                "courses/Calc1/worksheets/L01_Plain_Student.md",
+            ):
+                rec = grant_student_handout(
+                    cfg,
+                    course_id="CALC1",
+                    lesson_id="CALC1-L01",
+                    rel_path=valid_rel,
+                )
+                self.assertEqual(rec["status"], "active")
+                v_ok = evaluate_student_handout_grant(cfg, course_id="CALC1", lesson_id="CALC1-L01", slot=slot_l01)
+                self.assertTrue(v_ok["allowed"], f"expected allow for {valid_rel}")
 
             # Every teacher-metadata document MUST be rejected with TEACHER_SIGNAL_DETECTED.
             for fname in (
@@ -469,6 +495,9 @@ class TestStudentProjectionGrantsNegativeControls(unittest.TestCase):
                 "L01_Encrypted_Student.pdf",
                 "L01_DanglingInfo_Student.pdf",
                 "L01_Opaque_Student.bin",
+                "L01_UnclosedFrontmatter_Student.md",
+                "L01_NestedFrontmatter_Student.md",
+                "L01_BrokenQuoteFrontmatter_Student.md",
             ):
                 rel = f"courses/Calc1/worksheets/{fname}"
                 with self.assertRaises(GrantPolicyError, msg=f"expected METADATA_UNVERIFIABLE for {fname}") as ctx:
@@ -603,20 +632,33 @@ class TestStageServerAndDemoCli(unittest.TestCase):
                 self.assertEqual(_http_request(stage_port, "GET", s1_path_a)[0], 200)
                 self.assertEqual(_http_request(stage_port, "GET", s2_path_b)[0], 200)
 
-                # Session 1 switches A -> B: new B lease works, old A lease is IMMEDIATELY revoked,
-                # and Session 2's B lease continues working unaffected!
+                # Session 1 switches A -> B (seq=2), then an out-of-order stale seq=1 for A arrives:
+                # B remains active (200), old A lease is revoked (403), stale seq=1 is ignored!
                 c_s1b, _, raw_s1b = _http_request(
                     port,
                     "POST",
                     "/api/projection/session/select",
                     headers=same_origin,
-                    body=json.dumps({"session_id": s1_id, "deck_id": deck_b["deck_id"]}).encode("utf-8"),
+                    body=json.dumps({"session_id": s1_id, "deck_id": deck_b["deck_id"], "seq": 2}).encode("utf-8"),
                 )
                 self.assertEqual(c_s1b, 200)
                 s1_path_b = "/" + json.loads(raw_s1b)["stage_url"].split("/", 3)[3]
                 self.assertEqual(_http_request(stage_port, "GET", s1_path_b)[0], 200)
                 self.assertEqual(_http_request(stage_port, "GET", s1_path_a)[0], 403)
                 self.assertEqual(_http_request(stage_port, "GET", s2_path_b)[0], 200)
+
+                c_stale, _, raw_stale = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"session_id": s1_id, "deck_id": deck_a["deck_id"], "seq": 1}).encode("utf-8"),
+                )
+                self.assertEqual(c_stale, 200)
+                self.assertTrue(json.loads(raw_stale)["stale"])
+                self.assertIsNone(json.loads(raw_stale)["stage_url"])
+                self.assertEqual(_http_request(stage_port, "GET", s1_path_b)[0], 200)
+                self.assertEqual(_http_request(stage_port, "GET", s1_path_a)[0], 403)
 
                 # Clearing Session 1 revokes Session 1's B lease while leaving Session 2's lease intact.
                 c_s1_clr, _, _ = _http_request(

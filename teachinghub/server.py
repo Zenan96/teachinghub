@@ -708,10 +708,20 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             session_id = str(raw_sid).strip() if isinstance(raw_sid, str) and raw_sid.strip() else None
             raw_deck = body.get("deck_id")
             deck_id = str(raw_deck).strip() if isinstance(raw_deck, str) and raw_deck.strip() else None
+            raw_seq = body.get("seq")
+            seq: int | None = None
+            if raw_seq is not None:
+                if type(raw_seq) is not int or raw_seq < 0:
+                    self._send_json(400, {"ok": False, "error": "seq must be a non-negative integer"})
+                    return
+                seq = raw_seq
 
             if deck_id is None:
-                sid, _ = self.server.stage_server.sessions.select_deck(session_id, None)
-                self._send_json(200, {"ok": True, "session_id": sid, "deck_id": None, "stage_url": None})
+                sid, _, stale = self.server.stage_server.sessions.select_deck(session_id, None, seq=seq)
+                self._send_json(
+                    200,
+                    {"ok": True, "session_id": sid, "deck_id": None, "stage_url": None, "stale": stale},
+                )
                 return
 
             deck = self.server.stage_server.get_decks().get(deck_id)
@@ -719,7 +729,13 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"ok": False, "error": f"unknown deck_id: {deck_id}"})
                 return
 
-            sid, lease = self.server.stage_server.sessions.select_deck(session_id, deck)
+            sid, lease, stale = self.server.stage_server.sessions.select_deck(session_id, deck, seq=seq)
+            if stale:
+                self._send_json(
+                    200,
+                    {"ok": True, "session_id": sid, "deck_id": None, "stage_url": None, "stale": True},
+                )
+                return
             assert lease is not None
             stage_url = f"{stage_origin}/s/{lease.lease_token}/{deck.entry_rel}" if stage_origin else ""
             self._send_json(
@@ -729,6 +745,7 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                     "session_id": sid,
                     "deck_id": deck.deck_id,
                     "stage_url": stage_url,
+                    "stale": False,
                 },
             )
             return

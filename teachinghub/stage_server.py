@@ -107,6 +107,7 @@ class ActiveDeckLease:
     deck_id: str
     deck: RegisteredDeck
     updated_at: float
+    seq: int = 0
 
 
 class StageSessionRegistry:
@@ -115,6 +116,7 @@ class StageSessionRegistry:
     def __init__(self, *, max_sessions: int = 256, ttl_seconds: float = 86400.0) -> None:
         self._lock = threading.Lock()
         self._sessions: dict[str, ActiveDeckLease] = {}
+        self._session_seq: dict[str, int] = {}
         self._tokens: dict[str, str] = {}
         self._max_sessions = max(1, int(max_sessions))
         self._ttl_seconds = float(ttl_seconds)
@@ -127,6 +129,7 @@ class StageSessionRegistry:
         ]
         for sid in expired_sids:
             old = self._sessions.pop(sid, None)
+            self._session_seq.pop(sid, None)
             if old is not None:
                 self._tokens.pop(old.lease_token, None)
 
@@ -134,7 +137,12 @@ class StageSessionRegistry:
         self,
         session_id: str | None,
         deck: RegisteredDeck | None,
-    ) -> tuple[str, ActiveDeckLease | None]:
+        *,
+        seq: int | None = None,
+    ) -> tuple[str, ActiveDeckLease | None, bool]:
+        """Bind `session_id` to `deck`, revoking its prior lease. Returns `(sid, lease, stale)`."""
+        if seq is not None and (type(seq) is not int or seq < 0):
+            raise ValueError("seq must be a non-negative integer")
         now = time.monotonic()
         with self._lock:
             self._evict_expired_unlocked(now)
@@ -143,18 +151,25 @@ class StageSessionRegistry:
             else:
                 sid = secrets.token_hex(16)
 
+            if seq is not None:
+                last_seq = self._session_seq.get(sid, -1)
+                if seq <= last_seq:
+                    return sid, None, True
+                self._session_seq[sid] = seq
+
             # Immediately revoke any prior deck lease belonging to THIS session.
             prev = self._sessions.pop(sid, None)
             if prev is not None:
                 self._tokens.pop(prev.lease_token, None)
 
             if deck is None:
-                return sid, None
+                return sid, None, False
 
             # Enforce bounded session table by evicting oldest idle session if full.
             if len(self._sessions) >= self._max_sessions:
                 oldest_sid = min(self._sessions, key=lambda k: self._sessions[k].updated_at)
                 evicted = self._sessions.pop(oldest_sid, None)
+                self._session_seq.pop(oldest_sid, None)
                 if evicted is not None:
                     self._tokens.pop(evicted.lease_token, None)
 
@@ -165,10 +180,11 @@ class StageSessionRegistry:
                 deck_id=deck.deck_id,
                 deck=deck,
                 updated_at=now,
+                seq=seq if seq is not None else 0,
             )
             self._sessions[sid] = lease
             self._tokens[lease_token] = sid
-            return sid, lease
+            return sid, lease, False
 
     def lookup_lease(
         self,

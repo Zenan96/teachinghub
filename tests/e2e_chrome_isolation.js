@@ -151,6 +151,20 @@ async function launchChrome() {
 
   return {
     client,
+    debugPort,
+    async openSecondTab() {
+      const created = await client.send('Target.createTarget', { url: 'about:blank' });
+      const listRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+      const allTargets = await listRes.json();
+      const tab2Target = allTargets.find((t) => t.id === created.targetId);
+      assert.ok(tab2Target && tab2Target.webSocketDebuggerUrl, 'No second Chrome tab target found');
+      const client2 = new CDPClient(tab2Target.webSocketDebuggerUrl);
+      await client2.connect();
+      await client2.send('Page.enable');
+      await client2.send('Runtime.enable');
+      await client2.send('Log.enable');
+      return client2;
+    },
     async stop() {
       try {
         await client.send('Page.navigate', { url: 'about:blank' });
@@ -278,63 +292,105 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
     assert.ok(opsChecks.recentRows >= 1);
     assert.ok(opsChecks.qaRows >= 3);
 
-    // Navigate to Classroom Projection shell.
+    // Navigate to Classroom Projection shell in two independent Chrome windows/tabs.
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/projection`);
-    const projState = await chrome.client.evaluate(`(async () => {
-      for (let i = 0; i < 30; i++) {
-        const f = document.getElementById('stage-frame');
-        if (document.querySelectorAll('.lesson-item').length > 0 && f && f.getAttribute('src')) break;
-        await new Promise(r => setTimeout(r, 100));
-      }
-      const frame1 = document.getElementById('stage-frame');
-      const frame1Src = frame1 ? frame1.getAttribute('src') : '';
-      const frame1Sandbox = frame1 ? frame1.getAttribute('sandbox') : null;
-      const btnHandout = document.getElementById('btn-handout');
-      const calcL01Enabled = !btnHandout.disabled;
+    const tab2 = await chrome.openSecondTab();
+    try {
+      await navigateAndWait(tab2, `http://127.0.0.1:${hub.hubPort}/projection`);
+      // Wait for tab2 to authorize its initial Deck A lease.
+      const tab2Src = await tab2.evaluate(`(async () => {
+        for (let i = 0; i < 30; i++) {
+          const f = document.getElementById('stage-frame');
+          if (f && f.getAttribute('src')) return f.getAttribute('src');
+          await new Promise(r => setTimeout(r, 100));
+        }
+        return '';
+      })()`);
+      assert.ok(tab2Src.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
 
-      // Switch to PHYS1-L01 (Deck B) and verify new lease URL is minted.
-      const physBtn = Array.from(document.querySelectorAll('.lesson-item'))
-        .find(b => b.dataset.lessonId === 'PHYS1-L01');
-      if (physBtn) physBtn.click();
-      let frame2Src = '';
-      for (let i = 0; i < 30; i++) {
-        const f = document.getElementById('stage-frame');
-        const s = f ? f.getAttribute('src') : '';
-        if (s && s !== frame1Src) { frame2Src = s; break; }
-        await new Promise(r => setTimeout(r, 100));
-      }
+      // In tab1, wait for initial Deck A, then rapidly click A -> B with zero delay!
+      const projState = await chrome.client.evaluate(`(async () => {
+        for (let i = 0; i < 30; i++) {
+          const f = document.getElementById('stage-frame');
+          if (document.querySelectorAll('.lesson-item').length > 0 && f && f.getAttribute('src')) break;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        const frame1 = document.getElementById('stage-frame');
+        const frame1Src = frame1 ? frame1.getAttribute('src') : '';
+        const frame1Sandbox = frame1 ? frame1.getAttribute('sandbox') : null;
+        const btnHandout = document.getElementById('btn-handout');
+        const calcL01Enabled = !btnHandout.disabled;
 
-      // Switch to CALC1-L02 (no grant) and check handout button disables with GRANT_MISSING.
-      const l02Btn = Array.from(document.querySelectorAll('.lesson-item'))
-        .find(b => b.dataset.lessonId === 'CALC1-L02');
-      if (l02Btn) l02Btn.click();
-      await new Promise(r => setTimeout(r, 200));
-      return {
-        mode: document.getElementById('mode-badge').textContent,
-        lessonCount: document.querySelectorAll('.lesson-item').length,
-        hasPointer: Boolean(document.querySelector('.pointer')),
-        frame1Src,
-        frame2Src,
-        frameSandbox: frame1Sandbox,
-        calcL01Enabled,
-        calcL02Disabled: btnHandout.disabled,
-        calcL02Reason: document.getElementById('handout-reason').textContent
-      };
-    })()`);
+        // Rapid A -> B click back-to-back in the same tick!
+        const calcBtn = Array.from(document.querySelectorAll('.lesson-item'))
+          .find(b => b.dataset.lessonId === 'CALC1-L01');
+        const physBtn = Array.from(document.querySelectorAll('.lesson-item'))
+          .find(b => b.dataset.lessonId === 'PHYS1-L01');
+        if (calcBtn) calcBtn.click();
+        if (physBtn) physBtn.click();
 
-    assert.equal(projState.mode, 'static_only');
-    assert.ok(projState.lessonCount >= 4);
-    assert.equal(projState.hasPointer, true);
-    assert.ok(projState.frame1Src.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
-    assert.ok(projState.frame2Src.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
-    assert.notEqual(projState.frame1Src, projState.frame2Src);
-    // Verify superseded Deck A and Deck B leases are revoked after switching to CALC1-L02 (no deck).
-    assert.equal((await fetch(projState.frame1Src)).status, 403);
-    assert.equal((await fetch(projState.frame2Src)).status, 403);
-    assert.equal(projState.frameSandbox, '');
-    assert.equal(projState.calcL01Enabled, true);
-    assert.equal(projState.calcL02Disabled, true);
-    assert.equal(projState.calcL02Reason, 'GRANT_MISSING');
+        let frame2Src = '';
+        for (let i = 0; i < 30; i++) {
+          const f = document.getElementById('stage-frame');
+          const s = f ? f.getAttribute('src') : '';
+          if (s && s !== frame1Src) { frame2Src = s; break; }
+          await new Promise(r => setTimeout(r, 100));
+        }
+        // Let any queued requests settle, then capture final iframe src.
+        await new Promise(r => setTimeout(r, 250));
+        const settledSrc = document.getElementById('stage-frame')
+          ? document.getElementById('stage-frame').getAttribute('src')
+          : '';
+        return {
+          mode: document.getElementById('mode-badge').textContent,
+          lessonCount: document.querySelectorAll('.lesson-item').length,
+          hasPointer: Boolean(document.querySelector('.pointer')),
+          frame1Src,
+          frame2Src,
+          settledSrc,
+          frameSandbox: frame1Sandbox,
+          calcL01Enabled
+        };
+      })()`);
+
+      assert.equal(projState.mode, 'static_only');
+      assert.ok(projState.lessonCount >= 4);
+      assert.equal(projState.hasPointer, true);
+      assert.ok(projState.frame1Src.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
+      assert.ok(projState.settledSrc.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
+      assert.notEqual(projState.frame1Src, projState.settledSrc);
+      assert.notEqual(projState.settledSrc, tab2Src);
+      // Tab 1 now retains ONLY Deck B (200); Tab 1's old Deck A lease is revoked (403);
+      // Tab 2's independent Deck A lease STILL works (200)!
+      const settledResp = await fetch(projState.settledSrc);
+      assert.equal(settledResp.status, 200);
+      assert.ok((await settledResp.text()).includes('Kinematics'));
+      assert.equal((await fetch(projState.frame1Src)).status, 403);
+      const tab2Resp = await fetch(tab2Src);
+      assert.equal(tab2Resp.status, 200);
+      assert.ok((await tab2Resp.text()).includes('Limits'));
+
+      // Switching Tab 1 to CALC1-L02 (no grant, no deck) disables handout button & revokes B lease,
+      // while Tab 2 still stays unaffected!
+      const l02State = await chrome.client.evaluate(`(async () => {
+        const l02Btn = Array.from(document.querySelectorAll('.lesson-item'))
+          .find(b => b.dataset.lessonId === 'CALC1-L02');
+        if (l02Btn) l02Btn.click();
+        await new Promise(r => setTimeout(r, 250));
+        return {
+          disabled: document.getElementById('btn-handout').disabled,
+          reason: document.getElementById('handout-reason').textContent
+        };
+      })()`);
+      assert.equal(l02State.disabled, true);
+      assert.equal(l02State.reason, 'GRANT_MISSING');
+      assert.equal((await fetch(projState.settledSrc)).status, 403);
+      assert.equal((await fetch(tab2Src)).status, 200);
+      assert.equal(projState.frameSandbox, '');
+      assert.equal(projState.calcL01Enabled, true);
+    } finally {
+      await tab2.close();
+    }
 
     assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in demo E2E, got: ${pageErrors.join('; ')}`);
   } finally {

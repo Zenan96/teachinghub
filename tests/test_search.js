@@ -297,3 +297,82 @@ test('projection_shell.html scripts parse cleanly and postMessage whitelist acce
   assert.equal(parse({ type: 'stage:state', slideIndex: '0', totalSlides: 1, paused: false }), null);
   assert.equal(parse({ type: 'stage:state', slideIndex: 0, totalSlides: 1, paused: 'false' }), null);
 });
+
+test('projection_shell session controller establishes one unique session, serializes rapid A->B, and ignores stale responses', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(
+    path.join(__dirname, '..', 'teachinghub', 'web', 'projection_shell.html'),
+    'utf8'
+  );
+  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+
+  const noopEl = () => ({
+    textContent: '',
+    innerHTML: '',
+    disabled: false,
+    title: '',
+    className: '',
+    dataset: {},
+    querySelectorAll: () => [],
+    appendChild() {}
+  });
+  const win = { addEventListener() {}, matchMedia: () => ({ matches: false }), open() {} };
+  const sandbox = {
+    window: win,
+    document: {
+      documentElement: { setAttribute() {} },
+      getElementById: () => noopEl(),
+      createElement: () => ({ setAttribute() {} })
+    },
+    localStorage: { getItem: () => 'auto' },
+    fetch: () => new Promise(() => {})
+  };
+  vm.runInNewContext(matches[matches.length - 1][1], sandbox);
+
+  const calls = [];
+  let minted = 0;
+  const fakeServer = async (payload) => {
+    calls.push({ ...payload });
+    await new Promise((r) => setTimeout(r, payload.deck_id === 'DECK_A' ? 25 : 5));
+    const sid = payload.session_id || `0000000000000000000000000000000${++minted}`;
+    // Deliberately return a spoofed session_id on DECK_A to prove stale response cannot mutate sessionId.
+    const returnedSid = payload.deck_id === 'DECK_A' ? 'ffffffffffffffffffffffffffffffff' : sid;
+    return {
+      ok: true,
+      session_id: returnedSid,
+      deck_id: payload.deck_id,
+      stage_url: payload.deck_id ? `http://127.0.0.1:9999/s/tok_${payload.deck_id}/deck.html` : null,
+      stale: false
+    };
+  };
+
+  const ctrl1 = win.TeachingHubProjectionShell.createSessionController(fakeServer);
+  const ctrl2 = win.TeachingHubProjectionShell.createSessionController(fakeServer);
+
+  // Fire rapid A -> B on window 1 BEFORE session handshake completes!
+  const pA = ctrl1.selectDeck('DECK_A');
+  const pB = ctrl1.selectDeck('DECK_B');
+  const pW2 = ctrl2.selectDeck('DECK_A');
+
+  const [resA, resB, resW2] = await Promise.all([pA, pB, pW2]);
+
+  // Window 1 established exactly ONE session (sid1), never overwritten by DECK_A response.
+  const sid1 = ctrl1.getSessionId();
+  const sid2 = ctrl2.getSessionId();
+  assert.notEqual(sid1, sid2);
+  assert.equal(sid1, '00000000000000000000000000000001');
+  assert.equal(resA.isLatest, false);
+  assert.equal(resB.isLatest, true);
+  assert.equal(resB.sessionId, sid1);
+  assert.equal(resW2.isLatest, true);
+  assert.equal(resW2.sessionId, sid2);
+
+  // Verify window 1's DECK_A and DECK_B calls both carried sid1 in strict seq order (1 then 2).
+  const w1DeckCalls = calls.filter((c) => c.session_id === sid1 && c.deck_id !== null);
+  assert.deepEqual(
+    w1DeckCalls.map((c) => [c.deck_id, c.seq]),
+    [['DECK_A', 1], ['DECK_B', 2]]
+  );
+});

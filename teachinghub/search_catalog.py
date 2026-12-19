@@ -444,30 +444,61 @@ def _extract_text_metadata(path: Path, ext: str) -> dict[str, str]:
         raise MetadataUnverifiableError(f"text document not valid UTF-8: {exc}") from exc
 
     metadata: dict[str, str] = {}
-    # YAML frontmatter (`--- ... ---`)
-    if text.startswith("---\n") or text.startswith("---\r\n"):
-        lines = text.splitlines()
+    cleaned_text = text.removeprefix("\ufeff")
+    lines = cleaned_text.splitlines()
+    # YAML frontmatter (`--- ... ---`): if a frontmatter opener appears at the start,
+    # it MUST close cleanly and parse completely; otherwise fail closed!
+    if lines and lines[0].strip() == "---":
         end_idx = None
-        for idx in range(1, min(len(lines), 100)):
-            if lines[idx].strip() == "---":
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() in {"---", "..."}:
                 end_idx = idx
                 break
-        if end_idx is not None:
-            for line in lines[1:end_idx]:
-                if ":" in line:
-                    k, _, v = line.partition(":")
-                    if k.strip():
-                        metadata[k.strip()] = v.strip().strip("\"'")
+        if end_idx is None:
+            raise MetadataUnverifiableError(
+                "unterminated YAML frontmatter header cannot be verified"
+            )
+        for line_no, raw_line in enumerate(lines[1:end_idx], start=2):
+            stripped = raw_line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if raw_line[0] in {" ", "\t"} or ":" not in raw_line:
+                raise MetadataUnverifiableError(
+                    f"unsupported or malformed frontmatter syntax at line {line_no}"
+                )
+            k_raw, _, v_raw = raw_line.partition(":")
+            key = k_raw.strip()
+            if not key or not re.fullmatch(r"[A-Za-z0-9_.-]+", key):
+                raise MetadataUnverifiableError(
+                    f"invalid frontmatter key at line {line_no}"
+                )
+            val = v_raw.strip()
+            if not val:
+                raise MetadataUnverifiableError(
+                    f"empty or multi-line frontmatter value at line {line_no} cannot be safely verified"
+                )
+            if val[0] in {'"', "'"}:
+                quote = val[0]
+                if len(val) < 2 or val[-1] != quote:
+                    raise MetadataUnverifiableError(
+                        f"unterminated quoted frontmatter value at line {line_no}"
+                    )
+                val = val[1:-1].strip()
+            elif val in {"|", ">", "|-", ">-", "|+", ">+"} or val.startswith(("[", "{")):
+                raise MetadataUnverifiableError(
+                    f"complex structured frontmatter value at line {line_no} cannot be safely verified"
+                )
+            metadata[key] = val
 
     if ext == "tex":
         for cmd in ("title", "author", "subject", "keywords"):
-            m = re.search(rf"\\{cmd}\s*\{{([^}}]+)\}}", text)
+            m = re.search(rf"\\{cmd}\s*\{{([^}}]+)\}}", cleaned_text)
             if m:
                 metadata[cmd] = m.group(1).strip()
 
     for m in re.finditer(
         r"(?mi)^(?:%|#|<!--)\s*(audience|role|edition|title|subject)\s*:\s*([^-\r\n>]+)",
-        text[:4096],
+        cleaned_text[:4096],
     ):
         metadata[m.group(1).strip().lower()] = m.group(2).strip()
     return metadata

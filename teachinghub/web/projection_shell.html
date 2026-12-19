@@ -113,14 +113,86 @@ button:disabled{opacity:.48;cursor:not-allowed}
     };
   }
 
+  function createSessionController(postSelect) {
+    let sessionId = null;
+    let sessionPromise = null;
+    let latestSeq = 0;
+    let queue = Promise.resolve();
+
+    function ensureSession() {
+      if (sessionId) return Promise.resolve(sessionId);
+      if (!sessionPromise) {
+        sessionPromise = Promise.resolve()
+          .then(() => postSelect({ session_id: null, deck_id: null, seq: 0 }))
+          .then((data) => {
+            if (!data || !data.session_id) {
+              throw new Error('Failed to establish projection session');
+            }
+            if (!sessionId) {
+              sessionId = data.session_id;
+            }
+            return sessionId;
+          })
+          .catch((err) => {
+            sessionPromise = null;
+            throw err;
+          });
+      }
+      return sessionPromise;
+    }
+
+    function selectDeck(deckId) {
+      const reqSeq = ++latestSeq;
+      const run = queue.then(async () => {
+        const sid = await ensureSession();
+        const data = await postSelect({
+          session_id: sid,
+          deck_id: deckId || null,
+          seq: reqSeq
+        });
+        // Never overwrite the established window sessionId with any response.
+        return {
+          reqSeq,
+          isLatest: reqSeq === latestSeq && !data.stale,
+          sessionId: sid,
+          data
+        };
+      });
+      queue = run.then(() => {}, () => {});
+      return run;
+    }
+
+    return {
+      ensureSession,
+      selectDeck,
+      getSessionId: () => sessionId,
+      getLatestSeq: () => latestSeq
+    };
+  }
+
   window.TeachingHubProjectionShell = {
-    parseWhitelistedStageMessage
+    parseWhitelistedStageMessage,
+    createSessionController
   };
+
+  async function postSessionSelect(payload) {
+    const res = await fetch('/api/projection/session/select', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || ('HTTP ' + res.status));
+    }
+    return data;
+  }
+
+  const sessionController = createSessionController(postSessionSelect);
 
   const state = {
     catalog: null,
-    sessionId: null,
-    selectSeq: 0,
     selectedKey: '',
     selectedDeckId: '',
     stageState: null
@@ -157,34 +229,17 @@ button:disabled{opacity:.48;cursor:not-allowed}
     }
   });
 
-  async function requestSessionDeckLease(deckId) {
-    const res = await fetch('/api/projection/session/select', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        session_id: state.sessionId,
-        deck_id: deckId || null
-      })
-    });
-    const data = await res.json();
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || ('HTTP ' + res.status));
-    }
-    state.sessionId = data.session_id || state.sessionId;
-    return data;
-  }
-
   async function mountStageIframe(deck) {
-    const reqSeq = ++state.selectSeq;
     const host = document.getElementById('stage-host');
     const stateBadge = document.getElementById('stage-state-badge');
     state.stageState = null;
     if (stateBadge) stateBadge.textContent = '—';
 
+    const expectedSeq = sessionController.getLatestSeq() + 1;
     try {
-      const lease = await requestSessionDeckLease(deck ? deck.deck_id : null);
-      if (reqSeq !== state.selectSeq) return;
+      const outcome = await sessionController.selectDeck(deck ? deck.deck_id : null);
+      if (!outcome.isLatest) return;
+      const lease = outcome.data;
       if (!deck || !lease.stage_url) {
         host.innerHTML = '<div class="empty-stage">No projection deck linked to this lesson.</div>';
         return;
@@ -200,7 +255,7 @@ button:disabled{opacity:.48;cursor:not-allowed}
       host.innerHTML = '';
       host.appendChild(iframe);
     } catch (err) {
-      if (reqSeq !== state.selectSeq) return;
+      if (expectedSeq !== sessionController.getLatestSeq()) return;
       host.innerHTML = '<div class="empty-stage">Failed to authorize stage deck: ' + esc(err.message) + '</div>';
     }
   }
@@ -306,7 +361,10 @@ button:disabled{opacity:.48;cursor:not-allowed}
   }
 
   async function init() {
-    const res = await fetch('/api/projection/catalog', { credentials: 'same-origin' });
+    const [res] = await Promise.all([
+      fetch('/api/projection/catalog', { credentials: 'same-origin' }),
+      sessionController.ensureSession()
+    ]);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const catalog = await res.json();
     state.catalog = catalog;
