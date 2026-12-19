@@ -722,3 +722,202 @@ test('index.html local civil date fixes positive/negative timezone week rollover
     assert.deepEqual(ny, { today: '2026-12-20', weekStart: '2026-12-14' });
   }
 });
+
+test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild while keeping unaffected slots operable', async () => {
+  const win = loadIndexAppInVm();
+  const modalApi = win.TeachingHubLessonModal;
+  assert.equal(typeof modalApi.isLessonEntryDriftedFromSlot, 'function');
+
+  function makeHarness(initialSlot) {
+    const header = {
+      '#modal-lesson-meta': { textContent: `${initialSlot.course_id} · ${initialSlot.date} · ${initialSlot.period}` },
+      '#modal-lesson-title': { textContent: initialSlot.title },
+      '#modal-lesson-id-meta': {
+        textContent: `course_id=${initialSlot.course_id} · lesson_id=${initialSlot.lesson_id} (${initialSlot.lesson_id_source})`
+      }
+    };
+    const buttons = {};
+    const box = {
+      dataset: {},
+      _html: '',
+      set innerHTML(val) {
+        this._html = val;
+        buttons['#btn-grant-handout'] = val.includes('id="btn-grant-handout"')
+          ? { disabled: false, onclick: null }
+          : null;
+        buttons['#btn-revoke-handout'] = val.includes('id="btn-revoke-handout"')
+          ? { disabled: false, onclick: null }
+          : null;
+        const selMatch = val.match(/<option value="([^"]+)"/);
+        buttons['#grant-file-sel'] = selMatch ? { value: selMatch[1] } : null;
+      },
+      get innerHTML() { return this._html; },
+      querySelector(sel) { return buttons[sel] || null; }
+    };
+    const modal = { querySelector(sel) { return header[sel] || null; } };
+    return { header, box, modal };
+  }
+
+  const staleSlot = {
+    course_id: 'CALC1',
+    lesson_id: 'CALC1@2026-09-09@P1',
+    lesson_id_source: 'slot_derived',
+    lesson_content_sha256: 'aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111',
+    date: '2026-09-09',
+    period: 'P1',
+    title: 'Limits Practice Slot',
+    kind: 'lesson'
+  };
+  const liveSwappedEntry = {
+    course_id: 'CALC1',
+    course_name: 'Calculus I',
+    lesson_id: 'CALC1@2026-09-09@P1',
+    lesson_id_source: 'slot_derived',
+    lesson_content_sha256: 'bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222',
+    date: '2026-09-09',
+    period: 'P1',
+    title: 'Derivatives Slot',
+    kind: 'lesson',
+    handout_grant: { allowed: false, reason_code: 'STALE_SLOT_CONTENT_DRIFT', reason: 'Swapped on disk' },
+    student_candidates: [{ rel: 'courses/Calc1/worksheets/L01_Limits_Student.pdf', name: 'L01_Limits_Student.pdf' }]
+  };
+  const unaffectedSlot = {
+    course_id: 'CALC1',
+    lesson_id: 'CALC1-L01',
+    lesson_id_source: 'explicit',
+    lesson_content_sha256: 'cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333',
+    date: '2026-09-07',
+    period: 'P1',
+    title: 'Limits Intro',
+    kind: 'lesson'
+  };
+  const unaffectedEntry = {
+    ...unaffectedSlot,
+    course_name: 'Calculus I',
+    handout_grant: { allowed: false, reason_code: 'GRANT_MISSING', reason: 'Not granted yet' },
+    student_candidates: [{ rel: 'courses/Calc1/worksheets/L01_Limits_Student.pdf', name: 'L01_Limits_Student.pdf' }]
+  };
+
+  // A: Same-ID swapped slot with stale index and STALE_SLOT_CONTENT_DRIFT ->
+  //    header syncs to live title AND grant action is blocked (never old title + live grant button).
+  {
+    const ctrl = modalApi.createLessonModalController();
+    const { header, box, modal } = makeHarness(staleSlot);
+    const tok = ctrl.open(staleSlot.course_id, staleSlot.lesson_id);
+    const posted = [];
+    const ok = await modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tok, box, slot: staleSlot, modal,
+      loadCatalog: async () => ({
+        ok: true,
+        schedule_stale: true,
+        schedule_error: null,
+        lessons: [unaffectedEntry, liveSwappedEntry]
+      }),
+      postGrant: async (p) => { posted.push(p); },
+      postRevoke: async () => {},
+      onReload: () => {},
+      onToast: () => {},
+      translate: (k) => k
+    });
+    assert.equal(ok, true);
+    assert.equal(header['#modal-lesson-title'].textContent, 'Derivatives Slot');
+    assert.equal(box.querySelector('#btn-grant-handout'), null);
+    assert.ok(box.innerHTML.includes('STALE_SLOT_CONTENT_DRIFT'));
+    assert.ok(box.innerHTML.includes('calendar.schedule_stale_hint'));
+    assert.equal(posted.length, 0);
+  }
+
+  // B: Same-ID swapped slot with no prior grant (GRANT_MISSING) before rebuild -> still blocked.
+  {
+    const ctrl = modalApi.createLessonModalController();
+    const { header, box, modal } = makeHarness(staleSlot);
+    const tok = ctrl.open(staleSlot.course_id, staleSlot.lesson_id);
+    const ok = await modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tok, box, slot: staleSlot, modal,
+      loadCatalog: async () => ({
+        ok: true,
+        schedule_stale: true,
+        schedule_error: null,
+        lessons: [{
+          ...liveSwappedEntry,
+          handout_grant: { allowed: false, reason_code: 'GRANT_MISSING', reason: 'No grant' }
+        }]
+      }),
+      postGrant: async () => { assert.fail('must not post grant on drifted slot'); },
+      postRevoke: async () => {},
+      onReload: () => {},
+      onToast: () => {},
+      translate: (k) => k
+    });
+    assert.equal(ok, true);
+    assert.equal(header['#modal-lesson-title'].textContent, 'Derivatives Slot');
+    assert.equal(box.querySelector('#btn-grant-handout'), null);
+    assert.ok(box.innerHTML.includes('SCHEDULE_CHANGED_REBUILD_REQUIRED'));
+  }
+
+  // C: Unaffected slot while another slot makes schedule_stale=true -> remains operable.
+  {
+    const ctrl = modalApi.createLessonModalController();
+    const { header, box, modal } = makeHarness(unaffectedSlot);
+    const tok = ctrl.open(unaffectedSlot.course_id, unaffectedSlot.lesson_id);
+    const ok = await modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tok, box, slot: unaffectedSlot, modal,
+      loadCatalog: async () => ({
+        ok: true,
+        schedule_stale: true,
+        schedule_error: null,
+        lessons: [unaffectedEntry, liveSwappedEntry]
+      }),
+      postGrant: async () => {},
+      postRevoke: async () => {},
+      onReload: () => {},
+      onToast: () => {},
+      translate: (k) => k
+    });
+    assert.equal(ok, true);
+    assert.equal(header['#modal-lesson-title'].textContent, 'Limits Intro');
+    assert.ok(box.querySelector('#btn-grant-handout'));
+  }
+
+  // D: After rebuild, snapshot slot matches live entry -> new title + grant button restored cleanly.
+  {
+    const rebuiltSlot = {
+      ...staleSlot,
+      title: liveSwappedEntry.title,
+      lesson_content_sha256: liveSwappedEntry.lesson_content_sha256
+    };
+    const ctrl = modalApi.createLessonModalController();
+    const { header, box, modal } = makeHarness(rebuiltSlot);
+    const tok = ctrl.open(rebuiltSlot.course_id, rebuiltSlot.lesson_id);
+    const posted = [];
+    const ok = await modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tok, box, slot: rebuiltSlot, modal,
+      loadCatalog: async () => ({
+        ok: true,
+        schedule_stale: false,
+        schedule_error: null,
+        lessons: [{
+          ...liveSwappedEntry,
+          handout_grant: { allowed: false, reason_code: 'GRANT_MISSING', reason: 'No grant' }
+        }]
+      }),
+      postGrant: async (p) => { posted.push(p); },
+      postRevoke: async () => {},
+      onReload: () => {},
+      onToast: () => {},
+      translate: (k) => k
+    });
+    assert.equal(ok, true);
+    assert.equal(header['#modal-lesson-title'].textContent, 'Derivatives Slot');
+    assert.ok(box.querySelector('#btn-grant-handout'));
+    await box.querySelector('#btn-grant-handout').onclick();
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(posted)),
+      [{
+        course_id: 'CALC1',
+        lesson_id: 'CALC1@2026-09-09@P1',
+        rel_path: 'courses/Calc1/worksheets/L01_Limits_Student.pdf'
+      }]
+    );
+  }
+});

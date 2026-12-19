@@ -531,10 +531,35 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     }
   }
 
+  function isLessonEntryDriftedFromSlot(slot, entry) {
+    if (!slot || !entry) return false;
+    if (
+      slot.lesson_content_sha256 &&
+      entry.lesson_content_sha256 &&
+      slot.lesson_content_sha256 !== entry.lesson_content_sha256
+    ) {
+      return true;
+    }
+    const keys = ['title', 'date', 'period', 'kind', 'lesson_id_source'];
+    for (const k of keys) {
+      const a = slot[k];
+      const b = entry[k];
+      if (a === undefined || a === null || b === undefined || b === null) continue;
+      if (k === 'period') {
+        if (String(a || '') !== String(b || '')) return true;
+      } else if (String(a) !== String(b)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function loadLessonGrantIntoBox(opts) {
     const modalCtrl = opts.modalCtrl;
     const token = opts.token;
     const box = opts.box;
+    const slot = opts.slot || null;
+    const modal = opts.modal || null;
     const loadCatalog = opts.loadCatalog;
     const postGrant = opts.postGrant;
     const postRevoke = opts.postRevoke;
@@ -564,14 +589,45 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
           (l) => l.course_id === token.courseId && l.lesson_id === token.lessonId
         );
         const scheduleStale = Boolean(cat.schedule_stale);
-        const g = (!entry && scheduleStale)
+        const scheduleError = Boolean(cat.schedule_error);
+        const slotDrifted = Boolean(slot && entry && isLessonEntryDriftedFromSlot(slot, entry));
+        const slotMissing = Boolean(!entry && scheduleStale);
+        const grantBlocked = scheduleError || slotMissing || slotDrifted;
+        if (slotDrifted && modal) {
+          const metaEl = modal.querySelector('#modal-lesson-meta');
+          if (metaEl) {
+            metaEl.textContent =
+              (entry.course_name || entry.course_id) + ' · ' + entry.date + (entry.period ? ' · ' + entry.period : '');
+          }
+          const titleEl = modal.querySelector('#modal-lesson-title');
+          if (titleEl) {
+            titleEl.textContent = entry.title || '';
+          }
+          const idMetaEl = modal.querySelector('#modal-lesson-id-meta');
+          if (idMetaEl) {
+            idMetaEl.textContent =
+              'course_id=' + entry.course_id + ' · lesson_id=' + entry.lesson_id + ' (' + entry.lesson_id_source + ')';
+          }
+        }
+        const entryGrant = entry && entry.handout_grant;
+        const g = slotMissing
           ? {
               allowed: false,
               reason_code: 'SCHEDULE_CHANGED_REBUILD_REQUIRED',
               reason: translate('calendar.grant_rebuild_hint')
             }
-          : ((entry && entry.handout_grant) || { allowed: false, reason_code: 'GRANT_MISSING', reason: '' });
-        const cands = (!entry && scheduleStale) ? [] : ((entry && entry.student_candidates) || []);
+          : slotDrifted
+            ? (
+                entryGrant && !entryGrant.allowed && entryGrant.reason_code && entryGrant.reason_code !== 'GRANT_MISSING'
+                  ? entryGrant
+                  : {
+                      allowed: false,
+                      reason_code: 'SCHEDULE_CHANGED_REBUILD_REQUIRED',
+                      reason: translate('calendar.grant_rebuild_hint')
+                    }
+              )
+            : (entryGrant || { allowed: false, reason_code: 'GRANT_MISSING', reason: '' });
+        const cands = grantBlocked ? [] : ((entry && entry.student_candidates) || []);
         const dataAttrs =
           ' data-modal-seq="' + esc(token.seq) + '"' +
           ' data-course-id="' + esc(token.courseId) + '"' +
@@ -650,6 +706,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
 
   window.TeachingHubLessonModal = {
     createLessonModalController,
+    isLessonEntryDriftedFromSlot,
     loadLessonGrantIntoBox
   };
 
@@ -697,9 +754,9 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     modal.innerHTML =
       '<div class="modal-head">' +
         '<div>' +
-          '<div class="muted">' + esc(course ? course.name : slot.course_id) + ' · ' + esc(slot.date) + (slot.period ? ' · ' + esc(slot.period) : '') + '</div>' +
-          '<h2>' + esc(slot.title) + '</h2>' +
-          '<div class="muted mono">course_id=' + esc(slot.course_id) + ' · lesson_id=' + esc(slot.lesson_id) + ' (' + esc(slot.lesson_id_source) + ')</div>' +
+          '<div class="muted" id="modal-lesson-meta">' + esc(course ? course.name : slot.course_id) + ' · ' + esc(slot.date) + (slot.period ? ' · ' + esc(slot.period) : '') + '</div>' +
+          '<h2 id="modal-lesson-title">' + esc(slot.title) + '</h2>' +
+          '<div class="muted mono" id="modal-lesson-id-meta">course_id=' + esc(slot.course_id) + ' · lesson_id=' + esc(slot.lesson_id) + ' (' + esc(slot.lesson_id_source) + ')</div>' +
         '</div>' +
         '<button type="button" id="modal-close">' + esc(t('common.close')) + '</button>' +
       '</div>' +
@@ -787,6 +844,8 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
       modalCtrl: lessonModalCtrl,
       token: modalToken,
       box: modal.querySelector('#lesson-grant-box'),
+      slot,
+      modal,
       loadCatalog: () => apiGet('/api/projection/catalog'),
       postGrant: (payload) => apiPost('/api/projection/grant', payload),
       postRevoke: (payload) => apiPost('/api/projection/revoke', payload),

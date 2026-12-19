@@ -1087,6 +1087,8 @@ class TestStageServerAndDemoCli(unittest.TestCase):
                 )
                 self.assertFalse(entry1["handout_grant"]["allowed"])
                 self.assertEqual(entry1["handout_grant"]["reason_code"], "STALE_SLOT_CONTENT_DRIFT")
+                self.assertEqual(entry1["title"], "Derivatives Slot")
+                self.assertNotEqual(entry1["lesson_content_sha256"], entry0["lesson_content_sha256"])
             finally:
                 server.shutdown()
                 server.server_close()

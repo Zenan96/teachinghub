@@ -556,6 +556,7 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         "course_color": c_obj.color if c_obj else "#2C5D82",
                         "lesson_id": lid,
                         "lesson_id_source": slot["lesson_id_source"],
+                        "lesson_content_sha256": slot["lesson_content_sha256"],
                         "date": slot["date"],
                         "period": slot.get("period", ""),
                         "title": slot["title"],
