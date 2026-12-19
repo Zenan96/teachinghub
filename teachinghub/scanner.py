@@ -121,9 +121,15 @@ def _match_lesson_id(
     course_slots: list[dict[str, Any]],
 ) -> str | None:
     hay = f"{rel_path} {name}".lower()
-    for slot in course_slots:
+    explicit_slots = sorted(
+        (s for s in course_slots if s["lesson_id_source"] == "explicit"),
+        key=lambda s: len(s["lesson_id"]),
+        reverse=True,
+    )
+    for slot in explicit_slots:
         lid = slot["lesson_id"]
-        if slot["lesson_id_source"] == "explicit" and lid.lower() in hay:
+        pattern = r"(?<![a-z0-9])" + re.escape(lid.lower()) + r"(?![a-z0-9])"
+        if re.search(pattern, hay):
             return lid
     if topics:
         topic_set = {t.lower() for t in topics}

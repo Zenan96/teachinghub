@@ -564,6 +564,69 @@ class TestCoreEngine(unittest.TestCase):
             with self.assertRaises(ScheduleAdapterError):
                 read_xlsx_rows(p_fake_leap)
 
+    def test_explicit_lesson_id_boundary_matching_independent_of_schedule_order(self) -> None:
+        from teachinghub.scanner import _match_lesson_id
+
+        base_slots = [
+            {"lesson_id": "L1", "lesson_id_source": "explicit", "date": "2026-09-01", "topics": []},
+            {"lesson_id": "L10", "lesson_id_source": "explicit", "date": "2026-09-02", "topics": []},
+            {"lesson_id": "L11", "lesson_id_source": "explicit", "date": "2026-09-03", "topics": []},
+            {"lesson_id": "L100", "lesson_id_source": "explicit", "date": "2026-09-04", "topics": []},
+        ]
+        cases = [
+            ("courses/Calc1/L1_notes.pdf", "L1_notes.pdf", "L1"),
+            ("courses/Calc1/unit_L10_ws.pdf", "unit_L10_ws.pdf", "L10"),
+            ("courses/Calc1/L11-guide.pdf", "L11-guide.pdf", "L11"),
+            ("courses/Calc1/L100_Student.md", "L100_Student.md", "L100"),
+            ("courses/Calc1/XL1_extra.pdf", "XL1_extra.pdf", None),
+        ]
+        for ordered in (base_slots, list(reversed(base_slots))):
+            for rel_path, name, expected in cases:
+                self.assertEqual(
+                    _match_lesson_id(rel_path, name, [], ordered),
+                    expected,
+                    f"failed for {name} with order={[s['lesson_id'] for s in ordered]}",
+                )
+
+    def test_recent_does_not_fold_distinct_units_or_dirs_while_folding_same_series(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp))
+            calc = ws / "courses" / "Calc1"
+            (calc / "U1").mkdir()
+            (calc / "U2").mkdir()
+            (calc / "U1" / "Worksheet.md").write_text("unit 1 worksheet", encoding="utf-8")
+            (calc / "U2" / "Worksheet.md").write_text("unit 2 worksheet", encoding="utf-8")
+            (calc / "U1" / "Guide_v1.md").write_text("guide v1", encoding="utf-8")
+            (calc / "U1" / "Guide_v2.md").write_text("guide v2", encoding="utf-8")
+            (calc / "FolderA").mkdir()
+            (calc / "FolderB").mkdir()
+            (calc / "FolderA" / "Overview.md").write_text("folder a", encoding="utf-8")
+            (calc / "FolderB" / "Overview.md").write_text("folder b", encoding="utf-8")
+
+            cfg = load_config(ws)
+            index = build_index_payload(cfg)
+
+            ws_recent = build_recent_view(index, days=30, course="CALC1", query="Worksheet.md")
+            ws_rels = sorted(i["rel"] for i in ws_recent["items"])
+            self.assertEqual(
+                ws_rels,
+                ["courses/Calc1/U1/Worksheet.md", "courses/Calc1/U2/Worksheet.md"],
+            )
+            self.assertTrue(all(i["history_count"] == 0 for i in ws_recent["items"]))
+
+            guide_recent = build_recent_view(index, days=30, course="CALC1", query="Guide")
+            self.assertEqual(len(guide_recent["items"]), 1)
+            self.assertEqual(guide_recent["items"][0]["name"], "Guide_v2.md")
+            self.assertEqual(guide_recent["items"][0]["history_count"], 1)
+            self.assertEqual(guide_recent["items"][0]["history"][0]["name"], "Guide_v1.md")
+
+            dir_recent = build_recent_view(index, days=30, course="CALC1", query="Overview.md")
+            self.assertEqual(
+                sorted(i["rel"] for i in dir_recent["items"]),
+                ["courses/Calc1/FolderA/Overview.md", "courses/Calc1/FolderB/Overview.md"],
+            )
+            self.assertTrue(all(i["history_count"] == 0 for i in dir_recent["items"]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 """Recent materials & collapsed booklet version aggregator."""
 from __future__ import annotations
 
+import posixpath
 import re
 import time
 from typing import Any
@@ -23,7 +24,12 @@ def _collapse_key(doc: dict[str, Any]) -> str:
     booklet = doc.get("booklet")
     if isinstance(booklet, dict) and booklet.get("group_key"):
         return str(booklet["group_key"]) + ":" + str(doc.get("audience") or "unknown")
-    return f"{doc.get('course')}:{doc.get('kind')}:{doc.get('audience')}:{_normalize_stem(doc.get('name', ''))}"
+    units = doc.get("units") or []
+    if units:
+        scope = "u:" + ",".join(str(u) for u in sorted(units))
+    else:
+        scope = "d:" + posixpath.dirname(str(doc.get("rel") or "")).lower()
+    return f"{doc.get('course')}:{doc.get('kind')}:{doc.get('audience')}:{_normalize_stem(doc.get('name', ''))}|{scope}"
 
 
 def build_recent_view(
