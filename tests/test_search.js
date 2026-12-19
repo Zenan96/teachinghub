@@ -1101,3 +1101,331 @@ test('adapter.js maps OSS index immutably while preserving lesson IDs, fingerpri
   assert.equal(vars['--CALC1-bd'], 'rgba(44,93,130,0.22)');
   assert.equal(vars['--PHYS1'], '#2E6F56');
 });
+
+function loadPortedHomeInVm(searchStr = '') {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const Adapter = require('../teachinghub/web/adapter.js');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'index.html'), 'utf8');
+  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  const appScript = matches[matches.length - 1][1];
+  const noopEl = () => ({
+    textContent: '',
+    innerHTML: '',
+    placeholder: '',
+    title: '',
+    value: '',
+    className: '',
+    disabled: false,
+    dataset: {},
+    style: { setProperty() {} },
+    classList: { toggle() {}, add() {}, remove() {} },
+    setAttribute() {},
+    removeAttribute() {},
+    getBoundingClientRect: () => ({ height: 0, left: 0, top: 0, bottom: 0 }),
+    querySelector: () => noopEl(),
+    querySelectorAll: () => [],
+    addEventListener() {},
+    focus() {},
+    select() {}
+  });
+  const win = {
+    TeachingHubAdapter: Adapter,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener() {},
+    scrollY: 0,
+    innerWidth: 1280,
+    innerHeight: 800,
+    scrollTo() {},
+    open() {}
+  };
+  const loc = { search: searchStr, href: 'http://127.0.0.1:8787/' + searchStr };
+  const sandbox = {
+    window: win,
+    location: loc,
+    document: {
+      title: '',
+      hidden: false,
+      activeElement: null,
+      documentElement: {
+        lang: 'zh-CN',
+        style: { setProperty() {} },
+        classList: { add() {}, remove() {} },
+        setAttribute() {},
+        removeAttribute() {},
+        offsetWidth: 0
+      },
+      getElementById: () => noopEl(),
+      querySelector: () => noopEl(),
+      querySelectorAll: () => [],
+      addEventListener() {}
+    },
+    localStorage: { getItem: () => '', setItem() {} },
+    fetch: () => new Promise(() => {}),
+    URLSearchParams,
+    Date,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: () => 0,
+    scrollTo: () => {}
+  };
+  vm.runInNewContext(appScript, sandbox);
+  return { win, loc, html };
+}
+
+test('projection_shell honors explicit ?course_id & ?lesson_id target and stays in selection state when unavailable', () => {
+  const win = loadProjectionShellInVm();
+  const { parseRequestedProjectionTarget, selectInitialProjectionLesson } = win.TeachingHubProjectionShell;
+  assert.equal(typeof parseRequestedProjectionTarget, 'function');
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(parseRequestedProjectionTarget('?course_id=PHYS1&lesson_id=PHYS1-L01'))),
+    { course_id: 'PHYS1', lesson_id: 'PHYS1-L01' }
+  );
+  assert.equal(parseRequestedProjectionTarget(''), null);
+  assert.equal(parseRequestedProjectionTarget('?'), null);
+
+  const today = '2026-12-19';
+  const calcL01 = { course_id: 'CALC1', lesson_id: 'CALC1-L01', date: '2026-12-21', decks: [{ deck_id: 'd_calc' }] };
+  const calcL02NoDeck = { course_id: 'CALC1', lesson_id: 'CALC1-L02', date: '2026-12-23', decks: [] };
+  const physL01 = { course_id: 'PHYS1', lesson_id: 'PHYS1-L01', date: '2026-12-22', decks: [{ deck_id: 'd_phys' }] };
+  const physHist = { course_id: 'PHYS1', lesson_id: 'PHYS1-H1', date: '2026-09-08', decks: [{ deck_id: 'd_hist' }] };
+  const catalog = {
+    pointer_lesson: { course_id: 'CALC1', lesson_id: 'CALC1-L01' },
+    lessons: [calcL01, calcL02NoDeck, physL01, physHist]
+  };
+
+  // Explicit second course target selects PHYS1-L01 instead of default pointer CALC1-L01.
+  const picked = selectInitialProjectionLesson(catalog, today, { course_id: 'PHYS1', lesson_id: 'PHYS1-L01' });
+  assert.equal(picked && picked.lesson_id, 'PHYS1-L01');
+
+  // Explicit historical click target is still honored because teacher explicitly chose it.
+  const pickedHist = selectInitialProjectionLesson(catalog, today, { course_id: 'PHYS1', lesson_id: 'PHYS1-H1' });
+  assert.equal(pickedHist && pickedHist.lesson_id, 'PHYS1-H1');
+
+  // Unavailable target (non-existent lesson, lesson without deck, or partial params) MUST return null
+  // and MUST NOT fall back to CALC1-L01.
+  assert.equal(
+    selectInitialProjectionLesson(catalog, today, { course_id: 'PHYS1', lesson_id: 'MISSING' }),
+    null
+  );
+  assert.equal(
+    selectInitialProjectionLesson(catalog, today, { course_id: 'CALC1', lesson_id: 'CALC1-L02' }),
+    null
+  );
+  assert.equal(
+    selectInitialProjectionLesson(catalog, today, { course_id: 'PHYS1', lesson_id: '' }),
+    null
+  );
+
+  // Without explicit query target, default pointer behavior stays unchanged.
+  assert.equal(selectInitialProjectionLesson(catalog, today, null).lesson_id, 'CALC1-L01');
+});
+
+test('classic.html parses ?view and ?q query params and path defaults for transitional entries', () => {
+  const win = loadIndexAppInVm();
+  const route = win.TeachingHubClassicRoute;
+  assert.ok(route && typeof route.parseClassicInitialParams === 'function');
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=recent', '/classic'))),
+    { tab: 'recent', query: '' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=operations', '/classic'))),
+    { tab: 'operations', query: '' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=search&q=Limits', '/classic'))),
+    { tab: 'search', query: 'Limits' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?q=Limits', '/classic'))),
+    { tab: 'search', query: 'Limits' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=book', '/classic'))),
+    { tab: 'recent', query: '' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('', '/classic'))),
+    { tab: 'calendar', query: '' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('', '/recent'))),
+    { tab: 'recent', query: '' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('', '/materials'))),
+    { tab: 'search', query: '' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=unknown', '/classic'))),
+    { tab: 'calendar', query: '' }
+  );
+});
+
+test('ported index.html builds slot projection URLs, respects hide_ordinary_weekends, keeps Today on local date, and computes real 14-day prep bar state', () => {
+  const { win, html } = loadPortedHomeInVm();
+  const home = win.TeachingHubHome;
+  assert.ok(home, 'TeachingHubHome helpers must be exposed');
+
+  // 1. Slot projection URL preserves course_id & lesson_id.
+  assert.equal(
+    home.projectionUrlForSlot({ course_id: 'PHYS1', lesson_id: 'PHYS1-L01' }),
+    '/projection?course_id=PHYS1&lesson_id=PHYS1-L01'
+  );
+  assert.equal(home.projectionUrlForSlot(null), '/projection');
+
+  // 2. "Today" actions must stay on local todayISO(), never jumping via nearestDay(todayISO()).
+  assert.equal(html.includes('cur=nearestDay(todayISO())'), false);
+
+  // 3. hide_ordinary_weekends controls whether ordinary Saturday/Sunday appear in calendarWeekMap().
+  const baseRaw = {
+    schema_version: 'teachinghub-index-1',
+    built_at: '2026-12-19T08:00:00Z',
+    workspace_name: 'Synthetic',
+    locale: 'zh-CN',
+    courses: [
+      { id: 'CALC1', name: 'Calculus I', short: 'Calc I', color: '#2C5D82', topics: { '1.1': 'Limits' } },
+      { id: 'PHYS1', name: 'Physics I', short: 'Phys I', color: '#2E6F56', topics: { '1.1': 'Kinematics' } }
+    ],
+    calendar: { hide_ordinary_weekends: true },
+    schedules: [
+      {
+        course_id: 'CALC1',
+        lesson_id: 'CALC1-L01',
+        lesson_id_source: 'explicit',
+        lesson_content_sha256: 'a'.repeat(64),
+        date: '2026-12-21',
+        period: 'P1',
+        title: 'Limits Intro',
+        kind: 'lesson',
+        topics: ['1.1']
+      },
+      {
+        course_id: 'CALC1',
+        lesson_id: 'CALC1@2026-12-24@P1',
+        lesson_id_source: 'slot_derived',
+        lesson_content_sha256: 'b'.repeat(64),
+        date: '2026-12-24',
+        period: 'P1',
+        title: 'Unit 1 Limits Quiz',
+        kind: 'quiz',
+        topics: ['1.1']
+      }
+    ],
+    holidays: [],
+    materials: [
+      {
+        id: 'm_quiz_stu',
+        course: 'CALC1',
+        rel: 'courses/CALC1/quizzes/U1_Limits_Quiz_Student.pdf',
+        name: 'U1_Limits_Quiz_Student.pdf',
+        ext: 'pdf',
+        kind: 'quiz',
+        audience: 'student',
+        status: 'current',
+        units: [1],
+        topics: ['1.1'],
+        lesson_id: 'CALC1@2026-12-24@P1'
+      }
+    ]
+  };
+
+  home.applyRawIndex(baseRaw);
+  assert.equal(home.calendarHideOrdinaryWeekends(), true);
+  const hiddenWeek = [...home.calendarWeekMap().values()][0];
+  assert.deepEqual(
+    [...hiddenWeek.keys()],
+    ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25']
+  );
+
+  home.applyRawIndex({ ...baseRaw, calendar: { hide_ordinary_weekends: false } });
+  assert.equal(home.calendarHideOrdinaryWeekends(), false);
+  const shownWeek = [...home.calendarWeekMap().values()][0];
+  assert.deepEqual(
+    [...shownWeek.keys()],
+    ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']
+  );
+
+  // 4. 14-day prep bar uses eae592c fingerprint key and never renders unknown/loading/error as zero.
+  const shaOld = '1'.repeat(64);
+  const shaCur = 'b'.repeat(64);
+  const derivedQuizSlot = {
+    id: 2,
+    course: 'CALC1',
+    course_id: 'CALC1',
+    lesson_id: 'CALC1@2026-12-24@P1',
+    lesson_id_source: 'slot_derived',
+    lesson_content_sha256: shaCur,
+    date: '2026-12-24',
+    focus: 'Unit 1 Limits Quiz',
+    kind: 'quiz',
+    materials: ['m_quiz_stu']
+  };
+  const mbMap = { m_quiz_stu: baseRaw.materials[0] };
+  assert.equal(home.lessonPrintKey(derivedQuizSlot), `lesson:CALC1:CALC1@2026-12-24@P1#${shaCur}`);
+
+  // Legacy suffix-less or old-sha printed record MUST NOT mark the rescheduled slot as printed.
+  const stalePrintState = {
+    'lesson:CALC1:CALC1@2026-12-24@P1': { printed: true, ready: true },
+    [`lesson:CALC1:CALC1@2026-12-24@P1#${shaOld}`]: { printed: true, ready: true }
+  };
+  const pendingStale = home.collectUpcomingPrepItems(
+    [derivedQuizSlot],
+    mbMap,
+    stalePrintState,
+    '2026-12-19',
+    new Set(['CALC1'])
+  );
+  assert.equal(pendingStale.length, 1);
+  assert.equal(pendingStale[0].lessonId, 'CALC1@2026-12-24@P1');
+  assert.equal(pendingStale[0].pdfCount, 1);
+
+  // Exact matching sha printed record clears the pending item.
+  const exactPrintState = {
+    [`lesson:CALC1:CALC1@2026-12-24@P1#${shaCur}`]: { printed: true, ready: true }
+  };
+  const pendingExact = home.collectUpcomingPrepItems(
+    [derivedQuizSlot],
+    mbMap,
+    exactPrintState,
+    '2026-12-19',
+    new Set(['CALC1'])
+  );
+  assert.equal(pendingExact.length, 0);
+
+  // Loading & error states must NEVER claim "暂无待打印特殊材料".
+  const loadingHtml = home.renderStickyPrepBar({ opsStatus: 'loading', ops: null });
+  assert.ok(loadingHtml.includes('data-prep-state="loading"'));
+  assert.equal(loadingHtml.includes('暂无待打印特殊材料'), false);
+
+  const errHtml = home.renderStickyPrepBar({ opsStatus: 'error', ops: null });
+  assert.ok(errHtml.includes('data-prep-state="unavailable"'));
+  assert.equal(errHtml.includes('暂无待打印特殊材料'), false);
+
+  const activeHtml = home.renderStickyPrepBar({
+    opsStatus: 'ready',
+    ops: { print_state: stalePrintState },
+    schedule: [derivedQuizSlot],
+    mbMap,
+    todayIso: '2026-12-19',
+    courses: new Set(['CALC1'])
+  });
+  assert.ok(activeHtml.includes('data-prep-count="1"'));
+  assert.ok(activeHtml.includes('Unit 1 Limits Quiz'));
+  assert.equal(activeHtml.includes('暂无待打印特殊材料'), false);
+
+  const emptyHtml = home.renderStickyPrepBar({
+    opsStatus: 'ready',
+    ops: { print_state: exactPrintState },
+    schedule: [derivedQuizSlot],
+    mbMap,
+    todayIso: '2026-12-19',
+    courses: new Set(['CALC1'])
+  });
+  assert.ok(emptyHtml.includes('data-prep-state="empty"'));
+  assert.ok(emptyHtml.includes('暂无待打印特殊材料'));
+});

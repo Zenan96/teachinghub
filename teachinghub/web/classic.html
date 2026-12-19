@@ -236,10 +236,53 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
 
   const lessonModalCtrl = createLessonModalController();
 
+  const CLASSIC_VIEW_MAP = {
+    calendar: 'calendar',
+    cal: 'calendar',
+    search: 'search',
+    materials: 'search',
+    recent: 'recent',
+    book: 'recent',
+    booklets: 'recent',
+    operations: 'operations',
+    ops: 'operations',
+    qa: 'operations'
+  };
+
+  function parseClassicInitialParams(searchStr, pathname) {
+    const raw = typeof searchStr === 'string'
+      ? searchStr
+      : (typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : '');
+    const pathVal = typeof pathname === 'string'
+      ? pathname
+      : (typeof location !== 'undefined' && location && typeof location.pathname === 'string' ? location.pathname : '');
+    let viewParam = '';
+    let queryParam = '';
+    if (raw && raw !== '?') {
+      const params = new URLSearchParams(raw);
+      viewParam = (params.get('view') || '').trim().toLowerCase();
+      queryParam = (params.get('q') || '').trim();
+    }
+    let tab = CLASSIC_VIEW_MAP[viewParam] || '';
+    if (!tab) {
+      if (queryParam) tab = 'search';
+      else if (pathVal === '/recent') tab = 'recent';
+      else if (pathVal === '/materials') tab = 'search';
+      else tab = 'calendar';
+    }
+    return { tab, query: queryParam };
+  }
+
+  window.TeachingHubClassicRoute = {
+    parseClassicInitialParams
+  };
+
+  const initialRoute = parseClassicInitialParams();
+
   const state = {
     locale: localStorage.getItem('th-locale') || '',
     dict: {},
-    tab: 'calendar',
+    tab: initialRoute.tab,
     index: null,
     searchCatalog: null,
     preparedSearch: [],
@@ -252,7 +295,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     selectedCourse: '',
     hideWeekends: true,
     // Search filters
-    query: '',
+    query: initialRoute.query,
     searchAudience: '',
     searchKinds: [],
     includeSource: false,
@@ -1222,6 +1265,9 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     });
     document.getElementById('brand-home').onclick = () => { state.tab = 'calendar'; renderView(); };
     const searchEl = document.getElementById('global-search');
+    if (state.query && searchEl.value !== state.query) {
+      searchEl.value = state.query;
+    }
     searchEl.oninput = () => {
       state.query = searchEl.value;
       if (state.tab !== 'search') state.tab = 'search';

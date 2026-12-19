@@ -838,6 +838,409 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
     assert.equal(evil.requests[0].url, '/control-ping');
   });
 });
+
+test('Real Chrome E2E (Step 1 R2): slot projection target, classic view/q handoff, Today/weekend calendar config, and 14-day prep bar', async () => {
+  await withCleanup(async (register) => {
+    const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-r2-ui-ws-'));
+    logResource({ kind: 'tmpdir', path: wsDir });
+    register(() => fs.rmSync(wsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+    // Compute local civil today and next Monday (strictly 1..7 days ahead -> today always has no classes,
+    // and next Mon..Thu are always weekdays within the next 14 days).
+    const now = new Date();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const localTodayIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const addCivilDays = (iso, delta) => {
+      const d = new Date(iso + 'T12:00:00Z');
+      d.setUTCDate(d.getUTCDate() + delta);
+      return d.toISOString().slice(0, 10);
+    };
+    const todayDow = new Date(localTodayIso + 'T12:00:00Z').getUTCDay(); // 0=Sun..6=Sat
+    const daysToNextMon = todayDow === 0 ? 1 : (8 - todayDow);
+    const nextMon = addCivilDays(localTodayIso, daysToNextMon);
+    const nextTue = addCivilDays(nextMon, 1);
+    const nextWed = addCivilDays(nextMon, 2);
+    const nextThu = addCivilDays(nextMon, 3);
+
+    fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'worksheets'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'quizzes'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'projection', 'L01_limits'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Physics_I', 'projection', 'L01_kinematics'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, '.teachinghub'), { recursive: true });
+
+    const minimalPdf = (label) => Buffer.from(
+      `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n` +
+      `2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n` +
+      `3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R >> endobj\n` +
+      `4 0 obj << /Length ${label.length + 12} >> stream\nBT (${label}) Tj ET\nendstream endobj\n%%EOF\n`,
+      'utf8'
+    );
+
+    fs.writeFileSync(
+      path.join(wsDir, 'schedules', 'calc1.csv'),
+      [
+        'lesson_id,date,period,start_time,end_time,title,kind,topics,notes',
+        `CALC1-L01,${nextMon},P1,08:30,09:20,Limits and Graphical Behavior,lesson,1.1,Intro limits`,
+        `CALC1-L02,${nextWed},P1,08:30,09:20,Derivatives Practice,lesson,2.1,No deck linked`,
+        `,${nextThu},P1,08:30,09:20,Unit 1 Limits Quick Quiz,quiz,1.1,20-minute formative quiz`
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'schedules', 'phys1.json'),
+      JSON.stringify({
+        lessons: [
+          {
+            lesson_id: 'PHYS1-L01',
+            date: nextTue,
+            period: 'P2',
+            start_time: '10:00',
+            end_time: '10:50',
+            title: 'Kinematics Position and Velocity',
+            kind: 'lesson',
+            topics: ['1.1'],
+            notes: 'Motion graph warm-up'
+          }
+        ]
+      }, null, 2) + '\n',
+      'utf8'
+    );
+
+    fs.writeFileSync(
+      path.join(wsDir, 'courses', 'Calculus_I', 'worksheets', 'CALC1-L01_Limits_Student.pdf'),
+      minimalPdf('Limits Student Worksheet')
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'courses', 'Calculus_I', 'quizzes', `${nextThu}_Limits_Quiz_Student.pdf`),
+      minimalPdf('Limits Quick Quiz Student PDF')
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'courses', 'Calculus_I', 'projection', 'L01_limits', 'BUILD.json'),
+      JSON.stringify({ title: 'Calculus Limits Deck', lesson_id: 'CALC1-L01', entry_html: 'deck.html' })
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'courses', 'Calculus_I', 'projection', 'L01_limits', 'deck.html'),
+      '<!doctype html><html><body><h1>Calculus Limits Deck</h1></body></html>\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'courses', 'Physics_I', 'projection', 'L01_kinematics', 'BUILD.json'),
+      JSON.stringify({ title: 'Physics Kinematics Deck', lesson_id: 'PHYS1-L01', entry_html: 'deck.html' })
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'courses', 'Physics_I', 'projection', 'L01_kinematics', 'deck.html'),
+      '<!doctype html><html><body><h1>Physics Kinematics Deck</h1></body></html>\n',
+      'utf8'
+    );
+
+    // Seed CALC1-L01 as already printed AND include a legacy suffix-less key for the slot_derived quiz
+    // to verify eae592c fingerprint binding still treats the upcoming quiz as unprinted!
+    fs.writeFileSync(
+      path.join(wsDir, '.teachinghub', 'print_state.json'),
+      JSON.stringify({
+        schema_version: 'teachinghub-print-state-1',
+        items: {
+          'lesson:CALC1:CALC1-L01': { printed: true, ready: true, updated_at: '2026-12-19T00:00:00Z' },
+          [`lesson:CALC1:CALC1@${nextThu}@P1`]: { printed: true, ready: true, updated_at: '2026-12-19T00:00:00Z' }
+        }
+      }, null, 2) + '\n',
+      'utf8'
+    );
+
+    const writeConfig = (hideWeekends) => {
+      fs.writeFileSync(
+        path.join(wsDir, 'teachinghub.json'),
+        JSON.stringify({
+          schema_version: 'teachinghub-config-1',
+          workspace_name: 'R2 UI Verification Workspace',
+          locale: 'zh-CN',
+          server: { host: '127.0.0.1', port: 0 },
+          courses: [
+            {
+              id: 'CALC1',
+              name: 'Calculus I',
+              short: 'Calc I',
+              color: '#2C5D82',
+              root: 'courses/Calculus_I',
+              schedule: { format: 'csv', path: 'schedules/calc1.csv' },
+              topics: { '1.1': 'Limits', '2.1': 'Derivatives' }
+            },
+            {
+              id: 'PHYS1',
+              name: 'Physics I',
+              short: 'Phys I',
+              color: '#2E6F56',
+              root: 'courses/Physics_I',
+              schedule: { format: 'json', path: 'schedules/phys1.json' },
+              topics: { '1.1': 'Kinematics' }
+            }
+          ],
+          calendar: { hide_ordinary_weekends: hideWeekends },
+          projection: {
+            enabled: true,
+            static_only: true,
+            allow_sandboxed_active_decks: false,
+            decks_glob: 'courses/**/projection/**/BUILD.json',
+            student_grants_file: '.teachinghub/student_projection_grants.json'
+          }
+        }, null, 2) + '\n',
+        'utf8'
+      );
+    };
+    writeConfig(true);
+
+    const hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+    register(() => hub.stop());
+    const chrome = await launchChrome();
+    register(() => chrome.stop());
+    const pageErrors = [];
+    chrome.client.on('Runtime.exceptionThrown', (p) => pageErrors.push(JSON.stringify(p)));
+    chrome.client.on('Log.entryAdded', (p) => {
+      if (p.entry && p.entry.level === 'error') pageErrors.push(JSON.stringify(p.entry));
+    });
+
+    const baseUrl = `http://127.0.0.1:${hub.hubPort}`;
+    const waitUntil = async (expr, timeoutMs = 6000) => {
+      const deadline = Date.now() + timeoutMs;
+      let last;
+      while (Date.now() < deadline) {
+        try {
+          last = await chrome.client.evaluate(expr);
+          if (last) return last;
+        } catch (_) {}
+        await sleep(100);
+      }
+      throw new Error(`Timed out waiting for condition: ${expr} (last=${JSON.stringify(last)})`);
+    };
+
+    // === Check P1 #4 (Prep bar) + P1 #3a/b (hide_ordinary_weekends=true & Today empty state) ===
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    const homeInitial = await waitUntil(`(() => {
+      const prep = document.getElementById('calendar-preparation');
+      const chips = Array.from(document.querySelectorAll('#calendar-preparation .calopchip'));
+      const dcs = Array.from(document.querySelectorAll('.wk .dc')).map(el => el.dataset.date);
+      if (!prep || dcs.length === 0 || chips.length === 0) return null;
+      return {
+        prepText: prep.textContent || '',
+        prepCount: document.querySelector('#calendar-preparation .prep-cnt')?.dataset?.prepCount || '',
+        chipLessonIds: chips.map(c => c.dataset.lessonId),
+        chipPrintKeys: chips.map(c => c.dataset.printKey),
+        weekDates: dcs
+      };
+    })()`);
+    assert.equal(homeInitial.prepCount, '1', `Expected 1 pending print item, got ${JSON.stringify(homeInitial)}`);
+    assert.equal(homeInitial.prepText.includes('暂无待打印特殊材料'), false);
+    assert.ok(homeInitial.chipLessonIds.includes(`CALC1@${nextThu}@P1`));
+    assert.equal(homeInitial.weekDates.length, 5, `hide_ordinary_weekends=true should show 5 weekday rows, got ${homeInitial.weekDates}`);
+
+    // Mark the exact slot_derived quiz fingerprint key printed -> prep bar transitions to truthful empty state.
+    const quizPrintKey = homeInitial.chipPrintKeys[0];
+    const shaMatch = quizPrintKey.split('#')[1];
+    assert.ok(shaMatch && shaMatch.length === 64, `Expected fingerprint print key, got ${quizPrintKey}`);
+    const markRes = await fetch(`${baseUrl}/api/print-state`, {
+      method: 'POST',
+      headers: {
+        Origin: baseUrl,
+        'Sec-Fetch-Site': 'same-origin',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        item_key: quizPrintKey,
+        printed: true,
+        ready: true,
+        lesson_content_sha256: shaMatch
+      })
+    });
+    assert.equal(markRes.status, 200);
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    const prepAfterPrint = await waitUntil(`(() => {
+      const el = document.querySelector('#calendar-preparation [data-prep-state]');
+      return el ? { state: el.dataset.prepState, text: el.textContent } : null;
+    })()`);
+    assert.equal(prepAfterPrint.state, 'empty');
+    assert.ok(prepAfterPrint.text.includes('暂无待打印特殊材料'));
+
+    // Click More -> 今日课次 on a non-class today: must stay on localTodayIso and show empty state.
+    await chrome.client.evaluate(`(() => {
+      const moreBtn = document.querySelector('#bar button[aria-label="更多功能"]');
+      moreBtn?.click();
+      const todayItem = document.querySelector('.popover .pop-item');
+      todayItem?.click();
+    })()`);
+    const dayTodayState = await waitUntil(`(() => {
+      const inp = document.querySelector('.daynav input[type="date"]');
+      const empty = document.querySelector('#view .empty');
+      if (!inp || !empty) return null;
+      return {
+        dateValue: inp.value,
+        heading: document.querySelector('.day-bar h2')?.textContent || '',
+        emptyText: empty.textContent || ''
+      };
+    })()`);
+    assert.equal(dayTodayState.dateValue, localTodayIso, 'Today must stay on local civil date even when no classes');
+    assert.ok(dayTodayState.heading.includes(localTodayIso));
+    assert.ok(dayTodayState.emptyText.includes('当日无课'));
+
+    // Jump to nextMon via empty-state button, then click Day view's "今天" button -> returns to localTodayIso!
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('#view .empty button')?.click();
+    })()`);
+    await waitUntil(`document.querySelector('.daynav input[type="date"]')?.value === ${JSON.stringify(nextMon)}`);
+    await chrome.client.evaluate(`(() => {
+      const btns = Array.from(document.querySelectorAll('.daynav button'));
+      btns[btns.length - 1]?.click();
+    })()`);
+    const backToToday = await waitUntil(`(() => {
+      const inp = document.querySelector('.daynav input[type="date"]');
+      const empty = document.querySelector('#view .empty');
+      return (inp && inp.value === ${JSON.stringify(localTodayIso)} && empty) ? inp.value : null;
+    })()`);
+    assert.equal(backToToday, localTodayIso);
+
+    // Switch hide_ordinary_weekends=false, rebuild, and verify Saturday & Sunday appear (7 rows in week).
+    writeConfig(false);
+    const rbRes = await fetch(`${baseUrl}/api/rebuild`, {
+      method: 'POST',
+      headers: {
+        Origin: baseUrl,
+        'Sec-Fetch-Site': 'same-origin',
+        'Content-Type': 'application/json'
+      },
+      body: '{}'
+    });
+    assert.equal(rbRes.status, 200);
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    const weekendShown = await waitUntil(`(() => {
+      const dcs = Array.from(document.querySelectorAll('.wk .dc')).map(el => el.dataset.date);
+      return dcs.length > 0 ? dcs : null;
+    })()`);
+    assert.equal(weekendShown.length, 7, `hide_ordinary_weekends=false should show 7 day rows (Mon-Sun), got ${weekendShown}`);
+    assert.equal(weekendShown[5], addCivilDays(nextMon, 5));
+    assert.equal(weekendShown[6], addCivilDays(nextMon, 6));
+
+    // === Check P1 #2 (Classic transitional entries from real homepage "/") ===
+    // 2a: Click "最近发布" -> lands on /classic?view=recent with Recent tab active.
+    await chrome.client.evaluate(`(() => {
+      document.querySelectorAll('#hub-primary-nav button')[1]?.click();
+    })()`);
+    const recentLanding = await waitUntil(`(() => {
+      if (!location.pathname.endsWith('/classic')) return null;
+      const nav = document.getElementById('nav-recent');
+      const hasContent = Boolean(document.getElementById('recent-windows'));
+      return (nav && nav.classList.contains('on') && hasContent)
+        ? { href: location.href, activeTab: nav.dataset.tab }
+        : null;
+    })()`);
+    assert.ok(recentLanding.href.includes('view=recent'));
+
+    // 2b: From "/", click "准备 & QA" -> lands on /classic?view=operations with Operations tab active.
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    await waitUntil(`document.querySelectorAll('#hub-primary-nav button').length === 4`);
+    await chrome.client.evaluate(`(() => {
+      document.querySelectorAll('#hub-primary-nav button')[3]?.click();
+    })()`);
+    const opsLanding = await waitUntil(`(() => {
+      if (!location.pathname.endsWith('/classic')) return null;
+      const nav = document.getElementById('nav-operations');
+      const hasForm = Boolean(document.getElementById('course-fb-form'));
+      return (nav && nav.classList.contains('on') && hasForm)
+        ? { href: location.href, activeTab: nav.dataset.tab }
+        : null;
+    })()`);
+    assert.ok(opsLanding.href.includes('view=operations'));
+
+    // 2c: From "/", type "Limits" and press Enter -> lands on /classic?view=search&q=Limits with search filled & results!
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    await waitUntil(`Boolean(document.getElementById('q')) && document.querySelectorAll('#view .grp').length > 0`);
+    await chrome.client.evaluate(`(() => {
+      const inp = document.getElementById('q');
+      inp.value = 'Limits';
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    })()`);
+    const searchLanding = await waitUntil(`(() => {
+      if (!location.pathname.endsWith('/classic')) return null;
+      const nav = document.getElementById('nav-search');
+      const inp = document.getElementById('global-search');
+      const cards = Array.from(document.querySelectorAll('#app-main article.card'));
+      if (!nav || !nav.classList.contains('on') || !inp || cards.length === 0) return null;
+      return {
+        href: location.href,
+        queryVal: inp.value,
+        cardCount: cards.length,
+        firstCardText: cards[0].textContent || '',
+        allCardsText: cards.map(c => c.textContent || '').join(' | ')
+      };
+    })()`);
+    assert.ok(searchLanding.href.includes('view=search') && searchLanding.href.includes('q=Limits'));
+    assert.equal(searchLanding.queryVal, 'Limits');
+    assert.ok(searchLanding.cardCount >= 1);
+    assert.match(searchLanding.firstCardText, /limits/i);
+    assert.ok(searchLanding.allCardsText.includes('CALC1-L01_Limits_Student.pdf'));
+
+    // === Check P1 #1 (Slot projection from real homepage "/") ===
+    // 1a: Click PHYS1-L01 (second course, NOT default CALC1-L01) -> /projection selects PHYS1-L01 & mounts Kinematics deck!
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    await waitUntil(`Boolean(document.querySelector('.grp[data-lesson-id="PHYS1-L01"] .proj-btn'))`);
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('.grp[data-lesson-id="PHYS1-L01"] .proj-btn')?.click();
+    })()`);
+    const physProj = await waitUntil(`(() => {
+      if (!location.pathname.endsWith('/projection')) return null;
+      const active = document.querySelector('.lesson-item.active');
+      const frame = document.getElementById('stage-frame');
+      if (!active || !frame || !frame.getAttribute('src')) return null;
+      return {
+        href: location.href,
+        courseId: active.dataset.courseId,
+        lessonId: active.dataset.lessonId,
+        title: document.getElementById('active-lesson-title')?.textContent || '',
+        stageSrc: frame.getAttribute('src')
+      };
+    })()`);
+    assert.ok(physProj.href.includes('course_id=PHYS1') && physProj.href.includes('lesson_id=PHYS1-L01'));
+    assert.equal(physProj.courseId, 'PHYS1');
+    assert.equal(physProj.lessonId, 'PHYS1-L01');
+    assert.ok(physProj.title.includes('Kinematics'));
+    const physDeckResp = await fetch(physProj.stageSrc);
+    assert.equal(physDeckResp.status, 200);
+    assert.ok((await physDeckResp.text()).includes('Physics Kinematics Deck'));
+
+    // 1b: Unavailable target (CALC1-L02 has no deck; CALC1-L01 is available pointer) -> stay in selection state, do NOT show CALC1-L01!
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    await waitUntil(`Boolean(document.querySelector('.grp[data-lesson-id="CALC1-L02"] .proj-btn'))`);
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('.grp[data-lesson-id="CALC1-L02"] .proj-btn')?.click();
+    })()`);
+    await waitUntil(`location.pathname.endsWith('/projection') && document.querySelectorAll('.lesson-item').length >= 4`);
+    await sleep(300);
+    const noDeckState = await chrome.client.evaluate(`({
+      href: location.href,
+      activeCount: document.querySelectorAll('.lesson-item.active').length,
+      hasFrame: Boolean(document.getElementById('stage-frame')),
+      emptyText: document.getElementById('empty-stage')?.textContent || ''
+    })`);
+    assert.ok(noDeckState.href.includes('course_id=CALC1') && noDeckState.href.includes('lesson_id=CALC1-L02'));
+    assert.equal(noDeckState.activeCount, 0, 'Unavailable slot target must not fall back to another lesson');
+    assert.equal(noDeckState.hasFrame, false, 'Unavailable slot target must not mount another lesson deck');
+    assert.ok(noDeckState.emptyText.includes('CALC1-L02'));
+
+    // 1c: Non-existent target -> also stays in selection state, never shows CALC1-L01.
+    await navigateAndWait(chrome.client, `${baseUrl}/projection?course_id=PHYS1&lesson_id=NON_EXISTENT`);
+    await waitUntil(`document.querySelectorAll('.lesson-item').length >= 4`);
+    await sleep(300);
+    const missingState = await chrome.client.evaluate(`({
+      activeCount: document.querySelectorAll('.lesson-item.active').length,
+      hasFrame: Boolean(document.getElementById('stage-frame')),
+      emptyText: document.getElementById('empty-stage')?.textContent || ''
+    })`);
+    assert.equal(missingState.activeCount, 0);
+    assert.equal(missingState.hasFrame, false);
+    assert.ok(missingState.emptyText.includes('NON_EXISTENT'));
+
+    assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in R2 UI E2E, got: ${pageErrors.join('; ')}`);
+  });
+});
 }
 
 module.exports = { withCleanup, stopProcess };

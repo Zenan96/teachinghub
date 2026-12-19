@@ -714,7 +714,7 @@ html[data-resolved-theme="dark"] #toast{background:#efeae0;color:#1f1d1a}
 <div id="toast"></div>
 <script src="/adapter.js"></script>
 <script>
-let D=null, O=null, MB={}, SB={}, SWAP={}, FB={}, PROJ={}, COURSES=[], CN={}, mode='cal',
+let D=null, O=null, opsStatus='loading', MB={}, SB={}, SWAP={}, FB={}, PROJ={}, COURSES=[], CN={}, mode='cal',
     view='cal', cur='', openMenu='', filtersOpen=false, dayLayout='course';
 let locale='zh-CN', I18N_UI={}, PREVIEW_SANDBOX=false;
 
@@ -736,6 +736,8 @@ const FALLBACK_ZH_UI={
   stale_title:'资料有变动', stale_desc:'当前索引可能已过期。', dismiss:'忽略',
   filter_prefix:'筛选：', filter_clear:'清除', filter_course:'课程：', filter_none:'无',
   prep_14d:'14天准备', prep_all:'全部', prep_empty:'暂无待打印特殊材料',
+  prep_loading:'正在统计备印状态…', prep_unavailable:'备印状态暂不可用',
+  prep_pending_cnt:'{count} 待印', prep_unprinted:'待打印', prep_needs_file:'待补材料', prep_more:'+{count} 项',
   this_week:'本周', date_col:'日期', today_short:'今', today_badge:'今天',
   click_day_title:'点击查看当日资料', no_regular_classes:'无常规排课',
   select_course:'请在顶部开启至少一门课程', no_schedule:'暂无排课',
@@ -857,7 +859,7 @@ function formatLocalIsoDate(d){
   const day=String(dt.getDate()).padStart(2,'0');
   return y+'-'+m+'-'+day;
 }
-function todayISO(){if(O&&O.today)return O.today;return formatLocalIsoDate();}
+function todayISO(){if(O&&typeof O.today==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(O.today))return O.today;return formatLocalIsoDate();}
 
 let toastTimer=null;
 function toast(msg){const e=$('#toast');if(!e)return;e.textContent=msg;e.className='s';if(typeof clearTimeout==='function')clearTimeout(toastTimer);if(typeof setTimeout==='function')toastTimer=setTimeout(()=>e.className='',2200);}
@@ -907,9 +909,18 @@ function projectionForLesson(s){
   if(s.projection_rel)return {rel:s.projection_rel,label:s.projection_label||t('proj_btn')};
   return null;
 }
+function projectionUrlForSlot(s){
+  const params=new URLSearchParams();
+  const cid=s&&(s.course_id||s.course);
+  const lid=s&&s.lesson_id;
+  if(cid)params.set('course_id',String(cid));
+  if(lid)params.set('lesson_id',String(lid));
+  const qs=params.toString();
+  return '/projection'+(qs?'?'+qs:'');
+}
 function launchProjection(scheduleId,ev){
   if(ev)ev.stopPropagation();
-  location.href='/projection';
+  location.href=projectionUrlForSlot(SB[scheduleId]);
 }
 
 /* ---- Instant Hover Full-Title Card ---- */
@@ -1040,20 +1051,37 @@ function calendarNonTeachingRaw(s){
   return /(?:^|[^a-z-])holiday\b|^运动会|^中秋|^国庆假期/i.test(txt);
 }
 function calendarNonTeaching(s){if(!s)return true;if(NON_TEACH_IDS)return NON_TEACH_IDS.has(s.id);return calendarNonTeachingRaw(s);}
+function calendarHideOrdinaryWeekends(data){
+  const src=data!==undefined?data:D;
+  if(src&&src.calendar&&typeof src.calendar.hide_ordinary_weekends==='boolean'){
+    return src.calendar.hide_ordinary_weekends;
+  }
+  return true;
+}
 function calendarIsSchoolWeekend(iso){if(calendarWeekday(iso)!==0&&calendarWeekday(iso)!==6)return false;return !!calendarTimetableDay(iso)||scheduleRowsOnDate(iso).some(s=>!calendarNonTeaching(s));}
-function calendarDisplayWeek(iso){const m=calendarCivilDate(iso,-((calendarWeekday(iso)+6)%7));return calendarWeekday(iso)===0&&calendarIsSchoolWeekend(iso)?calendarCivilDate(m,7):m;}
+function calendarDisplayWeek(iso,hideOrdinary){
+  const hide=typeof hideOrdinary==='boolean'?hideOrdinary:calendarHideOrdinaryWeekends();
+  const m=calendarCivilDate(iso,-((calendarWeekday(iso)+6)%7));
+  return hide&&calendarWeekday(iso)===0&&calendarIsSchoolWeekend(iso)?calendarCivilDate(m,7):m;
+}
 function calendarWeekMap(){
   ensureScheduleIndex();
   const rows=D?.schedule||[],dates=SCHED_DATES_CACHE||[],weeks=new Map();if(!dates.length)return weeks;
-  const keys=dates.map(calendarDisplayWeek).sort();
+  const hide=calendarHideOrdinaryWeekends();
+  const keys=dates.map(d=>calendarDisplayWeek(d,hide)).sort();
   for(let mo=keys[0];mo<=keys[keys.length-1];mo=calendarCivilDate(mo,7)){
-    const days=new Map(),sun=calendarCivilDate(mo,-1),sat=calendarCivilDate(mo,5);
-    if(calendarIsSchoolWeekend(sun))days.set(sun,[]);
-    for(let i=0;i<5;i++)days.set(calendarCivilDate(mo,i),[]);
-    if(calendarIsSchoolWeekend(sat))days.set(sat,[]);
+    const days=new Map();
+    if(hide){
+      const sun=calendarCivilDate(mo,-1),sat=calendarCivilDate(mo,5);
+      if(calendarIsSchoolWeekend(sun))days.set(sun,[]);
+      for(let i=0;i<5;i++)days.set(calendarCivilDate(mo,i),[]);
+      if(calendarIsSchoolWeekend(sat))days.set(sat,[]);
+    }else{
+      for(let i=0;i<7;i++)days.set(calendarCivilDate(mo,i),[]);
+    }
     weeks.set(mo,days);
   }
-  for(const row of rows){if(!F.courses.has(row.course))continue;const day=weeks.get(calendarDisplayWeek(row.date))?.get(row.date);if(day)day.push(row);}
+  for(const row of rows){if(!F.courses.has(row.course))continue;const day=weeks.get(calendarDisplayWeek(row.date,hide))?.get(row.date);if(day)day.push(row);}
   return weeks;
 }
 function calendarTranslateStatus(v){return String(v||'').replace(/中秋[／/]秋假[／/]国庆假期/g,'Mid-Autumn / Autumn / National Day Holiday').replace(/运动会/g,'Sports Meeting').replace(/学校假期/g,'School Holiday').replace(/无排课/g,'No Scheduled Class').replace(/[（]/g,' (').replace(/[）]/g,')').replace(/、/g,', ');}
@@ -1109,8 +1137,8 @@ function calendarLessonGroup(s,c){
     `<div class="pill pin" onclick="openFile(${js(m.rel)})" title="${esc(t('pinned')+'\n'+m.rel)}"><span class="t"><span class="ptag">${esc(t('pinned'))}</span>${esc(m.name)}</span></div>`).join('');
   const proj=projectionForLesson(s);
   const projHtml=proj
-    ?`<button type="button" class="proj-btn" data-proj-slot="${s.id}" data-lesson-id="${esc(s.lesson_id||'')}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_launch_btn')+'：'+proj.label)}">${ICONS.proj}<span>${esc(t('proj_btn'))}</span></button>`
-    :(lk==='regular'?`<button type="button" class="proj-btn idle" data-proj-slot="${s.id}" data-lesson-id="${esc(s.lesson_id||'')}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_unlinked'))}">${ICONS.proj}</button>`:'');
+    ?`<button type="button" class="proj-btn" data-proj-slot="${s.id}" data-course-id="${esc(s.course_id||c)}" data-lesson-id="${esc(s.lesson_id||'')}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_launch_btn')+'：'+proj.label)}">${ICONS.proj}<span>${esc(t('proj_btn'))}</span></button>`
+    :(lk==='regular'?`<button type="button" class="proj-btn idle" data-proj-slot="${s.id}" data-course-id="${esc(s.course_id||c)}" data-lesson-id="${esc(s.lesson_id||'')}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_unlinked'))}">${ICONS.proj}</button>`:'');
   return `<div class="grp${lkCls}" data-schedule-id="${s.id}" data-course-id="${esc(s.course_id||c)}" data-lesson-id="${esc(s.lesson_id||'')}" style="--c-fg:var(--${cssId(c)});--c-soft:var(--${cssId(c)}-soft);--c-bd:var(--${cssId(c)}-bd)">
     <span class="p">${esc(s.period||'—')}</span>
     <div class="segs">${rows}</div>
@@ -1123,8 +1151,104 @@ function calendarCourseCell(date,course,rows){
   if(!rows.length)html=calendarEmptyCell(date);
   return html+calendarOpsMarker(date,course);
 }
-function renderStickyPrepBar(){
-  return `<div id="calendar-preparation" role="region" aria-label="${esc(t('prep_14d'))}"><span class="prep-lead">${ICONS.print}<span>${esc(t('prep_14d'))}</span></span><div class="prep-chips"><span class="count">${esc(t('prep_empty'))}</span></div><div class="prep-acts"><button class="soft" type="button" onclick="openClassicView('operations')">${esc(t('prep_all'))}</button><button type="button" onclick="openClassicView('operations')">${ICONS.qa}<span>QA</span></button></div></div>`;
+function lessonPrintKey(slot){
+  if(!slot||typeof slot!=='object')return '';
+  const cid=slot.course_id||slot.course||'';
+  const lid=slot.lesson_id||'';
+  const base='lesson:'+String(cid)+':'+String(lid);
+  if(slot.lesson_id_source==='slot_derived'&&slot.lesson_content_sha256){
+    return base+'#'+String(slot.lesson_content_sha256);
+  }
+  return base;
+}
+function printableMaterialsForSlot(slot,mbMap){
+  const map=mbMap||MB;
+  const mats=(slot&&Array.isArray(slot.materials)?slot.materials:[])
+    .map(id=>map[id])
+    .filter(m=>m&&m.ext==='pdf'&&m.status!=='archive'&&m.status!=='source'&&m.kind!=='slides'&&m.kind!=='pacing');
+  const studentPdfs=mats.filter(m=>m.audience==='student');
+  if(studentPdfs.length)return studentPdfs;
+  const lk=lessonKind(slot);
+  if(lk==='quiz'||lk==='exam'){
+    return mats.filter(m=>m.audience!=='teacher');
+  }
+  return [];
+}
+function calendarDaysBetween(fromIso,toIso){
+  const a=new Date(fromIso+'T12:00:00Z').getTime();
+  const b=new Date(toIso+'T12:00:00Z').getTime();
+  return Math.round((b-a)/86400000);
+}
+function collectUpcomingPrepItems(schedule,mbMap,printItems,todayIsoStr,courseSet){
+  const rows=Array.isArray(schedule)?schedule:[];
+  const pMap=printItems&&typeof printItems==='object'?printItems:{};
+  const td=todayIsoStr||todayISO();
+  const endIso=calendarCivilDate(td,14);
+  const items=[];
+  for(const s of rows){
+    if(!s||!s.date||s.date<td||s.date>endIso)continue;
+    const cid=s.course_id||s.course||'';
+    if(courseSet&&!courseSet.has(cid))continue;
+    if(calendarNonTeaching(s))continue;
+    const lk=lessonKind(s);
+    const pdfs=printableMaterialsForSlot(s,mbMap);
+    const isSpecial=lk==='quiz'||lk==='exam';
+    if(!isSpecial&&!pdfs.length)continue;
+    const pKey=lessonPrintKey(s);
+    const pState=(pKey&&pMap[pKey])||null;
+    if(pState&&pState.printed===true)continue;
+    const daysAway=calendarDaysBetween(td,s.date);
+    const urgency=daysAway<=2?'critical':daysAway<=5?'warning':'normal';
+    const title=(lessonSegs(s)[0]||s.focus||s.title||s.lesson_id||'').trim();
+    items.push({
+      scheduleId:s.id,
+      course:s.course_id||s.course||'',
+      lessonId:s.lesson_id||'',
+      date:s.date,
+      daysAway,
+      urgency,
+      kind:lk,
+      printKey:pKey,
+      title,
+      pdfCount:pdfs.length,
+      primaryPdf:pdfs[0]||null,
+      ready:Boolean(pState&&pState.ready===true)
+    });
+  }
+  items.sort((a,b)=>a.date.localeCompare(b.date)||a.course.localeCompare(b.course)||a.lessonId.localeCompare(b.lessonId));
+  return items;
+}
+function renderStickyPrepBar(opts){
+  const st=opts&&opts.opsStatus!==undefined?opts.opsStatus:opsStatus;
+  const opsObj=opts&&opts.ops!==undefined?opts.ops:O;
+  const sched=opts&&opts.schedule!==undefined?opts.schedule:D?.schedule;
+  const mbMap=opts&&opts.mbMap!==undefined?opts.mbMap:MB;
+  const td=opts&&opts.todayIso!==undefined?opts.todayIso:todayISO();
+  const cSet=opts&&opts.courses!==undefined?opts.courses:F.courses;
+  let leadCnt='', chipsHtml='';
+  if(st==='loading'){
+    chipsHtml=`<span class="count" data-prep-state="loading">${esc(t('prep_loading'))}</span>`;
+  }else if(st==='error'||!opsObj||typeof opsObj.print_state!=='object'){
+    chipsHtml=`<span class="count" data-prep-state="unavailable">${esc(t('prep_unavailable'))}</span>`;
+  }else{
+    const pending=collectUpcomingPrepItems(sched,mbMap,opsObj.print_state,td,cSet);
+    if(!pending.length){
+      chipsHtml=`<span class="count" data-prep-state="empty">${esc(t('prep_empty'))}</span>`;
+    }else{
+      const hasUrgent=pending.some(it=>it.urgency==='critical');
+      leadCnt=`<span class="prep-cnt${hasUrgent?' urgent':''}" data-prep-count="${pending.length}">${esc(t('prep_pending_cnt',{count:pending.length}))}</span>`;
+      const shown=pending.slice(0,8);
+      chipsHtml=shown.map(it=>{
+        const stLabel=it.pdfCount>0?t('prep_unprinted'):t('prep_needs_file');
+        const tip=[it.course+' · '+it.date,it.title,it.primaryPdf?it.primaryPdf.name:t('prep_needs_file')].filter(Boolean).join('\n');
+        return `<button type="button" class="calopchip urg-${it.urgency}" data-course-id="${esc(it.course)}" data-lesson-id="${esc(it.lessonId)}" data-print-key="${esc(it.printKey)}" onclick="teacherTookOverPosition();cur=${js(it.date)};view='day';render();scrollTo(0,0)" title="${esc(tip)}"><b style="background:var(--${cssId(it.course)})">${esc(it.course)}</b><span class="d">${MD(it.date)}</span><span class="n">${esc(it.title)}</span><span class="s">${esc(stLabel)}</span></button>`;
+      }).join('');
+      if(pending.length>shown.length){
+        chipsHtml+=`<span class="count">${esc(t('prep_more',{count:pending.length-shown.length}))}</span>`;
+      }
+    }
+  }
+  return `<div id="calendar-preparation" role="region" aria-label="${esc(t('prep_14d'))}"><span class="prep-lead">${ICONS.print}<span>${esc(t('prep_14d'))}</span>${leadCnt}</span><div class="prep-chips">${chipsHtml}</div><div class="prep-acts"><button class="soft" type="button" onclick="openClassicView('operations')">${esc(t('prep_all'))}</button><button type="button" onclick="openClassicView('operations')">${ICONS.qa}<span>QA</span></button></div></div>`;
 }
 function renderCal(){
   const cs=COURSES.map(c=>c.id).filter(c=>F.courses.has(c));
@@ -1178,8 +1302,8 @@ function renderLessonCard(s,showC=false){
   const c=s.course,nc=isNoClass(s),proj=projectionForLesson(s),lk=lessonKind(s);
   const lkCls=lk==='exam'?' is-exam':lk==='quiz'?' is-quiz':'';
   const lkBadge=lk==='exam'?'<span class="assess-tag exam">EXAM</span>':lk==='quiz'?'<span class="assess-tag quiz">QUIZ</span>':'';
-  const projBtn=proj?`<button type="button" class="day-proj-btn" data-proj-slot="${s.id}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_launch_btn')+'：'+proj.label)}">${ICONS.proj}<span>${esc(t('proj_launch_btn'))}</span></button>`
-    :(lk==='regular'&&!nc?`<button type="button" class="day-proj-btn idle ghost" data-proj-slot="${s.id}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_unlinked'))}">${ICONS.proj}<span>${esc(t('proj_btn'))}</span></button>`:'');
+  const projBtn=proj?`<button type="button" class="day-proj-btn" data-proj-slot="${s.id}" data-course-id="${esc(s.course_id||c)}" data-lesson-id="${esc(s.lesson_id||'')}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_launch_btn')+'：'+proj.label)}">${ICONS.proj}<span>${esc(t('proj_launch_btn'))}</span></button>`
+    :(lk==='regular'&&!nc?`<button type="button" class="day-proj-btn idle ghost" data-proj-slot="${s.id}" data-course-id="${esc(s.course_id||c)}" data-lesson-id="${esc(s.lesson_id||'')}" onclick="launchProjection(${s.id},event)" title="${esc(t('proj_unlinked'))}">${ICONS.proj}<span>${esc(t('proj_btn'))}</span></button>`:'');
   let h=`<div class="lesson${nc?' noclass':''}${lkCls}" data-course="${esc(c)}" data-schedule-id="${s.id}" data-lesson-id="${esc(s.lesson_id||'')}" style="--c-fg:var(--${cssId(c)});--c-soft:var(--${cssId(c)}-soft);--c-bd:var(--${cssId(c)}-bd)"><div class="lhead">
     ${showC?`<span class="c-badge" style="background:var(--${cssId(c)})">${esc(c)}</span>`:''}
     <span class="per">${esc(s.period||'—')}</span>${s.time?`<span class="tm">${esc(s.time)}</span>`:''}${lkBadge}
@@ -1198,13 +1322,16 @@ function renderDay(){
   let h=`<div class="day-bar"><div class="day-bar-left">
     <h2>${cur} ${esc(wds[wd])}${cur===td?`<span class="td-badge">${esc(t('today_badge'))}</span>`:''}${sw?`<span class="swap">${esc(sw.slice(0,3)+t('timetable_suffix'))}</span>`:''}</h2>
     <span class="count">${wkNo>0?'W'+wkNo+' · ':''}${active.length} ${esc(t('lessons_unit'))}</span>
-    <div class="daynav"><button type="button" onclick="shiftDay(-1);render()">←</button><input type="date" value="${cur}" onchange="cur=this.value;render()"><button type="button" onclick="shiftDay(1);render()">→</button><button type="button" onclick="cur=nearestDay(todayISO());render()">${esc(t('today_badge'))}</button></div>
+    <div class="daynav"><button type="button" onclick="shiftDay(-1);render()">←</button><input type="date" value="${cur}" onchange="cur=this.value;render()"><button type="button" onclick="shiftDay(1);render()">→</button><button type="button" onclick="cur=todayISO();render()">${esc(t('today_badge'))}</button></div>
   </div><div class="density-seg"><button type="button" class="${dayLayout==='timeline'?'on':''}" onclick="dayLayout='timeline';render()">${esc(t('day_timeline'))}</button><button type="button" class="${dayLayout==='course'?'on':''}" onclick="dayLayout='course';render()">${esc(t('day_course'))}</button></div></div>`;
   const wholeDay=calendarWholeDayClosure(cur);
   if(wholeDay)return h+`<div class="calendar-day-closure${wholeDay.kind==='exam'?' kind-exam':''}" style="border-radius:var(--radius)">${calendarClosureMarkup(wholeDay)}</div>`;
   if(!list.length){
     const days=calendarScheduledDates(),next=days.find(d=>d>cur),adj=next||days[days.length-1];
     return h+(adj?`<div class="empty">${esc(t('day_no_class'))} · <button type="button" class="soft" onclick="cur='${adj}';render()">${esc(t('go_date'))} ${adj}</button></div>`:`<div class="empty">${esc(t('no_schedule'))}</div>`);
+  }
+  if(!active.length){
+    return h+`<div class="empty">${esc(t('day_no_class'))}</div>`;
   }
   if(dayLayout==='timeline'){
     const sorted=[...active].sort((a,b)=>lessonStartSort(a)-lessonStartSort(b)||a.course.localeCompare(b.course));
@@ -1230,7 +1357,7 @@ function renderDay(){
 let calFocus='', calendarPositionOwner='startup', programmaticScrollUntil=0;
 function teachingRowsOn(date){return scheduleRowsOnDate(date).filter(s=>F.courses.has(s.course)&&!calendarNonTeaching(s));}
 function calendarFocusDate(){const td=todayISO();if(teachingRowsOn(td).length)return td;const dates=[...new Set(((D&&D.schedule)||[]).map(s=>s.date))].sort();return dates.find(d=>d>td&&teachingRowsOn(d).length)||dates[dates.length-1]||td;}
-function prepWeekMonday(){const td=todayISO(),day=calendarWeekday(td);return (day>=1&&day<=5)||calendarIsSchoolWeekend(td)?calendarDisplayWeek(td):calendarCivilDate(calendarDisplayWeek(td),7);}
+function prepWeekMonday(){const td=todayISO(),day=calendarWeekday(td),hide=calendarHideOrdinaryWeekends();return (!hide||(day>=1&&day<=5)||calendarIsSchoolWeekend(td))?calendarDisplayWeek(td,hide):calendarCivilDate(calendarDisplayWeek(td,hide),7);}
 function scrollWindowTo(el){
   syncNavigationGeometry();const h=e=>e?Math.ceil(e.getBoundingClientRect().height):0;
   const top=el.getBoundingClientRect().top+window.scrollY-h(document.getElementById('hub-chrome'))-h(document.querySelector('.cal-sticky'))-10;
@@ -1286,7 +1413,7 @@ function renderBar(){
   if(openMenu==='more'){
     const themeLabel=themePref==='dark'?t('theme_dark'):themePref==='light'?t('theme_light'):t('theme_auto');
     h+=`<div class="popover" onclick="event.stopPropagation()">
-      <button type="button" class="pop-item" onclick="openMenu='';cur=nearestDay(todayISO());setView('day')"><span>${esc(t('today_lessons'))}</span><span class="pi-r">${D?teachingRowsOn(todayISO()).length+' '+esc(t('lessons_unit')):''}</span></button>
+      <button type="button" class="pop-item" onclick="openMenu='';cur=todayISO();setView('day')"><span>${esc(t('today_lessons'))}</span><span class="pi-r">${D?teachingRowsOn(todayISO()).length+' '+esc(t('lessons_unit')):''}</span></button>
       <button type="button" class="pop-item" onclick="openMenu='';openClassicView('search')"><span>${esc(t('library_pacing'))}</span></button>
       <button type="button" class="pop-item" onclick="openMenu='';location.href='/projection'"><span>${esc(t('projection_page'))}</span></button>
       <button type="button" class="pop-item" onclick="openMenu='';location.href='/classic'"><span>${esc(t('classic_link'))}</span></button>
@@ -1404,6 +1531,20 @@ async function apiPost(url,payload){
   if(!r.ok||data.ok===false)throw new Error(data.error||('HTTP '+r.status));
   return data;
 }
+async function loadOperations(){
+  try{
+    const r=await fetch('/api/operations',{cache:'no-store',credentials:'same-origin'});
+    const data=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+    if(!r.ok||data.ok===false||!data.operations||typeof data.operations!=='object'){
+      throw new Error(data.error||('HTTP '+r.status));
+    }
+    O=data.operations;
+    opsStatus='ready';
+  }catch(_){
+    O=null;
+    opsStatus='error';
+  }
+}
 async function triggerRebuild(){
   if(rebuildBusy)return;
   rebuildBusy=true;setStatus('building');
@@ -1414,6 +1555,7 @@ async function triggerRebuild(){
       const raw=await r.json();
       applyRawIndex(raw);
     }
+    await loadOperations();
     rebuildBusy=false;staleAt=Date.now();setStatus('fresh');$('#stale').innerHTML='';
     render();
     toast(t('rebuild_done'));
@@ -1422,12 +1564,29 @@ async function triggerRebuild(){
   }
 }
 
+window.TeachingHubHome={
+  projectionUrlForSlot,
+  lessonPrintKey,
+  printableMaterialsForSlot,
+  collectUpcomingPrepItems,
+  calendarHideOrdinaryWeekends,
+  calendarDisplayWeek,
+  calendarWeekMap,
+  renderStickyPrepBar,
+  renderDay,
+  renderCal,
+  applyRawIndex
+};
+
 (async function startup(){
   initializeNavigationGeometry();
   let preferredLocale='';
   try{preferredLocale=localStorage.getItem('th-locale')||'';}catch(_){}
   try{
-    const r=await fetch('/api/index',{cache:'no-store'});
+    const [r]=await Promise.all([
+      fetch('/api/index',{cache:'no-store'}),
+      loadOperations()
+    ]);
     const raw=await r.json();
     if(!r.ok||raw.ok===false)throw new Error(raw.error||('HTTP '+r.status));
     const initLang=preferredLocale||(raw.locale==='en'?'en':'zh-CN');

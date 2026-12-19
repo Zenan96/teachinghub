@@ -179,8 +179,43 @@ button:disabled{opacity:.48;cursor:not-allowed}
     return y + '-' + m + '-' + day;
   }
 
-  function selectInitialProjectionLesson(catalog, todayIso) {
+  function parseRequestedProjectionTarget(searchStr) {
+    const raw = typeof searchStr === 'string'
+      ? searchStr
+      : (typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : '');
+    if (!raw || raw === '?') return null;
+    let courseId = '';
+    let lessonId = '';
+    if (typeof URLSearchParams === 'function') {
+      const params = new URLSearchParams(raw);
+      courseId = (params.get('course_id') || '').trim();
+      lessonId = (params.get('lesson_id') || '').trim();
+    } else {
+      const clean = raw.charAt(0) === '?' ? raw.slice(1) : raw;
+      for (const pair of clean.split('&')) {
+        if (!pair) continue;
+        const eq = pair.indexOf('=');
+        const k = decodeURIComponent((eq >= 0 ? pair.slice(0, eq) : pair).replace(/\+/g, ' '));
+        const v = decodeURIComponent((eq >= 0 ? pair.slice(eq + 1) : '').replace(/\+/g, ' ')).trim();
+        if (k === 'course_id') courseId = v;
+        else if (k === 'lesson_id') lessonId = v;
+      }
+    }
+    if (!courseId && !lessonId) return null;
+    return { course_id: courseId, lesson_id: lessonId };
+  }
+
+  function selectInitialProjectionLesson(catalog, todayIso, requestedTarget) {
     const lessons = (catalog && catalog.lessons) || [];
+    if (requestedTarget && (requestedTarget.course_id || requestedTarget.lesson_id)) {
+      if (!requestedTarget.course_id || !requestedTarget.lesson_id) {
+        return null;
+      }
+      const matched = lessons.find(
+        (l) => l.course_id === requestedTarget.course_id && l.lesson_id === requestedTarget.lesson_id
+      );
+      return matched && (matched.decks || []).length > 0 ? matched : null;
+    }
     const refToday = todayIso || formatLocalIsoDate();
     let target = null;
     const ptr = catalog && catalog.pointer_lesson;
@@ -203,6 +238,7 @@ button:disabled{opacity:.48;cursor:not-allowed}
     parseWhitelistedStageMessage,
     createSessionController,
     formatLocalIsoDate,
+    parseRequestedProjectionTarget,
     selectInitialProjectionLesson
   };
 
@@ -410,9 +446,17 @@ button:disabled{opacity:.48;cursor:not-allowed}
     document.getElementById('stage-origin-label').textContent = catalog.stage_origin || '—';
 
     renderDirectory();
-    const initial = selectInitialProjectionLesson(catalog);
+    const requestedTarget = parseRequestedProjectionTarget();
+    const initial = selectInitialProjectionLesson(catalog, undefined, requestedTarget);
     if (initial) {
       selectLesson(initial.course_id, initial.lesson_id);
+    } else if (requestedTarget) {
+      const emptyEl = document.getElementById('empty-stage');
+      if (emptyEl) {
+        const label = [requestedTarget.course_id, requestedTarget.lesson_id].filter(Boolean).join(' / ');
+        emptyEl.textContent =
+          'Requested lesson (' + label + ') has no available projection deck. Select a lesson deck to project.';
+      }
     }
   }
 

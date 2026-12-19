@@ -196,8 +196,8 @@
       "origin_type": "original_synthetic",
       "license": "MIT",
       "generation_or_source": "TeachingHub OSS clean-room UI retained at /classic during 5-step live UI port (renamed from teachinghub/web/index.html)",
-      "bytes": 59739,
-      "sha256": "9dcf0462401202514490aa7874552e4943cc6b4a9c4a0504b8b7de295c29bb7f"
+      "bytes": 61226,
+      "sha256": "c3a43c27f73570fdd8e0e5b0ed34e48eabb68652a24d88e6fa65a72acbe71a84"
     }
   ]
 }

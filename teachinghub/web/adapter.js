@@ -138,6 +138,7 @@
         schedule: [],
         schedules: [],
         holidays: [],
+        calendar: { hide_ordinary_weekends: true },
         calendar_adjustments: { school_closures: [], timetable_days: {}, sports_meeting: {} },
         projection_candidates: [],
         warnings: [],
