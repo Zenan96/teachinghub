@@ -411,8 +411,28 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
     const tab2 = await chrome.openSecondTab();
     try {
       await navigateAndWait(tab2, `http://127.0.0.1:${hub.hubPort}/projection`);
-      // Wait for tab2 to authorize its initial Deck A lease.
+      // Wait for tab2 directory; all demo lessons are historical so NO deck should auto-project.
+      const tab2Initial = await tab2.evaluate(`(async () => {
+        for (let i = 0; i < 30; i++) {
+          if (document.querySelectorAll('.lesson-item').length > 0) break;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        await new Promise(r => setTimeout(r, 250));
+        return {
+          hasFrame: Boolean(document.getElementById('stage-frame')),
+          hasPointer: Boolean(document.querySelector('.pointer')),
+          lessonCount: document.querySelectorAll('.lesson-item').length
+        };
+      })()`);
+      assert.ok(tab2Initial.lessonCount >= 4);
+      assert.equal(tab2Initial.hasFrame, false, 'All-history schedule must not auto-project a historical deck');
+      assert.equal(tab2Initial.hasPointer, false, 'All-history schedule must not mark a historical lesson as today/next');
+
+      // Manually select CALC1-L01 in tab2 to authorize its independent Deck A lease.
       const tab2Src = await tab2.evaluate(`(async () => {
+        const calcBtn = Array.from(document.querySelectorAll('.lesson-item'))
+          .find(b => b.dataset.lessonId === 'CALC1-L01');
+        if (calcBtn) calcBtn.click();
         for (let i = 0; i < 30; i++) {
           const f = document.getElementById('stage-frame');
           if (f && f.getAttribute('src')) return f.getAttribute('src');
@@ -422,11 +442,24 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
       })()`);
       assert.ok(tab2Src.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
 
-      // In tab1, wait for initial Deck A, then rapidly click A -> B with zero delay!
+      // In tab1, verify no auto-projection on all-history schedule, then manually select CALC1-L01
+      // and rapidly click CALC1-L01 -> PHYS1-L01 with zero delay!
       const projState = await chrome.client.evaluate(`(async () => {
         for (let i = 0; i < 30; i++) {
+          if (document.querySelectorAll('.lesson-item').length > 0) break;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        await new Promise(r => setTimeout(r, 250));
+        const autoFrame = Boolean(document.getElementById('stage-frame'));
+        const hasPointer = Boolean(document.querySelector('.pointer'));
+        const calcBtn = Array.from(document.querySelectorAll('.lesson-item'))
+          .find(b => b.dataset.lessonId === 'CALC1-L01');
+        const physBtn = Array.from(document.querySelectorAll('.lesson-item'))
+          .find(b => b.dataset.lessonId === 'PHYS1-L01');
+        if (calcBtn) calcBtn.click();
+        for (let i = 0; i < 30; i++) {
           const f = document.getElementById('stage-frame');
-          if (document.querySelectorAll('.lesson-item').length > 0 && f && f.getAttribute('src')) break;
+          if (f && f.getAttribute('src')) break;
           await new Promise(r => setTimeout(r, 100));
         }
         const frame1 = document.getElementById('stage-frame');
@@ -436,10 +469,6 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
         const calcL01Enabled = !btnHandout.disabled;
 
         // Rapid A -> B click back-to-back in the same tick!
-        const calcBtn = Array.from(document.querySelectorAll('.lesson-item'))
-          .find(b => b.dataset.lessonId === 'CALC1-L01');
-        const physBtn = Array.from(document.querySelectorAll('.lesson-item'))
-          .find(b => b.dataset.lessonId === 'PHYS1-L01');
         if (calcBtn) calcBtn.click();
         if (physBtn) physBtn.click();
 
@@ -458,7 +487,8 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
         return {
           mode: document.getElementById('mode-badge').textContent,
           lessonCount: document.querySelectorAll('.lesson-item').length,
-          hasPointer: Boolean(document.querySelector('.pointer')),
+          autoFrame,
+          hasPointer,
           frame1Src,
           frame2Src,
           settledSrc,
@@ -469,7 +499,8 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
 
       assert.equal(projState.mode, 'static_only');
       assert.ok(projState.lessonCount >= 4);
-      assert.equal(projState.hasPointer, true);
+      assert.equal(projState.autoFrame, false);
+      assert.equal(projState.hasPointer, false);
       assert.ok(projState.frame1Src.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
       assert.ok(projState.settledSrc.startsWith(`http://127.0.0.1:${hub.stagePort}/s/`));
       assert.notEqual(projState.frame1Src, projState.settledSrc);
@@ -680,8 +711,15 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
   register(() => chrome.stop());
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/projection`);
 
-    // 1. Verify D1 executed inside sandboxed_active opaque origin AND all isolation checks passed (slideIndex===7 -> "Slide 8 / 10").
+    // 1. Explicitly select L1 (historical schedule does not auto-project), then verify D1 executed
+    //    inside sandboxed_active opaque origin AND all isolation checks passed (slideIndex===7 -> "Slide 8 / 10").
     const d1Badge = await chrome.client.evaluate(`(async () => {
+      for (let i = 0; i < 30; i++) {
+        if (document.querySelectorAll('.lesson-item').length > 0) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const l1Btn = Array.from(document.querySelectorAll('.lesson-item')).find(x => x.dataset.lessonId === 'L1');
+      if (l1Btn) l1Btn.click();
       for (let i = 0; i < 30; i++) {
         const txt = document.getElementById('stage-state-badge').textContent;
         if (txt && txt.includes('Slide')) return txt;
@@ -731,6 +769,16 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
     hub = hubStatic;
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/projection`);
     const staticModeInfo = await chrome.client.evaluate(`(async () => {
+      for (let i = 0; i < 30; i++) {
+        if (document.querySelectorAll('.lesson-item').length > 0) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const l1Btn = Array.from(document.querySelectorAll('.lesson-item')).find(x => x.dataset.lessonId === 'L1');
+      if (l1Btn) l1Btn.click();
+      for (let i = 0; i < 30; i++) {
+        if (document.getElementById('stage-frame')) break;
+        await new Promise(r => setTimeout(r, 100));
+      }
       await new Promise(r => setTimeout(r, 300));
       const frame = document.getElementById('stage-frame');
       return {

@@ -1,6 +1,7 @@
 """Demo workspace runtime isolation (`serve --demo`) and new workspace scaffolding (`init`)."""
 from __future__ import annotations
 
+import importlib.resources
 import json
 import os
 import shutil
@@ -19,6 +20,7 @@ from teachinghub.paths import (
 )
 
 DEMO_TEMPLATE_REL = Path("examples") / "demo-workspace"
+PACKAGED_DEMO_DIRNAME = "_demo_workspace"
 SEED_MAPPING = (
     ("feedback.seed.json", ".teachinghub/feedback.json"),
     ("print_state.seed.json", ".teachinghub/print_state.json"),
@@ -26,17 +28,64 @@ SEED_MAPPING = (
 )
 
 
+def _is_valid_demo_dir(path: Path) -> bool:
+    return path.is_dir() and (path / "teachinghub.json").is_file()
+
+
 def locate_demo_template(repo_root: Path | None = None) -> Path:
-    """Locate the read-only synthetic `examples/demo-workspace` template directory."""
+    """Locate the read-only synthetic demo workspace template directory."""
     candidates: list[Path] = []
     if repo_root is not None:
         candidates.append(Path(repo_root).resolve() / DEMO_TEMPLATE_REL)
-    pkg_parent = Path(__file__).resolve().parent.parent
-    candidates.append(pkg_parent / DEMO_TEMPLATE_REL)
+    pkg_dir = Path(__file__).resolve().parent
+    candidates.append(pkg_dir / PACKAGED_DEMO_DIRNAME)
     for cand in candidates:
-        if cand.is_dir() and (cand / "teachinghub.json").is_file():
+        if _is_valid_demo_dir(cand):
             return cand
+
+    try:
+        traversable = importlib.resources.files("teachinghub").joinpath(PACKAGED_DEMO_DIRNAME)
+        if traversable.joinpath("teachinghub.json").is_file() and isinstance(traversable, Path):
+            if _is_valid_demo_dir(traversable):
+                return traversable
+    except Exception:
+        pass
+
+    repo_fallback = pkg_dir.parent / DEMO_TEMPLATE_REL
+    if _is_valid_demo_dir(repo_fallback):
+        return repo_fallback
     raise FileNotFoundError("synthetic demo-workspace template not found")
+
+
+def _copy_demo_template_dir(template: Path, dest: Path) -> None:
+    for dirpath, dirnames, filenames in os.walk(template, followlinks=False):
+        cur = Path(dirpath)
+        rel_dir = cur.relative_to(template)
+        # Materialize seed_state separately into `.teachinghub/` rather than leaving it in course tree.
+        dirnames[:] = [
+            d
+            for d in sorted(dirnames)
+            if d not in {"seed_state", "__pycache__"}
+            and not d.startswith(".")
+            and not stat.S_ISLNK(os.lstat(cur / d).st_mode)
+        ]
+        target_dir = dest / rel_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for fname in sorted(filenames):
+            if fname.startswith(".") or fname.endswith((".pyc", ".pyo")):
+                continue
+            src_file = cur / fname
+            st = os.lstat(src_file)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                raise PathSecurityError(f"unsafe non-regular entry in demo template: {src_file.name}")
+            atomic_write_bytes(target_dir / fname, src_file.read_bytes())
+
+    seed_dir = template / "seed_state"
+    if seed_dir.is_dir() and not seed_dir.is_symlink():
+        for seed_name, dst_rel in SEED_MAPPING:
+            seed_file = seed_dir / seed_name
+            if seed_file.is_file() and not seed_file.is_symlink():
+                atomic_write_bytes(dest / dst_rel, seed_file.read_bytes())
 
 
 def prepare_demo_runtime(
@@ -44,8 +93,7 @@ def prepare_demo_runtime(
     repo_root: Path | None = None,
     runtime_parent: Path | None = None,
 ) -> Path:
-    """Copy `examples/demo-workspace/` to a fresh isolated temp dir without touching the source tree."""
-    template = locate_demo_template(repo_root).resolve()
+    """Copy the synthetic demo workspace to a fresh isolated temp dir without writing the source/install dir."""
     dest = Path(
         tempfile.mkdtemp(
             prefix="teachinghub-demo-",
@@ -54,34 +102,20 @@ def prepare_demo_runtime(
     ).resolve()
 
     try:
-        for dirpath, dirnames, filenames in os.walk(template, followlinks=False):
-            cur = Path(dirpath)
-            rel_dir = cur.relative_to(template)
-            # Materialize seed_state separately into `.teachinghub/` rather than leaving it in course tree.
-            dirnames[:] = [
-                d
-                for d in sorted(dirnames)
-                if d != "seed_state"
-                and not d.startswith(".")
-                and not stat.S_ISLNK(os.lstat(cur / d).st_mode)
-            ]
-            target_dir = dest / rel_dir
-            target_dir.mkdir(parents=True, exist_ok=True)
-            for fname in sorted(filenames):
-                if fname.startswith("."):
-                    continue
-                src_file = cur / fname
-                st = os.lstat(src_file)
-                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-                    raise PathSecurityError(f"unsafe non-regular entry in demo template: {src_file.name}")
-                atomic_write_bytes(target_dir / fname, src_file.read_bytes())
+        if repo_root is None:
+            try:
+                traversable = importlib.resources.files("teachinghub").joinpath(PACKAGED_DEMO_DIRNAME)
+                if traversable.joinpath("teachinghub.json").is_file():
+                    with importlib.resources.as_file(traversable) as pkg_template:
+                        _copy_demo_template_dir(pkg_template.resolve(), dest)
+                    return dest
+            except FileNotFoundError:
+                pass
+            except ModuleNotFoundError:
+                pass
 
-        seed_dir = template / "seed_state"
-        if seed_dir.is_dir() and not seed_dir.is_symlink():
-            for seed_name, dst_rel in SEED_MAPPING:
-                seed_file = seed_dir / seed_name
-                if seed_file.is_file() and not seed_file.is_symlink():
-                    atomic_write_bytes(dest / dst_rel, seed_file.read_bytes())
+        template = locate_demo_template(repo_root).resolve()
+        _copy_demo_template_dir(template, dest)
         return dest
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)

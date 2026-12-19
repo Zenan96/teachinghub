@@ -376,3 +376,349 @@ test('projection_shell session controller establishes one unique session, serial
     [['DECK_A', 1], ['DECK_B', 2]]
   );
 });
+
+function loadIndexAppInVm() {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'index.html'), 'utf8');
+  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  const appScript = matches[matches.length - 1][1];
+  const noopEl = () => ({
+    textContent: '',
+    innerHTML: '',
+    placeholder: '',
+    value: '',
+    disabled: false,
+    dataset: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    querySelector: () => noopEl(),
+    querySelectorAll: () => [],
+    addEventListener() {}
+  });
+  const win = { TeachingHubSearch: Search, matchMedia: () => ({ matches: false }) };
+  const sandbox = {
+    window: win,
+    document: {
+      title: '',
+      documentElement: { lang: 'zh-CN', setAttribute() {}, getAttribute: () => 'auto' },
+      getElementById: () => noopEl(),
+      querySelectorAll: () => [],
+      addEventListener() {}
+    },
+    localStorage: { getItem: () => 'en', setItem() {} },
+    fetch: () => new Promise(() => {}),
+    URLSearchParams,
+    FormData: class {},
+    Date,
+    setTimeout,
+    clearTimeout
+  };
+  vm.runInNewContext(appScript, sandbox);
+  return win;
+}
+
+function loadProjectionShellInVm() {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(
+    path.join(__dirname, '..', 'teachinghub', 'web', 'projection_shell.html'),
+    'utf8'
+  );
+  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  const noopEl = () => ({
+    textContent: '',
+    innerHTML: '',
+    disabled: false,
+    title: '',
+    className: '',
+    style: {},
+    dataset: {},
+    querySelectorAll: () => [],
+    appendChild() {}
+  });
+  const win = { addEventListener() {}, matchMedia: () => ({ matches: false }), open() {} };
+  const sandbox = {
+    window: win,
+    document: {
+      documentElement: { setAttribute() {} },
+      getElementById: () => noopEl(),
+      createElement: () => ({ setAttribute() {} })
+    },
+    localStorage: { getItem: () => 'auto' },
+    fetch: () => new Promise(() => {}),
+    Date
+  };
+  vm.runInNewContext(matches[matches.length - 1][1], sandbox);
+  return win;
+}
+
+test('index.html lesson modal discards stale reversed responses and targets only active lesson', async () => {
+  const win = loadIndexAppInVm();
+  const modalApi = win.TeachingHubLessonModal;
+  assert.ok(modalApi, 'TeachingHubLessonModal must be exposed');
+
+  function makeDeferred() {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  }
+
+  function makeBox() {
+    const buttons = {};
+    const box = {
+      dataset: {},
+      _html: '',
+      set innerHTML(val) {
+        this._html = val;
+        buttons['#btn-grant-handout'] = val.includes('id="btn-grant-handout"')
+          ? { disabled: false, onclick: null }
+          : null;
+        buttons['#btn-revoke-handout'] = val.includes('id="btn-revoke-handout"')
+          ? { disabled: false, onclick: null }
+          : null;
+        const selMatch = val.match(/<option value="([^"]+)"/);
+        buttons['#grant-file-sel'] = selMatch ? { value: selMatch[1] } : null;
+      },
+      get innerHTML() { return this._html; },
+      querySelector(sel) { return buttons[sel] || null; }
+    };
+    return box;
+  }
+
+  const catalogFor = (entries, stale = false) => ({ ok: true, schedule_stale: stale, lessons: entries });
+  const lessonA = {
+    course_id: 'C1',
+    lesson_id: 'L1',
+    handout_grant: { allowed: false, reason_code: 'GRANT_MISSING', reason: 'Missing A' },
+    student_candidates: [{ rel: 'courses/C1/A_Student.pdf', name: 'A_Student.pdf' }]
+  };
+  const lessonB = {
+    course_id: 'C2',
+    lesson_id: 'L2',
+    handout_grant: { allowed: false, reason_code: 'GRANT_MISSING', reason: 'Missing B' },
+    student_candidates: [{ rel: 'courses/C2/B_Student.pdf', name: 'B_Student.pdf' }]
+  };
+
+  // Scenario 1: Reversed A -> B responses; late A MUST be discarded and grant targets ONLY B.
+  {
+    const ctrl = modalApi.createLessonModalController();
+    const box = makeBox();
+    const dA = makeDeferred();
+    const dB = makeDeferred();
+    const posted = [];
+    const reloads = [];
+
+    const tokA = ctrl.open('C1', 'L1');
+    const pA = modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tokA, box,
+      loadCatalog: () => dA.promise,
+      postGrant: async (p) => { posted.push(p); },
+      postRevoke: async () => {},
+      onReload: (cid, lid) => reloads.push([cid, lid]),
+      onToast: () => {},
+      translate: (k) => k
+    });
+    const tokB = ctrl.open('C2', 'L2');
+    const pB = modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tokB, box,
+      loadCatalog: () => dB.promise,
+      postGrant: async (p) => { posted.push(p); },
+      postRevoke: async () => {},
+      onReload: (cid, lid) => reloads.push([cid, lid]),
+      onToast: () => {},
+      translate: (k) => k
+    });
+
+    dB.resolve(catalogFor([lessonA, lessonB]));
+    assert.equal(await pB, true);
+    const htmlB = box.innerHTML;
+    assert.ok(htmlB.includes('data-course-id="C2"'));
+    assert.ok(htmlB.includes('B_Student.pdf'));
+
+    dA.resolve(catalogFor([lessonA, lessonB]));
+    assert.equal(await pA, false);
+    assert.equal(box.innerHTML, htmlB);
+
+    await box.querySelector('#btn-grant-handout').onclick();
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(posted)),
+      [{ course_id: 'C2', lesson_id: 'L2', rel_path: 'courses/C2/B_Student.pdf' }]
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(reloads)), [['C2', 'L2']]);
+  }
+
+  // Scenario 2: Close modal before response arrives -> response discarded cleanly.
+  {
+    const ctrl = modalApi.createLessonModalController();
+    const box = makeBox();
+    const d = makeDeferred();
+    const tok = ctrl.open('C1', 'L1');
+    const p = modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tok, box,
+      loadCatalog: () => d.promise,
+      postGrant: async () => {},
+      postRevoke: async () => {},
+      onReload: () => {},
+      onToast: () => {},
+      translate: (k) => k
+    });
+    ctrl.close();
+    d.resolve(catalogFor([lessonA]));
+    assert.equal(await p, false);
+    assert.equal(box.innerHTML, '');
+  }
+
+  // Scenario 3: Close and reopen SAME lesson A -> first seq response MUST be discarded.
+  {
+    const ctrl = modalApi.createLessonModalController();
+    const box = makeBox();
+    const d1 = makeDeferred();
+    const d2 = makeDeferred();
+    const tok1 = ctrl.open('C1', 'L1');
+    const p1 = modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tok1, box,
+      loadCatalog: () => d1.promise,
+      postGrant: async () => {},
+      postRevoke: async () => {},
+      onReload: () => {},
+      onToast: () => {},
+      translate: (k) => k
+    });
+    ctrl.close();
+    const tok2 = ctrl.open('C1', 'L1');
+    const p2 = modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tok2, box,
+      loadCatalog: () => d2.promise,
+      postGrant: async () => {},
+      postRevoke: async () => {},
+      onReload: () => {},
+      onToast: () => {},
+      translate: (k) => k
+    });
+    d2.resolve(catalogFor([lessonA]));
+    assert.equal(await p2, true);
+    const htmlLatest = box.innerHTML;
+    assert.ok(htmlLatest.includes(`data-modal-seq="${tok2.seq}"`));
+    d1.resolve(catalogFor([{ ...lessonA, handout_grant: { allowed: true, reason_code: 'OK', file_rel: 'old.pdf' } }]));
+    assert.equal(await p1, false);
+    assert.equal(box.innerHTML, htmlLatest);
+  }
+
+  // Scenario 4: Stale schedule where lesson moved/removed -> no grant button, shows rebuild hint.
+  {
+    const ctrl = modalApi.createLessonModalController();
+    const box = makeBox();
+    const tok = ctrl.open('C1', 'MOVED_L1');
+    const ok = await modalApi.loadLessonGrantIntoBox({
+      modalCtrl: ctrl, token: tok, box,
+      loadCatalog: async () => catalogFor([lessonB], true),
+      postGrant: async () => {},
+      postRevoke: async () => {},
+      onReload: () => {},
+      onToast: () => {},
+      translate: (k) => k
+    });
+    assert.equal(ok, true);
+    assert.ok(box.innerHTML.includes('SCHEDULE_CHANGED_REBUILD_REQUIRED'));
+    assert.ok(box.innerHTML.includes('calendar.grant_rebuild_hint'));
+    assert.equal(box.querySelector('#btn-grant-handout'), null);
+  }
+});
+
+test('projection_shell initial selection prefers today/next and never auto-projects historical lessons', () => {
+  const win = loadProjectionShellInVm();
+  const selectInitial = win.TeachingHubProjectionShell.selectInitialProjectionLesson;
+  assert.equal(typeof selectInitial, 'function');
+
+  const today = '2026-12-19';
+  const histWithDeck = { course_id: 'H', lesson_id: 'H1', date: '2026-09-07', decks: [{ deck_id: 'dh1' }] };
+  const histWithDeck2 = { course_id: 'H', lesson_id: 'H2', date: '2026-09-09', decks: [{ deck_id: 'dh2' }] };
+  const todayWithDeck = { course_id: 'N', lesson_id: 'N1', date: '2026-12-19', decks: [{ deck_id: 'dn1' }] };
+  const todayNoDeck = { course_id: 'N', lesson_id: 'N1', date: '2026-12-19', decks: [] };
+  const futureWithDeck = { course_id: 'F', lesson_id: 'F1', date: '2026-12-22', decks: [{ deck_id: 'df1' }] };
+
+  // 1. Historical H1 with deck + today N1 with deck -> selects N1.
+  assert.equal(
+    selectInitial({ pointer_lesson: { course_id: 'N', lesson_id: 'N1' }, lessons: [histWithDeck, todayWithDeck] }, today).lesson_id,
+    'N1'
+  );
+  // 2. Historical H1 with deck + today N1 without deck -> null (never falls back to H1).
+  assert.equal(
+    selectInitial({ pointer_lesson: { course_id: 'N', lesson_id: 'N1' }, lessons: [histWithDeck, todayNoDeck] }, today),
+    null
+  );
+  // 3. All historical lessons -> null even if pointer_lesson points to history.
+  assert.equal(
+    selectInitial({ pointer_lesson: { course_id: 'H', lesson_id: 'H1' }, lessons: [histWithDeck, histWithDeck2] }, today),
+    null
+  );
+  // 4. Historical H1 with deck + next future lesson F1 with deck -> selects F1.
+  assert.equal(
+    selectInitial({ pointer_lesson: { course_id: 'F', lesson_id: 'F1' }, lessons: [histWithDeck, futureWithDeck] }, today).lesson_id,
+    'F1'
+  );
+});
+
+test('index.html local civil date fixes positive/negative timezone week rollover while preserving UTC ISO arithmetic', () => {
+  const win = loadIndexAppInVm();
+  const { formatLocalIsoDate, startOfWeekIso, addDaysIso } = win.TeachingHubDateUtils;
+
+  // Deterministic unit checks using local-getter Date-like stubs (platform-independent).
+  const makeLocal = (y, m, d) => {
+    const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    dt.getFullYear = () => y;
+    dt.getMonth = () => m - 1;
+    dt.getDate = () => d;
+    return dt;
+  };
+  assert.equal(formatLocalIsoDate(makeLocal(2026, 12, 21)), '2026-12-21');
+  assert.equal(formatLocalIsoDate(makeLocal(2026, 1, 5)), '2026-01-05');
+
+  // UTC ISO arithmetic stays exact across week boundaries, leap years, and DST transitions.
+  assert.equal(startOfWeekIso('2026-12-21'), '2026-12-21');
+  assert.equal(startOfWeekIso('2026-12-20'), '2026-12-14');
+  assert.equal(addDaysIso('2024-02-28', 1), '2024-02-29');
+  assert.equal(addDaysIso('2026-03-08', 1), '2026-03-09');
+  assert.equal(addDaysIso('2026-11-01', -1), '2026-10-31');
+
+  // Real timezone subprocess checks on POSIX (IANA TZ supported).
+  if (process.platform !== 'win32') {
+    const { execFileSync } = require('node:child_process');
+    const probe = [
+      'const fs = require("node:fs");',
+      'const vm = require("node:vm");',
+      'const html = fs.readFileSync(process.argv[1], "utf8");',
+      'const ms = [...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];',
+      'const noop = () => ({ textContent:"", innerHTML:"", placeholder:"", value:"", disabled:false, dataset:{}, classList:{toggle(){},add(){},remove(){}}, querySelector:()=>noop(), querySelectorAll:()=>[], addEventListener(){} });',
+      'const win = { TeachingHubSearch: { prepare: () => [] }, matchMedia: () => ({ matches: false }) };',
+      'vm.runInNewContext(ms[ms.length - 1][1], { window: win, document: { title:"", documentElement:{lang:"zh-CN",setAttribute(){},getAttribute:()=>"auto"}, getElementById:()=>noop(), querySelectorAll:()=>[], addEventListener(){} }, localStorage:{getItem:()=>"en",setItem(){}}, fetch:()=>new Promise(()=>{}), URLSearchParams, FormData: class {}, Date, setTimeout, clearTimeout });',
+      'const u = win.TeachingHubDateUtils;',
+      'const d = new Date(process.argv[2]);',
+      'const today = u.formatLocalIsoDate(d);',
+      'console.log(JSON.stringify({ today, weekStart: u.startOfWeekIso(today) }));'
+    ].join('\n');
+    const path = require('node:path');
+    const idxPath = path.join(__dirname, '..', 'teachinghub', 'web', 'index.html');
+
+    // Beijing Monday 07:30 (UTC 2026-12-20T23:30:00Z) -> today 2026-12-21, weekStart 2026-12-21.
+    const sh = JSON.parse(
+      execFileSync(process.execPath, ['-e', probe, idxPath, '2026-12-20T23:30:00Z'], {
+        env: { ...process.env, TZ: 'Asia/Shanghai' },
+        encoding: 'utf8'
+      })
+    );
+    assert.deepEqual(sh, { today: '2026-12-21', weekStart: '2026-12-21' });
+
+    // New York Sunday 22:30 (UTC 2026-12-21T03:30:00Z) -> today 2026-12-20, weekStart 2026-12-14.
+    const ny = JSON.parse(
+      execFileSync(process.execPath, ['-e', probe, idxPath, '2026-12-21T03:30:00Z'], {
+        env: { ...process.env, TZ: 'America/New_York' },
+        encoding: 'utf8'
+      })
+    );
+    assert.deepEqual(ny, { today: '2026-12-20', weekStart: '2026-12-14' });
+  }
+});

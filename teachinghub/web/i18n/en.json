@@ -46,6 +46,8 @@
     "student_handout_grant": "Student Handout Projection Grant",
     "grant_btn": "Authorize Student Handout",
     "revoke_btn": "Revoke Grant",
+    "schedule_stale_hint": "Schedule changed on disk. Rebuild index and re-authorize affected handouts.",
+    "grant_rebuild_hint": "Lesson moved or removed in current schedule. Rebuild index before authorizing.",
     "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   },
   "search": {

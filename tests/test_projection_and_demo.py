@@ -28,7 +28,7 @@ from teachinghub.projection_grants import (
     grant_student_handout,
     revoke_student_handout,
 )
-from teachinghub.server import create_server
+from teachinghub.server import _select_pointer_lesson, create_server
 from teachinghub.snapshot import SnapshotStore
 from teachinghub.stage_server import sanitize_static_html
 
@@ -1012,6 +1012,253 @@ class TestStageServerAndDemoCli(unittest.TestCase):
             self.assertTrue((ws_empty / "teachinghub.json").is_file())
             self.assertTrue((ws_empty / "schedules" / "course1.csv").is_file())
             self.assertTrue((ws_empty / "schedules" / "holidays.json").is_file())
+
+    def test_schedule_edit_invalidates_grant_across_catalog_handout_grant_and_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws")
+            (ws / "schedules" / "calc1.csv").write_text(
+                "lesson_id,date,period,title,kind,topics\n"
+                "CALC1-L01,2026-09-07,P1,Limits Intro,lesson,1.1\n"
+                ",2026-09-09,P1,Limits Practice Slot,lesson,1.1\n"
+                ",2026-09-11,P1,Derivatives Slot,lesson,2.1\n",
+                encoding="utf-8",
+            )
+            student_pdf = ws / "courses" / "Calc1" / "worksheets" / "L01_Limits_Student.pdf"
+            _write_minimal_pdf(student_pdf, "Calculus Limits Student Handout")
+
+            server = create_server(ws, host="127.0.0.1", port=0, auto_build=True)
+            port = server.bound_port
+            same_origin = {
+                "Origin": f"http://127.0.0.1:{port}",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/json",
+            }
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                # 1. Grant slot-derived lesson CALC1@2026-09-09@P1 and verify 200 + allowed=True.
+                c_g1, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/projection/grant",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "lesson_id": "CALC1@2026-09-09@P1",
+                            "rel_path": "courses/Calc1/worksheets/L01_Limits_Student.pdf",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_g1, 200)
+                c_ok, _, _ = _http_request(
+                    port, "GET", "/api/projection/handout?course_id=CALC1&lesson_id=CALC1@2026-09-09@P1"
+                )
+                self.assertEqual(c_ok, 200)
+                c_cat0, _, raw_cat0 = _http_request(port, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat0, 200)
+                cat0 = json.loads(raw_cat0)
+                self.assertFalse(cat0["schedule_stale"])
+                entry0 = next(
+                    l for l in cat0["lessons"] if l["course_id"] == "CALC1" and l["lesson_id"] == "CALC1@2026-09-09@P1"
+                )
+                self.assertTrue(entry0["handout_grant"]["allowed"])
+
+                # 2. Edit calc1.csv directly WITHOUT calling /api/rebuild (swap 09-09 and 09-11).
+                (ws / "schedules" / "calc1.csv").write_text(
+                    "lesson_id,date,period,title,kind,topics\n"
+                    "CALC1-L01,2026-09-07,P1,Limits Intro,lesson,1.1\n"
+                    ",2026-09-09,P1,Derivatives Slot,lesson,2.1\n"
+                    ",2026-09-11,P1,Limits Practice Slot,lesson,1.1\n",
+                    encoding="utf-8",
+                )
+                c_drift, _, raw_drift = _http_request(
+                    port, "GET", "/api/projection/handout?course_id=CALC1&lesson_id=CALC1@2026-09-09@P1"
+                )
+                self.assertEqual(c_drift, 403)
+                self.assertEqual(json.loads(raw_drift)["reason_code"], "STALE_SLOT_CONTENT_DRIFT")
+
+                c_cat1, _, raw_cat1 = _http_request(port, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat1, 200)
+                cat1 = json.loads(raw_cat1)
+                self.assertTrue(cat1["schedule_stale"])
+                entry1 = next(
+                    l for l in cat1["lessons"] if l["course_id"] == "CALC1" and l["lesson_id"] == "CALC1@2026-09-09@P1"
+                )
+                self.assertFalse(entry1["handout_grant"]["allowed"])
+                self.assertEqual(entry1["handout_grant"]["reason_code"], "STALE_SLOT_CONTENT_DRIFT")
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            # 3. Restart server (snapshot already exists, so auto_build does NOT rebuild):
+            #    stale grant MUST remain blocked consistently, and re-granting against live schedule works.
+            server2 = create_server(ws, host="127.0.0.1", port=0, auto_build=True)
+            port2 = server2.bound_port
+            same_origin2 = {
+                "Origin": f"http://127.0.0.1:{port2}",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/json",
+            }
+            t2 = threading.Thread(target=server2.serve_forever, daemon=True)
+            t2.start()
+            try:
+                c_drift2, _, raw_drift2 = _http_request(
+                    port2, "GET", "/api/projection/handout?course_id=CALC1&lesson_id=CALC1@2026-09-09@P1"
+                )
+                self.assertEqual(c_drift2, 403)
+                self.assertEqual(json.loads(raw_drift2)["reason_code"], "STALE_SLOT_CONTENT_DRIFT")
+
+                c_cat2, _, raw_cat2 = _http_request(port2, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat2, 200)
+                cat2 = json.loads(raw_cat2)
+                self.assertTrue(cat2["schedule_stale"])
+                entry2 = next(
+                    l for l in cat2["lessons"] if l["course_id"] == "CALC1" and l["lesson_id"] == "CALC1@2026-09-09@P1"
+                )
+                self.assertFalse(entry2["handout_grant"]["allowed"])
+                self.assertEqual(entry2["handout_grant"]["reason_code"], "STALE_SLOT_CONTENT_DRIFT")
+
+                # Re-granting against live schedule succeeds immediately and matches CLI check.
+                c_g2, _, _ = _http_request(
+                    port2,
+                    "POST",
+                    "/api/projection/grant",
+                    headers=same_origin2,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "lesson_id": "CALC1@2026-09-09@P1",
+                            "rel_path": "courses/Calc1/worksheets/L01_Limits_Student.pdf",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_g2, 200)
+                c_regranted, _, _ = _http_request(
+                    port2, "GET", "/api/projection/handout?course_id=CALC1&lesson_id=CALC1@2026-09-09@P1"
+                )
+                self.assertEqual(c_regranted, 200)
+
+                # CLI projection check agrees with HTTP.
+                env = dict(os.environ)
+                env["PYTHONPATH"] = str(REPO_ROOT)
+                p_chk = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        "-m",
+                        "teachinghub",
+                        "projection",
+                        "check",
+                        "--workspace",
+                        str(ws),
+                        "--course",
+                        "CALC1",
+                        "--lesson",
+                        "CALC1@2026-09-09@P1",
+                    ],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=True,
+                )
+                chk_results = json.loads(p_chk.stdout)["results"]
+                self.assertEqual(len(chk_results), 1)
+                self.assertTrue(chk_results[0]["allowed"])
+
+                # 4. Corrupt schedule on disk (duplicate slot_derived conflict) -> fail closed everywhere.
+                (ws / "schedules" / "calc1.csv").write_text(
+                    "date,period,title,kind\n"
+                    "2026-09-09,P1,Conflict A,lesson\n"
+                    "2026-09-09,P1,Conflict B,lesson\n",
+                    encoding="utf-8",
+                )
+                c_bad_ho, _, raw_bad_ho = _http_request(
+                    port2, "GET", "/api/projection/handout?course_id=CALC1&lesson_id=CALC1@2026-09-09@P1"
+                )
+                self.assertEqual(c_bad_ho, 403)
+                self.assertEqual(json.loads(raw_bad_ho)["reason_code"], "SCHEDULE_UNREADABLE_REBUILD_REQUIRED")
+
+                c_bad_cat, _, raw_bad_cat = _http_request(port2, "GET", "/api/projection/catalog")
+                self.assertEqual(c_bad_cat, 200)
+                bad_cat = json.loads(raw_bad_cat)
+                self.assertTrue(bad_cat["schedule_stale"])
+                self.assertIsNotNone(bad_cat["schedule_error"])
+                self.assertTrue(
+                    all(
+                        (not l["handout_grant"]["allowed"])
+                        and l["handout_grant"]["reason_code"] == "SCHEDULE_UNREADABLE_REBUILD_REQUIRED"
+                        for l in bad_cat["lessons"]
+                    )
+                )
+
+                c_bad_gr, _, raw_bad_gr = _http_request(
+                    port2,
+                    "POST",
+                    "/api/projection/grant",
+                    headers=same_origin2,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "lesson_id": "CALC1@2026-09-09@P1",
+                            "rel_path": "courses/Calc1/worksheets/L01_Limits_Student.pdf",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_bad_gr, 409)
+                self.assertEqual(json.loads(raw_bad_gr)["reason_code"], "SCHEDULE_UNREADABLE_REBUILD_REQUIRED")
+            finally:
+                server2.shutdown()
+                server2.server_close()
+
+    def test_pointer_lesson_prefers_today_or_next_and_never_falls_back_to_history(self) -> None:
+        today = "2026-12-19"
+        self.assertEqual(
+            _select_pointer_lesson(
+                [
+                    {"course_id": "C1", "lesson_id": "H1", "date": "2026-12-18"},
+                    {"course_id": "C1", "lesson_id": "T1", "date": "2026-12-19"},
+                    {"course_id": "C1", "lesson_id": "F1", "date": "2026-12-20"},
+                ],
+                today_iso=today,
+            ),
+            {"course_id": "C1", "lesson_id": "T1"},
+        )
+        self.assertEqual(
+            _select_pointer_lesson(
+                [
+                    {"course_id": "C1", "lesson_id": "H1", "date": "2026-12-18"},
+                    {"course_id": "C1", "lesson_id": "F1", "date": "2026-12-22"},
+                ],
+                today_iso=today,
+            ),
+            {"course_id": "C1", "lesson_id": "F1"},
+        )
+        self.assertIsNone(
+            _select_pointer_lesson(
+                [
+                    {"course_id": "C1", "lesson_id": "H1", "date": "2026-09-07"},
+                    {"course_id": "C1", "lesson_id": "H2", "date": "2026-09-09"},
+                ],
+                today_iso=today,
+            )
+        )
+
+        # Verify live HTTP /api/projection/catalog returns pointer_lesson=None on all-history demo.
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = prepare_demo_runtime(repo_root=REPO_ROOT, runtime_parent=Path(tmp))
+            server = create_server(ws, host="127.0.0.1", port=0, auto_build=True)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                code, _, raw = _http_request(server.bound_port, "GET", "/api/projection/catalog")
+                self.assertEqual(code, 200)
+                cat = json.loads(raw)
+                self.assertIsNone(cat["pointer_lesson"])
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":

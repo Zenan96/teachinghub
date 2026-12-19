@@ -16,7 +16,14 @@ from teachinghub.scanner import build_index_payload, classify_audience
 from teachinghub.search_catalog import build_search_catalog
 
 
-def _write_minimal_xlsx(path: Path, rows: list[list[object]], sheet_name: str = "Schedule") -> None:
+def _write_minimal_xlsx(
+    path: Path,
+    rows: list[list[object]],
+    sheet_name: str = "Schedule",
+    *,
+    date_1904: bool = False,
+    raw_date1904_attr: str | None = None,
+) -> None:
     """Create a valid minimal OOXML .xlsx file using pure stdlib zipfile."""
     shared: list[str] = []
     shared_idx: dict[str, int] = {}
@@ -70,11 +77,17 @@ def _write_minimal_xlsx(path: Path, rows: list[list[object]], sheet_name: str = 
         '<xf numFmtId="14" fontId="0" fillId="0" borderId="0"/>'
         "</cellXfs></styleSheet>"
     )
+    if raw_date1904_attr is not None:
+        wb_pr = f'<workbookPr date1904="{raw_date1904_attr}"/>'
+    elif date_1904:
+        wb_pr = '<workbookPr date1904="1"/>'
+    else:
+        wb_pr = ""
     workbook_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        f'<sheets><sheet name="{sheet_name}" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        f'{wb_pr}<sheets><sheet name="{sheet_name}" sheetId="1" r:id="rId1"/></sheets></workbook>'
     )
     rels_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -465,6 +478,91 @@ class TestCoreEngine(unittest.TestCase):
             return keys
 
         self.assertEqual(flatten_keys(zh), flatten_keys(en))
+
+    def test_xlsx_1900_and_1904_date_systems_match_exactly(self) -> None:
+        from datetime import datetime
+        from teachinghub.adapters.xlsx_adapter import load_xlsx_schedule, read_xlsx_rows
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            p_1900 = base / "sched_1900.xlsx"
+            p_1904_num = base / "sched_1904_num.xlsx"
+            p_1904_true = base / "sched_1904_true.xlsx"
+            p_bad_attr = base / "sched_bad_attr.xlsx"
+            p_fake_leap = base / "sched_fake_leap.xlsx"
+
+            # 2026-09-07 is 46272 (1900) == 44810 (1904); 2026-12-21 is 46377 (1900) == 44915 (1904).
+            _write_minimal_xlsx(
+                p_1900,
+                [
+                    ["date", "period", "title", "kind"],
+                    [46272, "P1", "Limits", "lesson"],
+                    [46377, "P2", "Final Review", "review"],
+                ],
+                date_1904=False,
+            )
+            _write_minimal_xlsx(
+                p_1904_num,
+                [
+                    ["date", "period", "title", "kind"],
+                    [44810.5, "P1", "Limits", "lesson"],
+                    [44915, "P2", "Final Review", "review"],
+                ],
+                date_1904=True,
+            )
+            _write_minimal_xlsx(
+                p_1904_true,
+                [
+                    ["date", "period", "title", "kind"],
+                    [44810, "P1", "Limits", "lesson"],
+                    [44915, "P2", "Final Review", "review"],
+                ],
+                raw_date1904_attr="true",
+            )
+            _write_minimal_xlsx(
+                p_bad_attr,
+                [["date", "period", "title", "kind"], [44810, "P1", "Limits", "lesson"]],
+                raw_date1904_attr="maybe",
+            )
+            _write_minimal_xlsx(
+                p_fake_leap,
+                [["date", "period", "title", "kind"], [46272, "P1", "Limits", "lesson"]],
+            )
+            # Rewrite serial cell to Excel's non-existent 1900-02-29 (serial 60).
+            with zipfile.ZipFile(p_fake_leap, "r") as zin:
+                items = {n: zin.read(n) for n in zin.namelist()}
+            items["xl/worksheets/sheet1.xml"] = items["xl/worksheets/sheet1.xml"].replace(
+                b'<v>46272</v>', b'<v>60</v>'
+            )
+            with zipfile.ZipFile(p_fake_leap, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+                for n, data in items.items():
+                    zout.writestr(n, data)
+
+            rows_1900 = read_xlsx_rows(p_1900)
+            rows_1904_num = read_xlsx_rows(p_1904_num)
+            self.assertEqual(rows_1900[1][0], datetime(2026, 9, 7, 0, 0))
+            self.assertEqual(rows_1904_num[1][0], datetime(2026, 9, 7, 12, 0))
+
+            sched_1900 = load_xlsx_schedule("CALC1", p_1900)
+            sched_1904_num = load_xlsx_schedule("CALC1", p_1904_num)
+            sched_1904_true = load_xlsx_schedule("CALC1", p_1904_true)
+            self.assertEqual(
+                [(s["date"], s["period"], s["title"]) for s in sched_1900],
+                [("2026-09-07", "P1", "Limits"), ("2026-12-21", "P2", "Final Review")],
+            )
+            self.assertEqual(
+                [(s["date"], s["period"], s["title"]) for s in sched_1904_num],
+                [(s["date"], s["period"], s["title"]) for s in sched_1900],
+            )
+            self.assertEqual(
+                [(s["date"], s["period"], s["title"]) for s in sched_1904_true],
+                [(s["date"], s["period"], s["title"]) for s in sched_1900],
+            )
+
+            with self.assertRaises(ScheduleAdapterError):
+                read_xlsx_rows(p_bad_attr)
+            with self.assertRaises(ScheduleAdapterError):
+                read_xlsx_rows(p_fake_leap)
 
 
 if __name__ == "__main__":

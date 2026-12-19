@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from teachinghub import __version__
+from teachinghub.adapters import ScheduleAdapterError, load_all_schedules
 from teachinghub.config import ConfigError, WorkspaceConfig, load_config, validate_loopback_host
 from teachinghub.operations import OperationsCorruptError, OperationsError, OperationsStore
 from teachinghub.paths import PathSecurityError, resolve_workspace_path, sha256_bytes
@@ -37,6 +38,31 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_POST_BYTES = 4 * 1024 * 1024
 ACTIVE_CONTENT_EXTS = frozenset({".html", ".htm", ".xhtml", ".svg", ".svgz", ".xml", ".js", ".mjs"})
 SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+
+
+def _load_live_projection_state(
+    config: WorkspaceConfig,
+) -> tuple[WorkspaceConfig | None, list[dict[str, Any]] | None, str | None]:
+    """Re-read current config and schedule files on disk; fail closed on any error."""
+    try:
+        fresh_cfg = load_config(config.workspace_root)
+        live_schedules = load_all_schedules(fresh_cfg)
+        return fresh_cfg, live_schedules, None
+    except (ConfigError, ScheduleAdapterError, PathSecurityError, OSError) as exc:
+        return None, None, str(exc)
+
+
+def _select_pointer_lesson(
+    schedules: list[dict[str, Any]],
+    *,
+    today_iso: str | None = None,
+) -> dict[str, str] | None:
+    """Return the first lesson on or after today, or None when all lessons are historical."""
+    ref_today = today_iso or date.today().isoformat()
+    for slot in schedules:
+        if str(slot.get("date") or "") >= ref_today:
+            return {"course_id": slot["course_id"], "lesson_id": slot["lesson_id"]}
+    return None
 
 
 class LoopbackBindingError(ConfigError):
@@ -437,7 +463,12 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/projection/catalog":
-            if not self.server.config.projection.enabled:
+            live_cfg, live_schedules, schedule_error = _load_live_projection_state(self.server.config)
+            active_cfg = live_cfg or self.server.config
+            if live_cfg is not None and not live_cfg.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            if live_cfg is None and not self.server.config.projection.enabled:
                 self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
                 return
             try:
@@ -445,35 +476,42 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             except SnapshotIntegrityError as exc:
                 self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
                 return
-            cfg = self.server.config
             stage_origin = self._stage_origin_for_request()
             decks_map = self.server.stage_server.get_decks() if self.server.stage_server is not None else {}
             grants_load_error: str | None = None
             try:
-                grants_ledger: dict[str, Any] | None = load_grants_ledger(cfg)
+                grants_ledger: dict[str, Any] | None = load_grants_ledger(active_cfg)
             except (GrantCorruptError, PathSecurityError) as exc:
                 grants_ledger = None
                 grants_load_error = str(exc)
 
-            course_map = {c.id: c for c in cfg.courses}
+            course_map = {c.id: c for c in active_cfg.courses}
             materials = pair.index_payload.get("materials", [])
-            schedules = pair.index_payload.get("schedules", [])
-            today_iso = date.today().isoformat()
+            snapshot_schedules = pair.index_payload.get("schedules", [])
+            schedule_stale = (schedule_error is not None) or (live_schedules != snapshot_schedules)
+            active_schedules = live_schedules if live_schedules is not None else snapshot_schedules
 
-            pointer_lesson = None
-            for slot in schedules:
-                if slot.get("date", "") >= today_iso:
-                    pointer_lesson = {"course_id": slot["course_id"], "lesson_id": slot["lesson_id"]}
-                    break
-            if pointer_lesson is None and schedules:
-                pointer_lesson = {"course_id": schedules[0]["course_id"], "lesson_id": schedules[0]["lesson_id"]}
+            pointer_lesson = _select_pointer_lesson(active_schedules) if schedule_error is None else None
 
             lessons_out: list[dict[str, Any]] = []
-            for slot in schedules:
+            for slot in active_schedules:
                 cid = slot["course_id"]
                 lid = slot["lesson_id"]
                 c_obj = course_map.get(cid)
-                if grants_load_error is not None:
+                if schedule_error is not None:
+                    verdict = {
+                        "allowed": False,
+                        "reason_code": "SCHEDULE_UNREADABLE_REBUILD_REQUIRED",
+                        "reason": (
+                            f"Live schedule unreadable ({schedule_error}); "
+                            "fix schedule and rebuild index."
+                        ),
+                        "course_id": cid,
+                        "lesson_id": lid,
+                        "file_rel": None,
+                        "grant": None,
+                    }
+                elif grants_load_error is not None:
                     verdict = {
                         "allowed": False,
                         "reason_code": "GRANT_LEDGER_INVALID",
@@ -485,7 +523,7 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                     }
                 else:
                     verdict = evaluate_student_handout_grant(
-                        cfg,
+                        active_cfg,
                         course_id=cid,
                         lesson_id=lid,
                         slot=slot,
@@ -531,31 +569,42 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "ok": True,
-                    "mode": "sandboxed_active" if is_sandboxed_active_mode(cfg) else "static_only",
+                    "mode": "sandboxed_active" if is_sandboxed_active_mode(active_cfg) else "static_only",
                     "stage_origin": stage_origin,
                     "pointer_lesson": pointer_lesson,
+                    "schedule_stale": schedule_stale,
+                    "schedule_error": schedule_error,
                     "lessons": lessons_out,
                 },
             )
             return
 
         if path == "/api/projection/handout":
-            if not self.server.config.projection.enabled:
+            live_cfg, live_schedules, schedule_error = _load_live_projection_state(self.server.config)
+            if schedule_error is not None or live_cfg is None or live_schedules is None:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "SCHEDULE_UNREADABLE_REBUILD_REQUIRED",
+                        "error": (
+                            f"Live schedule unreadable ({schedule_error}); "
+                            "fix schedule and rebuild index."
+                        ),
+                    },
+                )
+                return
+            if not live_cfg.projection.enabled:
                 self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
                 return
             cid = (query.get("course_id") or [""])[0]
             lid = (query.get("lesson_id") or [""])[0]
-            try:
-                pair = self.server.snapshot_store.read_pair()
-            except SnapshotIntegrityError as exc:
-                self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
-                return
             slot = next(
-                (s for s in pair.index_payload.get("schedules", []) if s["course_id"] == cid and s["lesson_id"] == lid),
+                (s for s in live_schedules if s["course_id"] == cid and s["lesson_id"] == lid),
                 None,
             )
             verdict = evaluate_student_handout_grant(
-                self.server.config,
+                live_cfg,
                 course_id=cid,
                 lesson_id=lid,
                 slot=slot,
@@ -572,7 +621,7 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 return
             try:
                 target = resolve_workspace_path(
-                    self.server.config.workspace_root,
+                    live_cfg.workspace_root,
                     verdict["file_rel"],
                     allow_missing=False,
                     forbid_symlinks=True,
@@ -760,17 +809,30 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/projection/grant":
-            if not self.server.config.projection.enabled:
+            live_cfg, live_schedules, schedule_error = _load_live_projection_state(self.server.config)
+            if schedule_error is not None or live_cfg is None or live_schedules is None:
+                self._send_json(
+                    409,
+                    {
+                        "ok": False,
+                        "reason_code": "SCHEDULE_UNREADABLE_REBUILD_REQUIRED",
+                        "error": (
+                            f"Live schedule unreadable ({schedule_error}); "
+                            "fix schedule and rebuild index."
+                        ),
+                    },
+                )
+                return
+            if not live_cfg.projection.enabled:
                 self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
                 return
             try:
-                pair = self.server.snapshot_store.read_pair()
                 record = grant_student_handout(
-                    self.server.config,
+                    live_cfg,
                     course_id=str(body.get("course_id") or ""),
                     lesson_id=str(body.get("lesson_id") or ""),
                     rel_path=str(body.get("rel_path") or ""),
-                    schedules=pair.index_payload.get("schedules", []),
+                    schedules=live_schedules,
                 )
                 self._send_json(200, {"ok": True, "grant": record})
             except GrantCorruptError as exc:
@@ -779,8 +841,6 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 self._send_json(403, {"ok": False, "error": str(exc)})
             except (GrantPolicyError, GrantError) as exc:
                 self._send_json(400, {"ok": False, "error": str(exc)})
-            except SnapshotIntegrityError as exc:
-                self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
             return
 
         if path == "/api/projection/revoke":

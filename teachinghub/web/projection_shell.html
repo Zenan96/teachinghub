@@ -73,6 +73,7 @@ button:disabled{opacity:.48;cursor:not-allowed}
   <a class="btn" href="/" id="btn-back">← Console</a>
   <h1 id="shell-title">Classroom Projection</h1>
   <span class="pill" id="mode-badge">static_only</span>
+  <span class="pill warn" id="schedule-stale-badge" style="display:none">Schedule changed · Rebuild index</span>
   <span class="pill mono" id="stage-state-badge">—</span>
   <span class="spacer"></span>
   <button type="button" id="btn-handout" disabled>Student Handout</button>
@@ -170,9 +171,39 @@ button:disabled{opacity:.48;cursor:not-allowed}
     };
   }
 
+  function formatLocalIsoDate(d) {
+    const dt = d instanceof Date ? d : new Date();
+    const y = String(dt.getFullYear()).padStart(4, '0');
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const day = String(dt.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+
+  function selectInitialProjectionLesson(catalog, todayIso) {
+    const lessons = (catalog && catalog.lessons) || [];
+    const refToday = todayIso || formatLocalIsoDate();
+    let target = null;
+    const ptr = catalog && catalog.pointer_lesson;
+    if (ptr) {
+      const matched = lessons.find(
+        (l) => l.course_id === ptr.course_id && l.lesson_id === ptr.lesson_id
+      );
+      if (matched && String(matched.date || '') >= refToday) {
+        target = matched;
+      }
+    }
+    if (!target) {
+      target = lessons.find((l) => String(l.date || '') >= refToday) || null;
+    }
+    if (!target) return null;
+    return (target.decks || []).length > 0 ? target : null;
+  }
+
   window.TeachingHubProjectionShell = {
     parseWhitelistedStageMessage,
-    createSessionController
+    createSessionController,
+    formatLocalIsoDate,
+    selectInitialProjectionLesson
   };
 
   async function postSessionSelect(payload) {
@@ -372,13 +403,14 @@ button:disabled{opacity:.48;cursor:not-allowed}
     const modeBadge = document.getElementById('mode-badge');
     modeBadge.textContent = catalog.mode === 'sandboxed_active' ? 'sandboxed_active' : 'static_only';
     modeBadge.className = 'pill ' + (catalog.mode === 'sandboxed_active' ? 'warn' : 'ok');
+    const staleBadge = document.getElementById('schedule-stale-badge');
+    if (staleBadge) {
+      staleBadge.style.display = catalog.schedule_stale ? 'inline-flex' : 'none';
+    }
     document.getElementById('stage-origin-label').textContent = catalog.stage_origin || '—';
 
     renderDirectory();
-    const initial =
-      (catalog.lessons || []).find((l) => (l.decks || []).length > 0) ||
-      catalog.pointer_lesson ||
-      (catalog.lessons || [])[0];
+    const initial = selectInitialProjectionLesson(catalog);
     if (initial) {
       selectLesson(initial.course_id, initial.lesson_id);
     }

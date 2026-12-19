@@ -46,6 +46,8 @@
     "student_handout_grant": "学生讲义投屏授权",
     "grant_btn": "确认授权学生讲义",
     "revoke_btn": "撤销授权",
+    "schedule_stale_hint": "课表文件已变更，请先重建索引并重新授权受影响的讲义。",
+    "grant_rebuild_hint": "现行课表中该课次已移动或删除，请先重建索引后再授权。",
     "weekdays": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
   },
   "search": {

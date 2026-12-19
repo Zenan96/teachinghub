@@ -197,6 +197,45 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
 (function () {
   'use strict';
 
+  function formatLocalIsoDate(d) {
+    const dt = d instanceof Date ? d : new Date();
+    const y = String(dt.getFullYear()).padStart(4, '0');
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const day = String(dt.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+
+  function createLessonModalController() {
+    let seq = 0;
+    let active = null;
+    return {
+      open(courseId, lessonId) {
+        seq += 1;
+        active = { seq, courseId: String(courseId || ''), lessonId: String(lessonId || '') };
+        return { ...active };
+      },
+      close() {
+        seq += 1;
+        active = null;
+        return seq;
+      },
+      isCurrent(token) {
+        return Boolean(
+          active &&
+          token &&
+          active.seq === token.seq &&
+          active.courseId === token.courseId &&
+          active.lessonId === token.lessonId
+        );
+      },
+      current() {
+        return active ? { ...active } : null;
+      }
+    };
+  }
+
+  const lessonModalCtrl = createLessonModalController();
+
   const state = {
     locale: localStorage.getItem('th-locale') || '',
     dict: {},
@@ -209,7 +248,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     stale: false,
     // Calendar filters
     calMode: 'week',
-    calAnchor: new Date().toISOString().slice(0, 10),
+    calAnchor: formatLocalIsoDate(),
     selectedCourse: '',
     hideWeekends: true,
     // Search filters
@@ -368,11 +407,17 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     return d.toISOString().slice(0, 10);
   }
 
+  window.TeachingHubDateUtils = {
+    formatLocalIsoDate,
+    startOfWeekIso,
+    addDaysIso
+  };
+
   function renderCalendar(container) {
     const courses = (state.index && state.index.courses) || [];
     const schedules = (state.index && state.index.schedules) || [];
     const holidays = (state.index && state.index.holidays) || [];
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = formatLocalIsoDate();
 
     const weekdays = Array.isArray(state.dict.calendar && state.dict.calendar.weekdays)
       ? state.dict.calendar.weekdays
@@ -461,7 +506,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
       renderView();
     };
     container.querySelector('#cal-today').onclick = () => {
-      state.calAnchor = todayIso;
+      state.calAnchor = formatLocalIsoDate();
       renderView();
     };
     container.querySelector('#cal-week').onclick = () => { state.calMode = 'week'; renderView(); };
@@ -474,9 +519,144 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     });
   }
 
+  function closeLessonModal() {
+    lessonModalCtrl.close();
+    const backdrop = document.getElementById('modal-backdrop');
+    if (backdrop) backdrop.classList.remove('open');
+    const modal = document.getElementById('modal-body');
+    if (modal && modal.dataset) {
+      delete modal.dataset.modalSeq;
+      delete modal.dataset.courseId;
+      delete modal.dataset.lessonId;
+    }
+  }
+
+  function loadLessonGrantIntoBox(opts) {
+    const modalCtrl = opts.modalCtrl;
+    const token = opts.token;
+    const box = opts.box;
+    const loadCatalog = opts.loadCatalog;
+    const postGrant = opts.postGrant;
+    const postRevoke = opts.postRevoke;
+    const onReload = opts.onReload;
+    const onToast = opts.onToast;
+    const translate = opts.translate;
+
+    if (!box) return Promise.resolve(false);
+    if (!box.dataset) box.dataset = {};
+    box.dataset.modalSeq = String(token.seq);
+    box.dataset.courseId = token.courseId;
+    box.dataset.lessonId = token.lessonId;
+
+    const isStillActive = () => Boolean(
+      modalCtrl.isCurrent(token) &&
+      box.dataset &&
+      box.dataset.modalSeq === String(token.seq) &&
+      box.dataset.courseId === token.courseId &&
+      box.dataset.lessonId === token.lessonId
+    );
+
+    return Promise.resolve()
+      .then(() => loadCatalog())
+      .then((cat) => {
+        if (!isStillActive()) return false;
+        const entry = (cat.lessons || []).find(
+          (l) => l.course_id === token.courseId && l.lesson_id === token.lessonId
+        );
+        const scheduleStale = Boolean(cat.schedule_stale);
+        const g = (!entry && scheduleStale)
+          ? {
+              allowed: false,
+              reason_code: 'SCHEDULE_CHANGED_REBUILD_REQUIRED',
+              reason: translate('calendar.grant_rebuild_hint')
+            }
+          : ((entry && entry.handout_grant) || { allowed: false, reason_code: 'GRANT_MISSING', reason: '' });
+        const cands = (!entry && scheduleStale) ? [] : ((entry && entry.student_candidates) || []);
+        const dataAttrs =
+          ' data-modal-seq="' + esc(token.seq) + '"' +
+          ' data-course-id="' + esc(token.courseId) + '"' +
+          ' data-lesson-id="' + esc(token.lessonId) + '"';
+        const staleHtml = scheduleStale
+          ? '<div class="pill warn" style="margin-bottom:6px">' + esc(translate('calendar.schedule_stale_hint')) + '</div>'
+          : '';
+        const reasonHtml = (!g.allowed && g.reason)
+          ? '<div class="muted" style="margin-top:4px;font-size:12px">' + esc(g.reason) + '</div>'
+          : '';
+        box.innerHTML =
+          staleHtml +
+          '<div class="toolbar" style="margin-bottom:6px">' +
+            '<strong>' + esc(translate('calendar.student_handout_grant')) + '</strong>' +
+            '<span class="pill ' + (g.allowed ? 'ok' : 'warn') + '">' + esc(g.allowed ? 'OK · ' + g.file_rel : g.reason_code) + '</span>' +
+          '</div>' +
+          '<div class="toolbar-group">' +
+            (cands.length
+              ? '<select id="grant-file-sel"' + dataAttrs + ' style="flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel)">' +
+                  cands.map((c) => '<option value="' + esc(c.rel) + '">' + esc(c.name) + '</option>').join('') +
+                '</select>' +
+                '<button type="button" id="btn-grant-handout" class="primary"' + dataAttrs + '>' + esc(translate('calendar.grant_btn')) + '</button>'
+              : '') +
+            (g.allowed ? '<button type="button" id="btn-revoke-handout"' + dataAttrs + '>' + esc(translate('calendar.revoke_btn')) + '</button>' : '') +
+          '</div>' +
+          reasonHtml;
+        const gBtn = box.querySelector('#btn-grant-handout');
+        if (gBtn) {
+          gBtn.onclick = async () => {
+            if (!isStillActive()) return;
+            const sel = box.querySelector('#grant-file-sel');
+            const relPath = sel ? sel.value : '';
+            gBtn.disabled = true;
+            try {
+              await postGrant({
+                course_id: token.courseId,
+                lesson_id: token.lessonId,
+                rel_path: relPath
+              });
+              if (!isStillActive()) return;
+              onToast(translate('common.saved'));
+              onReload(token.courseId, token.lessonId);
+            } catch (err) {
+              if (isStillActive()) {
+                onToast(err.message);
+                gBtn.disabled = false;
+              }
+            }
+          };
+        }
+        const rBtn = box.querySelector('#btn-revoke-handout');
+        if (rBtn) {
+          rBtn.onclick = async () => {
+            if (!isStillActive()) return;
+            rBtn.disabled = true;
+            try {
+              await postRevoke({
+                course_id: token.courseId,
+                lesson_id: token.lessonId
+              });
+              if (!isStillActive()) return;
+              onToast(translate('common.saved'));
+              onReload(token.courseId, token.lessonId);
+            } catch (err) {
+              if (isStillActive()) {
+                onToast(err.message);
+                rBtn.disabled = false;
+              }
+            }
+          };
+        }
+        return true;
+      })
+      .catch(() => false);
+  }
+
+  window.TeachingHubLessonModal = {
+    createLessonModalController,
+    loadLessonGrantIntoBox
+  };
+
   function openLessonModal(courseId, lessonId) {
     const slot = findLessonSlot(state.index.schedules, courseId, lessonId);
     if (!slot) return;
+    const modalToken = lessonModalCtrl.open(slot.course_id, slot.lesson_id);
     const course = courseById(slot.course_id);
     const linked = filterLessonMaterials(state.index.materials, slot.course_id, slot.lesson_id);
     const printItems = (state.operations && state.operations.print_state) || {};
@@ -509,6 +689,11 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     ).join('');
 
     const modal = document.getElementById('modal-body');
+    if (modal.dataset) {
+      modal.dataset.modalSeq = String(modalToken.seq);
+      modal.dataset.courseId = modalToken.courseId;
+      modal.dataset.lessonId = modalToken.lessonId;
+    }
     modal.innerHTML =
       '<div class="modal-head">' +
         '<div>' +
@@ -522,7 +707,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         '<label class="pill"><input type="checkbox" id="chk-ready" ' + (pState.ready ? 'checked' : '') + '> ' + esc(t('calendar.print_ready')) + '</label>' +
         '<label class="pill"><input type="checkbox" id="chk-printed" ' + (pState.printed ? 'checked' : '') + '> ' + esc(t('calendar.printed')) + '</label>' +
       '</div>' +
-      '<div class="card" id="lesson-grant-box" style="margin-bottom:10px">' +
+      '<div class="card" id="lesson-grant-box" data-modal-seq="' + esc(modalToken.seq) + '" data-course-id="' + esc(modalToken.courseId) + '" data-lesson-id="' + esc(modalToken.lessonId) + '" style="margin-bottom:10px">' +
         '<div class="muted">' + esc(t('calendar.student_handout_grant')) + ': ' + esc(t('common.loading')) + '</div>' +
       '</div>' +
       '<h3 style="margin:10px 0 6px;font-size:14px">' + esc(t('calendar.linked_materials')) + '</h3>' +
@@ -538,7 +723,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
 
     const backdrop = document.getElementById('modal-backdrop');
     backdrop.classList.add('open');
-    modal.querySelector('#modal-close').onclick = () => backdrop.classList.remove('open');
+    modal.querySelector('#modal-close').onclick = () => closeLessonModal();
     modal.querySelector('#chk-ready').onchange = async (e) => {
       try {
         await apiPost('/api/print-state', { item_key: pKey, ready: e.target.checked });
@@ -589,68 +774,26 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         });
         await refreshOperations();
         toast(t('common.saved'));
-        openLessonModal(slot.course_id, slot.lesson_id);
+        if (lessonModalCtrl.isCurrent(modalToken)) {
+          openLessonModal(slot.course_id, slot.lesson_id);
+        }
       } catch (err) {
         toast(err.message);
       }
     };
 
-    // Load live student handout grant status for (course_id, lesson_id).
-    apiGet('/api/projection/catalog').then((cat) => {
-      const box = modal.querySelector('#lesson-grant-box');
-      if (!box) return;
-      const entry = (cat.lessons || []).find(
-        (l) => l.course_id === slot.course_id && l.lesson_id === slot.lesson_id
-      );
-      const g = (entry && entry.handout_grant) || { allowed: false, reason_code: 'GRANT_MISSING', reason: '' };
-      const cands = (entry && entry.student_candidates) || [];
-      box.innerHTML =
-        '<div class="toolbar" style="margin-bottom:6px">' +
-          '<strong>' + esc(t('calendar.student_handout_grant')) + '</strong>' +
-          '<span class="pill ' + (g.allowed ? 'ok' : 'warn') + '">' + esc(g.allowed ? 'OK · ' + g.file_rel : g.reason_code) + '</span>' +
-        '</div>' +
-        '<div class="toolbar-group">' +
-          (cands.length
-            ? '<select id="grant-file-sel" style="flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel)">' +
-                cands.map((c) => '<option value="' + esc(c.rel) + '">' + esc(c.name) + '</option>').join('') +
-              '</select>' +
-              '<button type="button" id="btn-grant-handout" class="primary">' + esc(t('calendar.grant_btn')) + '</button>'
-            : '') +
-          (g.allowed ? '<button type="button" id="btn-revoke-handout">' + esc(t('calendar.revoke_btn')) + '</button>' : '') +
-        '</div>';
-      const gBtn = box.querySelector('#btn-grant-handout');
-      if (gBtn) {
-        gBtn.onclick = async () => {
-          try {
-            const relPath = box.querySelector('#grant-file-sel').value;
-            await apiPost('/api/projection/grant', {
-              course_id: slot.course_id,
-              lesson_id: slot.lesson_id,
-              rel_path: relPath
-            });
-            toast(t('common.saved'));
-            openLessonModal(slot.course_id, slot.lesson_id);
-          } catch (err) {
-            toast(err.message);
-          }
-        };
-      }
-      const rBtn = box.querySelector('#btn-revoke-handout');
-      if (rBtn) {
-        rBtn.onclick = async () => {
-          try {
-            await apiPost('/api/projection/revoke', {
-              course_id: slot.course_id,
-              lesson_id: slot.lesson_id
-            });
-            toast(t('common.saved'));
-            openLessonModal(slot.course_id, slot.lesson_id);
-          } catch (err) {
-            toast(err.message);
-          }
-        };
-      }
-    }).catch(() => {});
+    // Load live student handout grant status strictly scoped to this modal token.
+    loadLessonGrantIntoBox({
+      modalCtrl: lessonModalCtrl,
+      token: modalToken,
+      box: modal.querySelector('#lesson-grant-box'),
+      loadCatalog: () => apiGet('/api/projection/catalog'),
+      postGrant: (payload) => apiPost('/api/projection/grant', payload),
+      postRevoke: (payload) => apiPost('/api/projection/revoke', payload),
+      onReload: (cid, lid) => openLessonModal(cid, lid),
+      onToast: toast,
+      translate: t
+    });
   }
 
   function renderSearch(container) {
@@ -920,7 +1063,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     state.searchCatalog = searchCat;
     state.preparedSearch = window.TeachingHubSearch.prepare(searchCat.documents || [], index.topic_names || {});
     if ((index.schedules || []).length) {
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = formatLocalIsoDate();
       const hasThisWeek = index.schedules.some((s) => s.date >= startOfWeekIso(todayIso));
       if (!hasThisWeek) state.calAnchor = index.schedules[0].date;
     }
@@ -944,11 +1087,11 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
         e.preventDefault();
         searchEl.focus();
       } else if (e.key === 'Escape') {
-        document.getElementById('modal-backdrop').classList.remove('open');
+        closeLessonModal();
       }
     });
     document.getElementById('modal-backdrop').onclick = (e) => {
-      if (e.target.id === 'modal-backdrop') e.target.classList.remove('open');
+      if (e.target.id === 'modal-backdrop') closeLessonModal();
     };
     document.getElementById('btn-lang').onclick = async () => {
       await loadLocale(state.locale === 'zh-CN' ? 'en' : 'zh-CN');

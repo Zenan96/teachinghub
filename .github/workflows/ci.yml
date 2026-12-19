@@ -83,6 +83,9 @@ jobs:
       - name: Run E2E startup-failure cleanup regression
         run: node --test tests/e2e_cleanup_regression.js
 
+      - name: Verify wheel packaging and out-of-repo installed demo
+        run: python -B tests/verify_wheel_install.py
+
       - name: Verify CLI version and doctor command
         env:
           PYTHONPATH: .

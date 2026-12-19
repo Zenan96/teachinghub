@@ -20,11 +20,22 @@ dev = ["pytest>=8.0"]
 [project.scripts]
 teachinghub = "teachinghub.__main__:main"
 
-[tool.setuptools.packages.find]
-include = ["teachinghub*"]
+[tool.setuptools]
+packages = ["teachinghub", "teachinghub.adapters", "teachinghub._demo_workspace"]
+
+[tool.setuptools.package-dir]
+teachinghub = "teachinghub"
+"teachinghub._demo_workspace" = "examples/demo-workspace"
 
 [tool.setuptools.package-data]
 teachinghub = ["web/*.html", "web/*.js", "web/*.css", "web/i18n/*.json"]
+"teachinghub._demo_workspace" = [
+  "teachinghub.json",
+  "schedules/*",
+  "seed_state/*",
+  "courses/*/*/*",
+  "courses/*/*/*/*",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

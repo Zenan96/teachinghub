@@ -1,6 +1,7 @@
 """Zero-dependency stdlib XLSX schedule adapter (zipfile + ElementTree)."""
 from __future__ import annotations
 
+import math
 import posixpath
 import re
 import xml.etree.ElementTree as ET
@@ -49,8 +50,24 @@ def _read_xml(zf: zipfile.ZipFile, member: str) -> ET.Element:
         raise ScheduleAdapterError(f"malformed XML in XLSX member {member}") from exc
 
 
-def _resolve_sheet_member(zf: zipfile.ZipFile, sheet_name: str | None) -> str:
+def _uses_date_1904(workbook: ET.Element) -> bool:
+    wb_pr = workbook.find(_q("workbookPr"))
+    if wb_pr is None:
+        return False
+    raw = wb_pr.attrib.get("date1904")
+    if raw is None:
+        return False
+    norm = raw.strip().lower()
+    if norm in {"", "0", "false"}:
+        return False
+    if norm in {"1", "true"}:
+        return True
+    raise ScheduleAdapterError(f"unsupported XLSX workbookPr date1904 value: {raw!r}")
+
+
+def _resolve_workbook_sheet(zf: zipfile.ZipFile, sheet_name: str | None) -> tuple[str, bool]:
     workbook = _read_xml(zf, "xl/workbook.xml")
+    date_1904 = _uses_date_1904(workbook)
     sheets_el = workbook.find(_q("sheets"))
     sheets = list(sheets_el) if sheets_el is not None else []
     if not sheets:
@@ -83,7 +100,11 @@ def _resolve_sheet_member(zf: zipfile.ZipFile, sheet_name: str | None) -> str:
         member = posixpath.normpath(posixpath.join("xl", target))
     if member.startswith("../") or member == ".." or "/../" in member:
         raise ScheduleAdapterError(f"unsafe XLSX sheet target rejected: {target!r}")
-    return member
+    return member, date_1904
+
+
+def _resolve_sheet_member(zf: zipfile.ZipFile, sheet_name: str | None) -> str:
+    return _resolve_workbook_sheet(zf, sheet_name)[0]
 
 
 def _load_shared_strings(zf: zipfile.ZipFile) -> list[str]:
@@ -126,7 +147,28 @@ def _load_date_styles(zf: zipfile.ZipFile) -> set[int]:
     return date_styles
 
 
-def _cell_value(cell: ET.Element, shared: list[str], date_styles: set[int]) -> Any:
+def _excel_serial_to_datetime(serial_raw: str, *, date_1904: bool) -> datetime | str:
+    try:
+        serial = float(serial_raw)
+    except ValueError:
+        return serial_raw
+    if not math.isfinite(serial) or serial < 0:
+        raise ScheduleAdapterError(f"invalid XLSX date serial: {serial_raw!r}")
+    if date_1904:
+        return datetime(1904, 1, 1) + timedelta(days=serial)
+    if 60.0 <= serial < 61.0:
+        raise ScheduleAdapterError("invalid Excel 1900 leap-day serial (1900-02-29)")
+    epoch = datetime(1899, 12, 31) if serial < 60.0 else datetime(1899, 12, 30)
+    return epoch + timedelta(days=serial)
+
+
+def _cell_value(
+    cell: ET.Element,
+    shared: list[str],
+    date_styles: set[int],
+    *,
+    date_1904: bool = False,
+) -> Any:
     cell_type = cell.attrib.get("t", "")
     if cell_type == "inlineStr":
         inline = cell.find(_q("is"))
@@ -142,17 +184,14 @@ def _cell_value(cell: ET.Element, shared: list[str], date_styles: set[int]) -> A
             raise ScheduleAdapterError(f"invalid XLSX shared-string index: {raw!r}") from exc
     if cell_type == "b":
         return raw == "1"
-    if cell_type in {"str", "e"}:
+    if cell_type in {"str", "e", "d"}:
         return raw
     try:
         style_idx = int(cell.attrib.get("s", "0"))
     except ValueError:
         style_idx = 0
     if style_idx in date_styles:
-        try:
-            return datetime(1899, 12, 30) + timedelta(days=float(raw))
-        except ValueError:
-            return raw
+        return _excel_serial_to_datetime(raw, date_1904=date_1904)
     try:
         num = float(raw)
         return int(num) if num.is_integer() else num
@@ -163,7 +202,7 @@ def _cell_value(cell: ET.Element, shared: list[str], date_styles: set[int]) -> A
 def read_xlsx_rows(path: Path, *, sheet_name: str | None = None) -> list[list[Any]]:
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            member = _resolve_sheet_member(zf, sheet_name)
+            member, date_1904 = _resolve_workbook_sheet(zf, sheet_name)
             shared = _load_shared_strings(zf)
             date_styles = _load_date_styles(zf)
             root = _read_xml(zf, member)
@@ -175,7 +214,7 @@ def read_xlsx_rows(path: Path, *, sheet_name: str | None = None) -> list[list[An
                 for cell in row_el.findall(_q("c")):
                     ref = cell.attrib.get("r")
                     col = _col_index(ref) if ref else next_col
-                    cells[col] = _cell_value(cell, shared, date_styles)
+                    cells[col] = _cell_value(cell, shared, date_styles, date_1904=date_1904)
                     next_col = col + 1
                 if cells:
                     width = max(cells) + 1
