@@ -441,6 +441,12 @@ class TestOssLeakAuditNegativeControls(unittest.TestCase):
         for runner in ("ubuntu-latest", "macos-latest", "windows-latest"):
             self.assertIn(runner, ci_text)
 
+        forbidden_chrome_flags = ("--no-" + "sandbox", "--disable-setuid-" + "sandbox")
+        e2e_text = (REPO_ROOT / "tests" / "e2e_chrome_isolation.js").read_text(encoding="utf-8")
+        for flag in forbidden_chrome_flags:
+            self.assertNotIn(flag, e2e_text, f"Chrome native sandbox must stay enabled: {flag}")
+            self.assertNotIn(flag, ci_text, f"CI must not disable Chrome sandbox: {flag}")
+
 
 if __name__ == "__main__":
     unittest.main()

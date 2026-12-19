@@ -119,7 +119,8 @@ async function launchChrome() {
     'about:blank'
   ];
   if (process.platform === 'linux') {
-    chromeArgs.unshift('--no-sandbox', '--disable-dev-shm-usage');
+    // Keep Chromium's native sandbox enabled; never disable it to make CI pass.
+    chromeArgs.unshift('--disable-dev-shm-usage');
   }
   const proc = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
 
