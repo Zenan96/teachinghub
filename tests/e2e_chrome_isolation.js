@@ -42,6 +42,53 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function stopProcess(proc, graceMs = 5000) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise((r) => proc.once('exit', r));
+  if (process.platform === 'win32') proc.kill();
+  else proc.kill('SIGTERM');
+  let timer;
+  const timedOut = await Promise.race([
+    exited.then(() => false),
+    new Promise((r) => { timer = setTimeout(() => r(true), graceMs); })
+  ]);
+  clearTimeout(timer);
+  if (timedOut && proc.exitCode === null && proc.signalCode === null) {
+    proc.kill('SIGKILL');
+    await exited;
+  }
+}
+
+function logResource(entry) {
+  const logFile = process.env.TEACHINGHUB_E2E_RESOURCE_LOG;
+  if (logFile) fs.appendFileSync(logFile, JSON.stringify(entry) + '\n', 'utf8');
+}
+
+async function withCleanup(body) {
+  const stack = [];
+  const register = (fn) => { stack.push(fn); };
+  let primary;
+  try {
+    return await body(register);
+  } catch (e) {
+    primary = e;
+    throw e;
+  } finally {
+    const errors = [];
+    while (stack.length) {
+      const fn = stack.pop();
+      try {
+        await fn();
+      } catch (e) {
+        errors.push(e);
+      }
+    }
+    if (errors.length && primary === undefined) {
+      throw new AggregateError(errors, 'E2E resource cleanup failed');
+    }
+  }
+}
+
 class CDPClient {
   constructor(wsUrl) {
     this.wsUrl = wsUrl;
@@ -123,6 +170,7 @@ async function launchChrome() {
     chromeArgs.unshift('--disable-dev-shm-usage');
   }
   const proc = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+  logResource({ kind: 'chrome', pid: proc.pid });
 
   const killChrome = () => {
     if (proc.exitCode === null && proc.signalCode === null) {
@@ -130,37 +178,50 @@ async function launchChrome() {
       else proc.kill('SIGKILL');
     }
   };
-  let stderrBuf = '';
-  const wsBrowserUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      killChrome();
-      reject(new Error('Chrome CDP startup timeout: ' + stderrBuf));
-    }, 15000);
-    proc.stderr.on('data', (chunk) => {
-      stderrBuf += chunk.toString('utf8');
-      const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) {
+  let client;
+  let debugPort;
+  try {
+    let stderrBuf = '';
+    const wsBrowserUrl = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        killChrome();
+        reject(new Error('Chrome CDP startup timeout: ' + stderrBuf));
+      }, 15000);
+      proc.stderr.on('data', (chunk) => {
+        stderrBuf += chunk.toString('utf8');
+        const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]);
+        }
+      });
+      proc.once('exit', (code) => {
         clearTimeout(timer);
-        resolve(m[1]);
-      }
+        reject(new Error(`Chrome exited prematurely (${code}): ${stderrBuf}`));
+      });
     });
-    proc.once('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Chrome exited prematurely (${code}): ${stderrBuf}`));
-    });
-  });
 
-  const debugPort = new URL(wsBrowserUrl).port;
-  const targetsRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
-  const targets = await targetsRes.json();
-  const pageTarget = targets.find((t) => t.type === 'page');
-  assert.ok(pageTarget && pageTarget.webSocketDebuggerUrl, 'No Chrome page target found');
+    debugPort = new URL(wsBrowserUrl).port;
+    const targetsRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+    const targets = await targetsRes.json();
+    const pageTarget = targets.find((t) => t.type === 'page');
+    assert.ok(pageTarget && pageTarget.webSocketDebuggerUrl, 'No Chrome page target found');
 
-  const client = new CDPClient(pageTarget.webSocketDebuggerUrl);
-  await client.connect();
-  await client.send('Page.enable');
-  await client.send('Runtime.enable');
-  await client.send('Log.enable');
+    client = new CDPClient(pageTarget.webSocketDebuggerUrl);
+    await client.connect();
+    await client.send('Page.enable');
+    await client.send('Runtime.enable');
+    await client.send('Log.enable');
+  } catch (e) {
+    try {
+      if (client) await client.close();
+    } catch (_) {}
+    await stopProcess(proc);
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    } catch (_) {}
+    throw e;
+  }
 
   return {
     client,
@@ -182,10 +243,10 @@ async function launchChrome() {
       try {
         await client.send('Page.navigate', { url: 'about:blank' });
       } catch (_) {}
-      await client.close();
-      if (process.platform === 'win32') proc.kill();
-      else proc.kill('SIGTERM');
-      await new Promise((r) => proc.once('exit', r));
+      try {
+        await client.close();
+      } catch (_) {}
+      await stopProcess(proc);
       try {
         fs.rmSync(userDataDir, { recursive: true, force: true });
       } catch (_) {}
@@ -234,14 +295,15 @@ async function startTeachingHub(args) {
     killProc();
   }
   assert.ok(hubMatch, `Cannot parse hub port from banner: ${banner}`);
+  const hubPort = Number(hubMatch[1]);
+  const stagePort = stageMatch ? Number(stageMatch[1]) : null;
+  logResource({ kind: 'hub', pid: proc.pid, hubPort, stagePort });
   return {
-    hubPort: Number(hubMatch[1]),
-    stagePort: stageMatch ? Number(stageMatch[1]) : null,
+    hubPort,
+    stagePort,
     banner,
     async stop() {
-      if (process.platform === 'win32') proc.kill();
-      else proc.kill('SIGTERM');
-      await new Promise((r) => proc.once('exit', r));
+      await stopProcess(proc);
     }
   };
 }
@@ -274,15 +336,17 @@ async function navigateAndWait(client, url) {
 }
 
 test('Real Chrome E2E: serve --demo console & projection shell render with 0 errors', async () => {
-  const hub = await startTeachingHub(['serve', '--demo', '--port', '0']);
-  const chrome = await launchChrome();
-  const pageErrors = [];
-  chrome.client.on('Runtime.exceptionThrown', (p) => pageErrors.push(JSON.stringify(p)));
-  chrome.client.on('Log.entryAdded', (p) => {
-    if (p.entry && p.entry.level === 'error') pageErrors.push(JSON.stringify(p.entry));
-  });
+  await withCleanup(async (register) => {
+    const hub = await startTeachingHub(['serve', '--demo', '--port', '0']);
+    register(() => hub.stop());
+    const chrome = await launchChrome();
+    register(() => chrome.stop());
+    const pageErrors = [];
+    chrome.client.on('Runtime.exceptionThrown', (p) => pageErrors.push(JSON.stringify(p)));
+    chrome.client.on('Log.entryAdded', (p) => {
+      if (p.entry && p.entry.level === 'error') pageErrors.push(JSON.stringify(p.entry));
+    });
 
-  try {
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/`);
 
     // Wait for workspace data to render calendar lessons.
@@ -423,15 +487,15 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
     }
 
     assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in demo E2E, got: ${pageErrors.join('; ')}`);
-  } finally {
-    await chrome.stop();
-    await hub.stop();
-  }
+  });
 });
 
 test('Real Chrome Isolation Negative Control: malicious active decks record strictly 0 HTTP requests at simulated external receiver', async () => {
-  const evil = await startEvilReceiver();
-  const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-evil-ws-'));
+  await withCleanup(async (register) => {
+    const evil = await startEvilReceiver();
+    register(() => evil.stop());
+    const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-evil-ws-'));
+    register(() => fs.rmSync(wsDir, { recursive: true, force: true }));
 
   function writeEvilWorkspace(hubPortPlaceholder, staticOnly, allowActive) {
     fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
@@ -583,16 +647,15 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
     );
   }
 
-  let chrome;
-  let hub;
-  try {
-    // First start hub in sandboxed_active mode (with a placeholder hub port, then patch deck1 with real hub port).
-    writeEvilWorkspace(8787, false, true);
-    hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
-    // Rewrite D1 with the exact live hubPort so API exfil probe targets the real running hub!
-    writeEvilWorkspace(hub.hubPort, false, true);
+  // First start hub in sandboxed_active mode (with a placeholder hub port, then patch deck1 with real hub port).
+  writeEvilWorkspace(8787, false, true);
+  let hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+  register(() => hub.stop());
+  // Rewrite D1 with the exact live hubPort so API exfil probe targets the real running hub!
+  writeEvilWorkspace(hub.hubPort, false, true);
 
-    chrome = await launchChrome();
+  const chrome = await launchChrome();
+  register(() => chrome.stop());
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/projection`);
 
     // 1. Verify D1 executed inside sandboxed_active opaque origin AND all isolation checks passed (slideIndex===7 -> "Slide 8 / 10").
@@ -640,9 +703,10 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
 
     // Also verify default static_only=true mode blocks all scripts and records strictly 0 external requests.
     await hub.stop();
-    hub = null;
     writeEvilWorkspace(8787, true, false);
-    hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+    const hubStatic = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+    register(() => hubStatic.stop());
+    hub = hubStatic;
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/projection`);
     const staticModeInfo = await chrome.client.evaluate(`(async () => {
       await new Promise(r => setTimeout(r, 300));
@@ -663,10 +727,5 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
     assert.equal(ctrl.status, 200);
     assert.equal(evil.requests.length, 1);
     assert.equal(evil.requests[0].url, '/control-ping');
-  } finally {
-    if (chrome) await chrome.stop();
-    if (hub) await hub.stop();
-    await evil.stop();
-    fs.rmSync(wsDir, { recursive: true, force: true });
-  }
+  });
 });

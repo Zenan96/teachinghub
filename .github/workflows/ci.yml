@@ -80,6 +80,9 @@ jobs:
       - name: Run frontend search and projection session unit tests
         run: node --test tests/test_search.js
 
+      - name: Run E2E startup-failure cleanup regression
+        run: node --test tests/e2e_cleanup_regression.js
+
       - name: Verify CLI version and doctor command
         env:
           PYTHONPATH: .
