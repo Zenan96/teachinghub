@@ -1436,10 +1436,8 @@ test('ported index.html Step 2: search filters, conservative audience, recent ra
   const home = win.TeachingHubHome;
   assert.ok(home);
 
-  // Never expose /api/open or /api/reveal endpoints in Step 2 UI code.
-  const codeOnly = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');
-  assert.equal(codeOnly.includes('/api/open'), false);
-  assert.equal(codeOnly.includes('/api/reveal'), false);
+  // Local file actions MUST be disabled by default until server explicitly advertises opt-in capability.
+  assert.equal(home.canUseLocalFileActions(), false);
 
   // 1. Initial URL params on "/".
   assert.deepEqual(
@@ -1727,4 +1725,184 @@ test('ported index.html Step 2: search filters, conservative audience, recent ra
   assert.deepEqual(Array.from(calcSec.older, (o) => o.doc.id), ['b1']);
   assert.equal(physSec.rows.length, 1);
   assert.equal(physSec.rows[0].kind, 'notes', 'Non-ws/hw booklet kinds must render dynamically');
+});
+
+test('ported index.html Step 3: Ops/QA, eae592c lesson scoping & modal concurrency, and default-off local file actions', async () => {
+  const { win } = loadPortedHomeInVm();
+  const home = win.TeachingHubHome;
+  const scopeApi = win.TeachingHubLessonScope;
+  const modalApi = win.TeachingHubLessonModal;
+  assert.ok(home && scopeApi && modalApi);
+
+  // 1. ?view=ops / operations / qa routes directly to native ops view on "/".
+  assert.deepEqual(JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=ops'))), { view: 'ops', query: '' });
+  assert.deepEqual(JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=operations'))), { view: 'ops', query: '' });
+  assert.deepEqual(JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=qa'))), { view: 'ops', query: '' });
+
+  // 2. Capabilities default OFF; flip ON only when explicitly enabled by server payload.
+  const shaOld = '1'.repeat(64);
+  const shaCur = '2'.repeat(64);
+  const baseRaw = {
+    workspace_name: 'Step 3 VM Workspace',
+    locale: 'zh-CN',
+    courses: [
+      { id: 'CALC1', name: 'Calculus I', short: 'Calc I', color: '#2C5D82', topics: { '1.1': 'Limits' } },
+      { id: 'PHYS1', name: 'Physics I', short: 'Phys I', color: '#2E6F56', topics: { '1.1': 'Kinematics' } }
+    ],
+    calendar: { hide_ordinary_weekends: true },
+    schedules: [
+      {
+        course_id: 'CALC1',
+        lesson_id: 'CALC1-L01',
+        lesson_id_source: 'explicit',
+        lesson_content_sha256: 'a'.repeat(64),
+        date: '2026-12-21',
+        period: 'P1',
+        title: 'Limits Intro',
+        kind: 'lesson',
+        topics: ['1.1']
+      },
+      {
+        course_id: 'CALC1',
+        lesson_id: 'CALC1@2026-12-24@P1',
+        lesson_id_source: 'slot_derived',
+        lesson_content_sha256: shaCur,
+        date: '2026-12-24',
+        period: 'P1',
+        title: 'Unit 1 Limits Quiz',
+        kind: 'quiz',
+        topics: ['1.1']
+      }
+    ],
+    holidays: [],
+    materials: [
+      {
+        id: 'm_quiz_stu',
+        course: 'CALC1',
+        rel: 'courses/CALC1/quizzes/U1_Limits_Quiz_Student.pdf',
+        name: 'U1_Limits_Quiz_Student.pdf',
+        ext: 'pdf',
+        kind: 'quiz',
+        audience: 'student',
+        status: 'current',
+        units: [1],
+        topics: ['1.1'],
+        lesson_id: 'CALC1@2026-12-24@P1'
+      }
+    ]
+  };
+  home.applyRawIndex(baseRaw);
+  assert.equal(home.canUseLocalFileActions(), false);
+  home.applyRawIndex({ ...baseRaw, capabilities: { allow_local_file_actions: true } });
+  assert.equal(home.canUseLocalFileActions(), true);
+  home.applyRawIndex({ ...baseRaw, capabilities: { allow_local_file_actions: false } });
+  assert.equal(home.canUseLocalFileActions(), false);
+
+  // 3. eae592c partitionLessonRecords isolates legacy suffix-less & old-sha slot_derived records.
+  const derivedSlot = baseRaw.schedules[1];
+  const explicitSlot = baseRaw.schedules[0];
+  const printItems = {
+    'lesson:CALC1:CALC1-L01': { printed: true, ready: true },
+    'lesson:CALC1:CALC1@2026-12-24@P1': { printed: true, ready: true },
+    [`lesson:CALC1:CALC1@2026-12-24@P1#${shaOld}`]: { printed: true, ready: true }
+  };
+  const fbEntries = [
+    { id: 'fb-exp', scope: 'lesson', course_id: 'CALC1', lesson_id: 'CALC1-L01', status: 'open', note: 'Explicit note' },
+    { id: 'fb-old', scope: 'lesson', course_id: 'CALC1', lesson_id: 'CALC1@2026-12-24@P1', status: 'open', note: 'Old sha note', lesson_content_sha256: shaOld },
+    { id: 'fb-nosh', scope: 'lesson', course_id: 'CALC1', lesson_id: 'CALC1@2026-12-24@P1', status: 'open', note: 'Legacy no sha' },
+    { id: 'fb-cur', scope: 'lesson', course_id: 'CALC1', lesson_id: 'CALC1@2026-12-24@P1', status: 'open', note: 'Current sha note', lesson_content_sha256: shaCur }
+  ];
+  const partDerived = scopeApi.partitionLessonRecords(derivedSlot, fbEntries, printItems);
+  assert.equal(partDerived.printKey, `lesson:CALC1:CALC1@2026-12-24@P1#${shaCur}`);
+  assert.deepEqual(JSON.parse(JSON.stringify(partDerived.printState)), {});
+  assert.equal(partDerived.historyPrint.length, 2);
+  assert.deepEqual(Array.from(partDerived.currentFeedback, (e) => e.id), ['fb-cur']);
+  assert.deepEqual(Array.from(partDerived.historyFeedback, (e) => e.id), ['fb-old', 'fb-nosh']);
+
+  const partExplicit = scopeApi.partitionLessonRecords(explicitSlot, fbEntries, printItems);
+  assert.equal(partExplicit.printKey, 'lesson:CALC1:CALC1-L01');
+  assert.equal(partExplicit.printState.printed, true);
+  assert.equal(partExplicit.historyPrint.length, 0);
+  assert.deepEqual(Array.from(partExplicit.currentFeedback, (e) => e.id), ['fb-exp']);
+
+  // 4. collectOpsPrepItems reports unprinted slot_derived quiz with historyPrintCount=2 and printed explicit item cleanly.
+  const mbMap = { m_quiz_stu: baseRaw.materials[0] };
+  const opsRows = home.collectOpsPrepItems(
+    [{ ...derivedSlot, id: 2, course: 'CALC1', focus: derivedSlot.title, materials: ['m_quiz_stu'] }],
+    mbMap,
+    printItems,
+    '2026-12-19',
+    new Set(['CALC1']),
+    0,
+    14
+  );
+  assert.equal(opsRows.length, 1);
+  assert.equal(opsRows[0].printed, false);
+  assert.equal(opsRows[0].historyPrintCount, 2);
+
+  // 5. Lesson modal controller discards stale async catalog response & blocks drifted slot_derived grant.
+  const ctrl = modalApi.createLessonModalController();
+  const tokA = ctrl.open('CALC1', 'CALC1-L01');
+  const box = { dataset: {}, innerHTML: '', querySelector: () => null };
+  let resolveA;
+  const pA = modalApi.loadLessonGrantIntoBox({
+    modalCtrl: ctrl,
+    token: tokA,
+    box,
+    slot: explicitSlot,
+    loadCatalog: () => new Promise((r) => { resolveA = r; }),
+    postGrant: async () => {},
+    postRevoke: async () => {},
+    onReload: () => {},
+    onToast: () => {},
+    translate: (k) => k
+  });
+  const tokB = ctrl.open('CALC1', 'CALC1@2026-12-24@P1');
+  const pB = modalApi.loadLessonGrantIntoBox({
+    modalCtrl: ctrl,
+    token: tokB,
+    box,
+    slot: derivedSlot,
+    loadCatalog: async () => ({
+      schedule_stale: true,
+      lessons: [
+        {
+          course_id: 'CALC1',
+          lesson_id: 'CALC1@2026-12-24@P1',
+          lesson_id_source: 'slot_derived',
+          lesson_content_sha256: shaOld,
+          date: '2026-12-24',
+          period: 'P1',
+          title: 'Rescheduled Quiz',
+          kind: 'quiz',
+          handout_grant: { allowed: false, reason_code: 'GRANT_MISSING', reason: '' },
+          student_candidates: [{ rel: 'courses/CALC1/a.pdf', name: 'a.pdf' }]
+        }
+      ]
+    }),
+    postGrant: async () => {},
+    postRevoke: async () => {},
+    onReload: () => {},
+    onToast: () => {},
+    translate: (k) => k
+  });
+  await pB;
+  resolveA({ lessons: [{ course_id: 'CALC1', lesson_id: 'CALC1-L01', handout_grant: { allowed: true, file_rel: 'WRONG.pdf' } }] });
+  const staleApplied = await pA;
+  assert.equal(staleApplied, false, 'Stale lesson A response must be discarded');
+  assert.equal(box.innerHTML.includes('WRONG.pdf'), false);
+  assert.ok(box.innerHTML.includes('SCHEDULE_CHANGED_REBUILD_REQUIRED'));
+  assert.equal(box.innerHTML.includes('btn-grant-handout'), false, 'Drifted slot must block grant button');
+
+  // 6. QA summary renders blocked workspace hooks warning cleanly.
+  const qaHtml = home.renderQaSummary({
+    status: 'warn',
+    timestamp_utc: '2026-12-20T00:00:00Z',
+    checks: [{ id: 'config.schema', status: 'pass', detail: 'ok' }],
+    warnings: [{ id: 'qa.untrusted_workspace_hook_blocked', status: 'warn', detail: 'blocked' }],
+    errors: [],
+    blocked_workspace_hooks: [{ declared: 'scripts/evil.sh', executed: false }]
+  }, false);
+  assert.ok(qaHtml.includes('scripts/evil.sh'));
+  assert.ok(qaHtml.includes('config.schema'));
 });

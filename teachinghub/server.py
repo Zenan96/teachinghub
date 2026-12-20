@@ -4,11 +4,15 @@ from __future__ import annotations
 import gzip
 import json
 import mimetypes
+import os
 import re
 import socket
 import socketserver
+import subprocess
+import sys
 import threading
 import urllib.parse
+from collections.abc import Callable
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,7 +41,74 @@ from teachinghub.stage_server import ProjectionStageServer, is_sandboxed_active_
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_POST_BYTES = 4 * 1024 * 1024
 ACTIVE_CONTENT_EXTS = frozenset({".html", ".htm", ".xhtml", ".svg", ".svgz", ".xml", ".js", ".mjs"})
+SAFE_LOCAL_OPEN_EXTS = frozenset(
+    {
+        ".pdf",
+        ".pptx",
+        ".ppt",
+        ".key",
+        ".docx",
+        ".doc",
+        ".xlsx",
+        ".xls",
+        ".csv",
+        ".txt",
+        ".md",
+        ".tex",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".gif",
+        ".rtf",
+        ".odt",
+        ".ods",
+        ".odp",
+        ".mp4",
+        ".mov",
+        ".mp3",
+        ".wav",
+    }
+)
 SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+
+
+def _launch_local_file_action(action: str, target: Path) -> None:
+    """Open or reveal a verified workspace document using non-shell OS primitives."""
+    if sys.platform == "darwin":
+        argv = ["open", "-R", str(target)] if action == "reveal" else ["open", str(target)]
+        subprocess.Popen(
+            argv,
+            shell=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )
+        return
+    if os.name == "nt":
+        if action == "reveal":
+            subprocess.Popen(
+                ["explorer", f"/select,{target}"],
+                shell=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            os.startfile(str(target))  # type: ignore[attr-defined]
+        return
+    argv = ["xdg-open", str(target.parent)] if action == "reveal" else ["xdg-open", str(target)]
+    subprocess.Popen(
+        argv,
+        shell=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+    )
 
 
 def _lesson_base_print_key(slot: dict[str, Any]) -> str:
@@ -110,6 +181,7 @@ class TeachingHubServer(ThreadingHTTPServer):
         self.snapshot_store = snapshot_store
         self.operations = operations
         self.rebuild_lock = threading.Lock()
+        self.local_file_launcher: Callable[[str, Path], None] = _launch_local_file_action
         self.stage_server: ProjectionStageServer | None = None
         self._stage_thread: threading.Thread | None = None
         super().__init__(server_address, TeachingHubHandler)
@@ -379,6 +451,9 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             payload["generation_id"] = pair.generation_id
             payload["index_sha256"] = pair.index_sha256
             payload["recent"] = build_recent_view(pair.index_payload, days=30)
+            payload["capabilities"] = {
+                "allow_local_file_actions": bool(self.server.config.server.allow_local_file_actions)
+            }
             self._send_json(200, payload)
             return
 
@@ -469,9 +544,99 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "entries": entries})
             return
 
-        if path == "/api/qa":
+        if path in {"/api/qa", "/api/run-quality-gate"}:
             report = run_qa(self.server.config, snapshot_store=self.server.snapshot_store)
             self._send_json(200, {"ok": True, "qa": report})
+            return
+
+        if path in {"/api/open", "/api/reveal"}:
+            action = "reveal" if path == "/api/reveal" else "open"
+            if not self.server.config.server.allow_local_file_actions:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "LOCAL_FILE_ACTIONS_DISABLED",
+                        "error": (
+                            "Local file actions (/api/open, /api/reveal) are disabled by default; "
+                            "set server.allow_local_file_actions=true in teachinghub.json to enable."
+                        ),
+                    },
+                )
+                return
+            rel = str(body.get("rel") or "").strip()
+            parts = [p for p in rel.split("/") if p]
+            if not rel or any(p.startswith(".") for p in parts) or rel == "teachinghub.json":
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "INVALID_OR_HIDDEN_PATH",
+                        "error": "access to empty, hidden, or config file denied",
+                    },
+                )
+                return
+            try:
+                pair = self.server.snapshot_store.read_pair()
+            except SnapshotIntegrityError as exc:
+                self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
+                return
+            indexed_rels = {
+                str(m.get("rel"))
+                for m in pair.index_payload.get("materials", [])
+                if isinstance(m, dict) and m.get("rel")
+            }
+            if rel not in indexed_rels:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "UNINDEXED_PATH",
+                        "error": "only indexed workspace materials may be opened or revealed",
+                    },
+                )
+                return
+            try:
+                target = resolve_workspace_path(
+                    self.server.config.workspace_root,
+                    rel,
+                    allow_missing=False,
+                    forbid_symlinks=True,
+                )
+            except PathSecurityError:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "PATH_SECURITY_VIOLATION",
+                        "error": "path outside workspace or symlink rejected",
+                    },
+                )
+                return
+            if not target.is_file():
+                self._send_json(404, {"ok": False, "error": "file not found"})
+                return
+            if action == "open" and target.suffix.lower() not in SAFE_LOCAL_OPEN_EXTS:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "UNSAFE_FILE_TYPE_FOR_LOCAL_OPEN",
+                        "error": f"refusing to locally open non-document file type {target.suffix.lower() or '(none)'}",
+                    },
+                )
+                return
+            try:
+                self.server.operations.validate_audit_target()
+                self.server.local_file_launcher(action, target)
+                self.server.operations.append_audit(f"file.{action}", {"rel": rel})
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
+                return
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(200, {"ok": True, "action": action, "rel": rel})
             return
 
         if path == "/api/stale":
@@ -483,7 +648,17 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             except SnapshotIntegrityError:
                 indexed_fp = {}
                 stale = True
-            self._send_json(200, {"ok": True, "stale": stale, "now": now_fp, "indexed": indexed_fp})
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "stale": stale,
+                    "files_stale": stale,
+                    "authority_stale": False,
+                    "now": now_fp,
+                    "indexed": indexed_fp,
+                },
+            )
             return
 
         if path == "/api/file":
@@ -798,6 +973,10 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                     misconception=str(body.get("misconception") or ""),
                     material_action=str(body.get("material_action") or ""),
                     note=str(body.get("note") or ""),
+                    category=body.get("category"),
+                    priority=body.get("priority"),
+                    title=body.get("title"),
+                    addressed_by=body.get("addressed_by"),
                     lesson_content_sha256=bound_sha,
                 )
                 self._send_json(200, {"ok": True, "entry": entry})
@@ -906,9 +1085,99 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": str(exc)})
             return
 
-        if path == "/api/qa":
+        if path in {"/api/qa", "/api/run-quality-gate"}:
             report = run_qa(self.server.config, snapshot_store=self.server.snapshot_store)
             self._send_json(200, {"ok": True, "qa": report})
+            return
+
+        if path in {"/api/open", "/api/reveal"}:
+            action = "reveal" if path == "/api/reveal" else "open"
+            if not self.server.config.server.allow_local_file_actions:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "LOCAL_FILE_ACTIONS_DISABLED",
+                        "error": (
+                            "Local file actions (/api/open, /api/reveal) are disabled by default; "
+                            "set server.allow_local_file_actions=true in teachinghub.json to enable."
+                        ),
+                    },
+                )
+                return
+            rel = str(body.get("rel") or "").strip()
+            parts = [p for p in rel.split("/") if p]
+            if not rel or any(p.startswith(".") for p in parts) or rel == "teachinghub.json":
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "INVALID_OR_HIDDEN_PATH",
+                        "error": "access to empty, hidden, or config file denied",
+                    },
+                )
+                return
+            try:
+                pair = self.server.snapshot_store.read_pair()
+            except SnapshotIntegrityError as exc:
+                self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
+                return
+            indexed_rels = {
+                str(m.get("rel"))
+                for m in pair.index_payload.get("materials", [])
+                if isinstance(m, dict) and m.get("rel")
+            }
+            if rel not in indexed_rels:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "UNINDEXED_PATH",
+                        "error": "only indexed workspace materials may be opened or revealed",
+                    },
+                )
+                return
+            try:
+                target = resolve_workspace_path(
+                    self.server.config.workspace_root,
+                    rel,
+                    allow_missing=False,
+                    forbid_symlinks=True,
+                )
+            except PathSecurityError:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "PATH_SECURITY_VIOLATION",
+                        "error": "path outside workspace or symlink rejected",
+                    },
+                )
+                return
+            if not target.is_file():
+                self._send_json(404, {"ok": False, "error": "file not found"})
+                return
+            if action == "open" and target.suffix.lower() not in SAFE_LOCAL_OPEN_EXTS:
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "reason_code": "UNSAFE_FILE_TYPE_FOR_LOCAL_OPEN",
+                        "error": f"refusing to locally open non-document file type {target.suffix.lower() or '(none)'}",
+                    },
+                )
+                return
+            try:
+                self.server.operations.validate_audit_target()
+                self.server.local_file_launcher(action, target)
+                self.server.operations.append_audit(f"file.{action}", {"rel": rel})
+            except PathSecurityError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
+                return
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(200, {"ok": True, "action": action, "rel": rel})
             return
 
         if path == "/api/projection/session/select":

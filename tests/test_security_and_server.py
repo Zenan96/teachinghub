@@ -1183,6 +1183,273 @@ class TestSecurityAndServer(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_local_file_actions_disabled_by_default_and_strictly_bounded_when_enabled(self) -> None:
+        # 1. Invalid non-boolean server.allow_local_file_actions fails closed.
+        with tempfile.TemporaryDirectory() as tmp:
+            ws_bad = build_synthetic_workspace(
+                Path(tmp),
+                extra_config={"server": {"host": "127.0.0.1", "port": 0, "allow_local_file_actions": "yes"}},
+            )
+            with self.assertRaises(ConfigError):
+                load_config(ws_bad)
+
+        # 2. Default config (allow_local_file_actions omitted) -> disabled (403) and launcher never called.
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_default")
+            server = create_server(ws, port=0)
+            launched: list[tuple[str, Path]] = []
+            server.local_file_launcher = lambda action, target: launched.append((action, target))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = server.bound_port
+                valid_headers = {
+                    "Host": f"127.0.0.1:{port}",
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                c_idx, _, raw_idx = _http_request(port, "GET", "/api/index")
+                self.assertEqual(c_idx, 200)
+                idx_payload = json.loads(raw_idx)
+                self.assertFalse(idx_payload["capabilities"]["allow_local_file_actions"])
+                first_pdf = next(m["rel"] for m in idx_payload["materials"] if m["ext"] == "pdf")
+
+                for ep in ("/api/open", "/api/reveal"):
+                    code, _, raw = _http_request(
+                        port, "POST", ep, headers=valid_headers, body=json.dumps({"rel": first_pdf}).encode("utf-8")
+                    )
+                    self.assertEqual(code, 403, raw)
+                    self.assertEqual(json.loads(raw)["reason_code"], "LOCAL_FILE_ACTIONS_DISABLED")
+                self.assertEqual(launched, [])
+            finally:
+                server.shutdown()
+                server.server_close()
+
+        # 3. Explicitly enabled -> enforces CSRF, indexed-only, containment, no-symlink, safe-ext for open, and audit.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            ws = build_synthetic_workspace(
+                base / "ws_enabled",
+                extra_config={"server": {"host": "127.0.0.1", "port": 0, "allow_local_file_actions": True}},
+            )
+            outside = base / "outside_secret.pdf"
+            outside.write_bytes(b"%PDF-1.4\n%%EOF\n")
+            script_file = ws / "courses" / "Calc1" / "worksheets" / "unsafe_helper.sh"
+            script_file.write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
+            unindexed_file = ws / "schedules" / "calc1.csv"
+            self.assertTrue(unindexed_file.is_file())
+
+            server = create_server(ws, port=0)
+            launched2: list[tuple[str, Path]] = []
+            server.local_file_launcher = lambda action, target: launched2.append((action, target))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = server.bound_port
+                valid_headers = {
+                    "Host": f"127.0.0.1:{port}",
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                c_idx, _, raw_idx = _http_request(port, "GET", "/api/index")
+                self.assertEqual(c_idx, 200)
+                idx_payload = json.loads(raw_idx)
+                self.assertTrue(idx_payload["capabilities"]["allow_local_file_actions"])
+                first_pdf = next(m["rel"] for m in idx_payload["materials"] if m["ext"] == "pdf")
+
+                # Missing CSRF rejected before action.
+                c_csrf, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/open",
+                    headers={"Host": f"127.0.0.1:{port}", "Content-Type": "application/json"},
+                    body=json.dumps({"rel": first_pdf}).encode("utf-8"),
+                )
+                self.assertEqual(c_csrf, 403)
+
+                # Traversal, hidden, config, and unindexed paths rejected.
+                for bad_rel in ("../outside_secret.pdf", "teachinghub.json", ".teachinghub/feedback.json", "schedules/calc1.csv", ""):
+                    c_bad, _, _ = _http_request(
+                        port,
+                        "POST",
+                        "/api/open",
+                        headers=valid_headers,
+                        body=json.dumps({"rel": bad_rel}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_bad, 403, f"expected 403 for {bad_rel}")
+
+                # Indexed non-document script (.sh) rejected for /api/open (never executes scripts!).
+                c_sh_open, _, raw_sh = _http_request(
+                    port,
+                    "POST",
+                    "/api/open",
+                    headers=valid_headers,
+                    body=json.dumps({"rel": "courses/Calc1/worksheets/unsafe_helper.sh"}).encode("utf-8"),
+                )
+                self.assertEqual(c_sh_open, 403, raw_sh)
+                self.assertEqual(json.loads(raw_sh)["reason_code"], "UNSAFE_FILE_TYPE_FOR_LOCAL_OPEN")
+                self.assertEqual(launched2, [])
+
+                # Symlink swap after snapshot build rejected fail-closed.
+                pdf_path = ws / first_pdf
+                pdf_bytes = pdf_path.read_bytes()
+                pdf_path.unlink()
+                if _try_symlink(outside, pdf_path):
+                    c_sym, _, raw_sym = _http_request(
+                        port,
+                        "POST",
+                        "/api/open",
+                        headers=valid_headers,
+                        body=json.dumps({"rel": first_pdf}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_sym, 403, raw_sym)
+                    self.assertEqual(json.loads(raw_sym)["reason_code"], "PATH_SECURITY_VIOLATION")
+                    pdf_path.unlink()
+                pdf_path.write_bytes(pdf_bytes)
+
+                # Valid indexed PDF succeeds for both open & reveal and appends audit log.
+                c_open, _, raw_open = _http_request(
+                    port,
+                    "POST",
+                    "/api/open",
+                    headers=valid_headers,
+                    body=json.dumps({"rel": first_pdf}).encode("utf-8"),
+                )
+                self.assertEqual(c_open, 200, raw_open)
+                c_rev, _, raw_rev = _http_request(
+                    port,
+                    "POST",
+                    "/api/reveal",
+                    headers=valid_headers,
+                    body=json.dumps({"rel": first_pdf}).encode("utf-8"),
+                )
+                self.assertEqual(c_rev, 200, raw_rev)
+                self.assertEqual(len(launched2), 2)
+                self.assertEqual(launched2[0][0], "open")
+                self.assertEqual(launched2[1][0], "reveal")
+                self.assertEqual(launched2[0][1], pdf_path.resolve())
+                audit_lines = (ws / ".teachinghub" / "audit_log.jsonl").read_text(encoding="utf-8")
+                self.assertIn('"action": "file.open"', audit_lines)
+                self.assertIn('"action": "file.reveal"', audit_lines)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_feedback_extended_metadata_and_run_quality_gate_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(
+                Path(tmp),
+                extra_config={"qa": {"hooks": ["scripts/untrusted_hook.sh"]}},
+            )
+            server = create_server(ws, port=0)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = server.bound_port
+                valid_headers = {
+                    "Host": f"127.0.0.1:{port}",
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                # Create course feedback with category, priority, title, note.
+                c_create, _, raw_create = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=valid_headers,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "course",
+                            "status": "open",
+                            "category": "assessment",
+                            "priority": "high",
+                            "title": "Round decimals consistently",
+                            "note": "Keep 3 decimal places in rubric answers",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_create, 200, raw_create)
+                entry = json.loads(raw_create)["entry"]
+                self.assertEqual(entry["category"], "assessment")
+                self.assertEqual(entry["priority"], "high")
+                self.assertEqual(entry["title"], "Round decimals consistently")
+
+                # Invalid category rejected 400.
+                c_bad_cat, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=valid_headers,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "course",
+                            "category": "unknown_cat",
+                            "note": "bad",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_bad_cat, 400)
+
+                # Mark addressed with addressed_by evidence, then reopen clears addressed_by.
+                c_addr, _, raw_addr = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=valid_headers,
+                    body=json.dumps(
+                        {
+                            "id": entry["id"],
+                            "course_id": "CALC1",
+                            "scope": "course",
+                            "status": "addressed",
+                            "addressed_by": "courses/Calc1/worksheets/U1_v2.pdf",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_addr, 200, raw_addr)
+                self.assertEqual(json.loads(raw_addr)["entry"]["addressed_by"], "courses/Calc1/worksheets/U1_v2.pdf")
+
+                c_reopen, _, raw_reopen = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=valid_headers,
+                    body=json.dumps(
+                        {
+                            "id": entry["id"],
+                            "course_id": "CALC1",
+                            "scope": "course",
+                            "status": "open",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_reopen, 200, raw_reopen)
+                self.assertNotIn("addressed_by", json.loads(raw_reopen)["entry"])
+
+                # /api/run-quality-gate alias runs built-in QA and blocks workspace hooks.
+                c_qa, _, raw_qa = _http_request(port, "POST", "/api/run-quality-gate", headers=valid_headers, body=b"{}")
+                self.assertEqual(c_qa, 200, raw_qa)
+                qa_body = json.loads(raw_qa)
+                self.assertTrue(qa_body["ok"])
+                self.assertEqual(qa_body["qa"]["schema_version"], "teachinghub-qa-report-1")
+                self.assertEqual(len(qa_body["qa"]["blocked_workspace_hooks"]), 1)
+                self.assertFalse(qa_body["qa"]["blocked_workspace_hooks"][0]["executed"])
+
+                # /api/stale includes compatibility flags.
+                c_stale, _, raw_stale = _http_request(port, "GET", "/api/stale")
+                self.assertEqual(c_stale, 200)
+                stale_body = json.loads(raw_stale)
+                self.assertIn("files_stale", stale_body)
+                self.assertEqual(stale_body["authority_stale"], False)
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

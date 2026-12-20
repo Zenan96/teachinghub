@@ -65,6 +65,7 @@ class CourseConfig:
 class ServerConfig:
     host: str = "127.0.0.1"
     port: int = 8787
+    allow_local_file_actions: bool = False
 
 
 @dataclass(frozen=True)
@@ -177,7 +178,10 @@ def _parse_server(raw: Any) -> ServerConfig:
     port = raw.get("port", 8787)
     if type(port) is not int or port < 0 or port > 65535:
         raise ConfigError(f"server.port must be an integer between 0 and 65535, got {port!r}")
-    return ServerConfig(host=host, port=port)
+    allow_local = raw.get("allow_local_file_actions", False)
+    if type(allow_local) is not bool:
+        raise ConfigError("server.allow_local_file_actions must be a boolean")
+    return ServerConfig(host=host, port=port, allow_local_file_actions=allow_local)
 
 
 def _parse_taxonomy(raw: Any) -> TaxonomyConfig:

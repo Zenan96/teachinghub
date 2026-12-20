@@ -109,10 +109,10 @@ button:active:not(:disabled),.btn:active{transform:scale(.98)}
 button:hover:not(:disabled),.btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button:disabled{opacity:.48;cursor:not-allowed}
-button.on,button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-button.on:hover:not(:disabled),button.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
-button.soft{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
-button.soft:hover:not(:disabled){background:var(--accent-ring);border-color:var(--accent-bd)}
+button.on,button.primary,.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.on:hover:not(:disabled),button.primary:hover:not(:disabled),.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+button.soft,.btn.soft{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+button.soft:hover:not(:disabled),.btn.soft:hover{background:var(--accent-ring);border-color:var(--accent-bd)}
 button.ghost{border-color:transparent;background:transparent;color:var(--dim)}
 button.ghost:hover:not(:disabled){background:var(--hover);color:var(--tx);border-color:transparent}
 .ic{width:15px;height:15px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -546,7 +546,7 @@ main{max-width:var(--max-w);margin:0 auto;padding:12px 20px 80px}
 .qa-report.status-pass{border-left:4px solid var(--ok)}.qa-report.status-warn{border-left:4px solid var(--warn)}.qa-report.status-fail{border-left:4px solid var(--err)}
 .qa-report-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .qa-report-head h3{font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:7px}
-.qa-sys-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.qa-sys-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:9px}
 .qa-sys-tile{padding:9px 11px;border-radius:8px;background:var(--subtle);border:1px solid var(--line)}
 .qa-sys-tile .st-top{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:2px}
 .qa-sys-tile .st-name{font-size:13px;font-weight:700}
@@ -633,7 +633,38 @@ table.res tr:hover{background:var(--hover)}
 .field select,.field input,.field textarea{font-size:14px;padding:8.5px 10.5px;border:1px solid var(--line-strong);border-radius:8px;background:var(--subtle);color:var(--tx);width:100%}
 .field select:focus,.field input:focus,.field textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring);outline:none;background:var(--panel)}
 .field textarea{min-height:84px;resize:vertical}
-#fbactual{min-height:124px}#fbissues{min-height:98px}
+#fbactual{min-height:92px}#fbissues{min-height:80px}#fbnote{min-height:60px}
+#fbmodal .modal{width:min(680px,100%)}
+.modal .id-meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin:-8px 0 11px;word-break:break-all}
+.fb-print-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.fb-chk{display:inline-flex;align-items:center;gap:6px;padding:4.5px 10px;border-radius:999px;border:1px solid var(--line-strong);background:var(--subtle);font-size:12.5px;font-weight:600;cursor:pointer;user-select:none}
+.fb-chk input{margin:0;cursor:pointer}
+.grant-card{padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--subtle);margin-bottom:10px}
+.grant-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;font-size:13px}
+.grant-row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.grant-row select{flex:1;min-width:180px;font-size:13px;padding:5.5px 8.5px;border:1px solid var(--line-strong);border-radius:7px;background:var(--panel);color:var(--tx)}
+.grant-warn{display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--warn-soft);color:var(--warn-tx);border:1px solid var(--warn-bd);margin-bottom:6px}
+.grant-note{font-size:12px;color:var(--dim);margin-top:5px;line-height:1.45}
+.fb-section-label{font-size:12.5px;font-weight:700;color:var(--tx-2);margin:10px 0 6px}
+.fb-mat-list,.fb-cur-list,.fb-hist-list{display:grid;gap:6px}
+.fb-mat-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:12.5px}
+.fb-mat-copy{min-width:0;flex:1}
+.fb-mat-name{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fb-mat-rel{font-family:var(--mono);font-size:11px;color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fb-entry{padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--subtle)}
+.fb-entry-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--dim);margin-bottom:4px}
+.fb-entry-body{font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.fb-entry-ev{font-family:var(--mono);font-size:11.5px;color:var(--ok-tx);margin-top:4px;word-break:break-all}
+.fb-entry-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;justify-content:flex-end}
+.fb-entry-acts button{font-size:12px;padding:3.5px 9px}
+.ops-section{margin-top:18px}
+.ops-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.ops-section-head h2{font-family:var(--font-display);font-size:16.5px;font-weight:600}
+.ops-fb-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ops-fb-list{display:grid;gap:8px}
+.ops-prior-note{font-size:11.5px;color:var(--warn-tx);background:var(--warn-soft);border:1px solid var(--warn-bd);border-radius:6px;padding:4px 8px;margin-top:7px;display:inline-block}
+.prior-slot-tag{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:var(--warn-soft);color:var(--warn-tx);border:1px solid var(--warn-bd)}
+.fi-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-bottom:6px}
 #fblegacybody{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55;padding:8px 2px 0;color:var(--tx-2)}
 .gflist{display:grid;gap:8px;margin-top:11px}
 .gfitem{padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--subtle)}
@@ -717,13 +748,95 @@ html[data-resolved-theme="dark"] #toast{background:#efeae0;color:#1f1d1a}
 </main>
 
 <div id="hover-card" role="tooltip" aria-hidden="true"></div>
+
+<!-- Lesson Feedback, Print State, Handout Grant & Prior History Modal -->
+<div id="fbmodal" class="modalbg" onclick="if(event.target===this)closeFeedback()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fbtitle">
+    <div class="modal-head">
+      <h2 id="fbtitle">授课与材料记录</h2>
+      <button type="button" class="ghost" onclick="closeFeedback()" aria-label="关闭">✕</button>
+    </div>
+    <div class="sub" id="fbsub"></div>
+    <div class="id-meta" id="fb-id-meta"></div>
+    <div id="fb-print-row" class="fb-print-bar"></div>
+    <div id="lesson-grant-box" class="grant-card"></div>
+    <details id="fb-mats-fold" class="fold">
+      <summary id="fb-mats-summary">关联资料</summary>
+      <div id="fb-materials" class="fb-mat-list" style="margin-top:7px"></div>
+    </details>
+    <div class="fb-section-label" id="fb-current-label">本课已存记录</div>
+    <div id="fbcurrent" class="fb-cur-list" style="margin-bottom:10px"></div>
+    <div class="fgrid">
+      <div class="field full"><label id="fbactual-label" for="fbactual">实际授课进度 / 学生常见误区</label><textarea id="fbactual" maxlength="8000"></textarea></div>
+      <div class="field full"><label id="fbissues-label" for="fbissues">材料问题 / 修订动作（无问题可留空）</label><textarea id="fbissues" maxlength="8000"></textarea></div>
+      <div class="field full"><label id="fbnote-label" for="fbnote">备注（可选）</label><textarea id="fbnote" maxlength="4000"></textarea></div>
+    </div>
+    <details id="modal-history-records" class="fold" hidden>
+      <summary id="modal-history-summary">此课位调课前的历史记录（只读）</summary>
+      <div class="sub" id="modal-history-hint" style="margin:7px 0 8px"></div>
+      <div id="modal-history-body" class="fb-hist-list"></div>
+    </details>
+    <div class="modalact"><button type="button" id="fbcancel" onclick="closeFeedback()">取消</button><button type="button" id="fbsave" class="on" onclick="saveFeedback()">保存</button></div>
+  </div>
+</div>
+
+<!-- Course General Feedback Modal -->
+<div id="gfmodal" class="modalbg" onclick="if(event.target===this)closeGeneralFeedback()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="gftitle">
+    <div class="modal-head">
+      <h2 id="gftitle">课程总体反馈</h2>
+      <button type="button" class="ghost" onclick="closeGeneralFeedback()" aria-label="关闭">✕</button>
+    </div>
+    <input type="hidden" id="gfcourse">
+    <div class="fgrid" style="margin-top:8px">
+      <div class="field"><label id="gfcategory-label" for="gfcategory">类型</label><select id="gfcategory">
+        <option value="material_rule">材料制作规则</option>
+        <option value="content_accuracy">内容准确性</option>
+        <option value="assessment">Assessment</option>
+        <option value="pacing">Pacing</option>
+        <option value="workflow">工作流</option>
+        <option value="other">其他</option>
+      </select></div>
+      <div class="field"><label id="gfpriority-label" for="gfpriority">优先级</label><select id="gfpriority">
+        <option value="normal">普通</option>
+        <option value="high">高</option>
+      </select></div>
+      <div class="field full"><label id="gftopic-label" for="gftopic">标题（可选）</label><input id="gftopic" maxlength="200"></div>
+      <div class="field full"><label id="gfnote-label" for="gfnote">反馈内容</label><textarea id="gfnote" maxlength="1600"></textarea></div>
+    </div>
+    <div id="gfexisting" class="gflist"></div>
+    <div class="modalact"><button type="button" id="gfrefresh" onclick="refreshGeneralFeedback()">刷新</button><button type="button" id="gfcancel" onclick="closeGeneralFeedback()">取消</button><button type="button" id="gfsave" class="on" onclick="saveGeneralFeedback()">保存</button></div>
+  </div>
+</div>
+
+<!-- Unified Confirm / Revision Evidence Modal -->
+<div id="feedbackaction" class="modalbg" onclick="if(event.target===this)cancelFeedbackAction()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="feedbackactiontitle">
+    <h2 id="feedbackactiontitle"></h2>
+    <div class="sub" id="feedbackactionmessage" style="white-space:pre-line;margin-top:6px"></div>
+    <div id="feedbackactionfield" class="field" hidden><label id="feedbackactionlabel" for="feedbackactionvalue">修订证据路径 / 说明</label><input id="feedbackactionvalue" maxlength="1000" autocomplete="off"></div>
+    <div class="modalact"><button type="button" id="feedbackactioncancel" onclick="cancelFeedbackAction()">取消</button><button type="button" id="feedbackactionconfirm" class="on" onclick="completeFeedbackAction()">确认</button></div>
+  </div>
+</div>
+
+<!-- Safe File Preview Inspector -->
+<div id="file-inspector" role="dialog" aria-label="文件安全预览">
+  <div class="fi-top"><span class="fi-badge" id="fi-badge">安全预览</span><button type="button" class="ghost" style="padding:2px 6px" onclick="closeFileInspector()" aria-label="关闭">✕</button></div>
+  <div class="fi-name" id="fi-name"></div>
+  <div class="fi-meta" id="fi-meta"></div>
+  <div class="fi-path" id="fi-path"></div>
+  <div class="fi-acts" id="fi-acts"></div>
+</div>
+
 <div id="toast"></div>
 <script src="/adapter.js"></script>
 <script src="/search.js"></script>
 <script>
-let D=null, O=null, opsStatus='loading', MB={}, SB={}, SWAP={}, FB={}, PROJ={}, COURSES=[], CN={}, mode='cal',
-    view='cal', cur='', openMenu='', filtersOpen=false, dayLayout='course', sel=0, results=[];
+let D=null, O=null, QA_REPORT=null, QA_RUNNING=false, OPS_STALE=false, OPS_FB_FILTER='open', opsStatus='loading', opsRefreshSeq=0, manualOpsRefresh=false,
+    MB={}, SB={}, SWAP={}, PROJ={}, COURSES=[], CN={}, CAPABILITIES={allow_local_file_actions:false},
+    mode='cal', view='cal', cur='', openMenu='', filtersOpen=false, dayLayout='course', sel=0, results=[];
 let locale='zh-CN', I18N_UI={}, I18N_KINDS={}, PREVIEW_SANDBOX=false;
+const PRINT_PENDING=new Set();
 
 const FALLBACK_ZH_UI={
   page_title:'教学资料检索台', brand:'检索台', preview_tag:'预览',
@@ -784,9 +897,71 @@ const FALLBACK_ZH_UI={
   pinned:'置顶', pacing_fold:'课程 Pacing 进度表与单元计划（展开）',
   rebuild_done:'索引已重建完成', rebuild_fail:'重建失败', rebuild_err:'重建异常',
   load_fail:'资料读取失败：', jump_day_toast:'暂无课件，已跳转当天资料',
-  fb_btn_title:'授课与材料记录（后续步骤迁入）', fb_btn_label:'记录',
+  fb_btn_title:'授课与材料记录', fb_btn_label:'+ 记录', fb_btn_saved:'✓ 已记录',
+  fb_cal_add:'添加授课记录', fb_cal_view:'查看/修改授课记录',
   week_label:'Week ', weekdays:['周日','周一','周二','周三','周四','周五','周六'],
-  timetable_suffix:' 课表', projection_page:'投屏控制台'
+  timetable_suffix:' 课表', projection_page:'投屏控制台',
+  close_btn:'关闭', cancel_btn:'取消', save_btn:'保存', confirm_btn:'确认', saved_toast:'已保存',
+  ops_urgent:'现在处理', ops_soon:'尽快', ops_to_print:'待打印', ops_printed:'已打印', ops_ready:'已就绪',
+  ops_refresh:'刷新', ops_refreshing:'刷新中…', ops_refreshed:'准备事项已刷新', ops_refresh_fail:'准备事项刷新失败',
+  ops_run_qa:'运行离线 QA', ops_qa_running:'检查中…', ops_qa_running_title:'正在运行离线 QA…',
+  ops_qa_running_sub:'正在检查配置、课表、快照完整性与受众保守策略；绝不自动执行工作区外部脚本。',
+  ops_qa_title:'离线一致性 QA', ops_qa_pass:'QA 通过', ops_qa_warn:'QA 通过 · 有提醒', ops_qa_fail:'QA 未通过',
+  ops_qa_summary:'{checks} 项检查 · {warnings} 项提醒 · {errors} 项错误',
+  ops_qa_blocked_hooks:'工作区声明的外部 Hook 已默认禁用（零自动执行）：',
+  ops_qa_note:'离线一致性 QA 仅做只读校验，不执行未授权外部脚本，也不构成教材发布授权。',
+  ops_qa_done_pass:'离线 QA 已通过', ops_qa_done_warn:'离线 QA 完成：有提醒项', ops_qa_done_fail:'离线 QA 发现异常，请查看详情',
+  ops_qa_err:'QA 运行失败：', ops_loading:'正在读取准备事项…', ops_unavailable:'准备事项暂不可用：',
+  ops_empty_14d:'未来 14 天暂无特殊打印或考测准备事项', ops_later_fold:'未来 15–42 天（{count} 项）',
+  ops_today_use:'今日使用', ops_days_away:'距使用 {days} 天', ops_pdf_ready:'{count} 份学生 PDF', ops_pdf_missing:'未关联学生 PDF',
+  ops_mark_ready:'标记已就绪', ops_unmark_ready:'取消就绪', ops_mark_printed:'标记已打印', ops_reset_print:'重置',
+  ops_open_lesson:'记录与授权', ops_open_pdf:'学生版 PDF',
+  ops_prior_print_note:'此课位存在 {count} 条调课前历史印制记录（未继承）',
+  ops_fb_section:'课程与单课反馈台账', ops_fb_filter_open:'待处理（{count}）', ops_fb_filter_all:'全部（{count}）',
+  ops_fb_empty:'当前筛选下暂无反馈记录', ops_fb_scope_lesson:'单课', ops_fb_scope_course:'课程级',
+  ops_fb_prior_slot:'调课前历史', ops_fb_add_course:'+ {course} 总体反馈',
+  print_reset_title:'重置当前印制记录？',
+  print_reset_msg:'{item}\n将这份材料的打印状态从「已打印」重置为「未打印」。原操作保留在审计日志中。',
+  print_reset_confirm:'重置为未打印', print_reset_cancel:'保留当前记录',
+  print_saved:'印制状态已保存', print_pending:'上一笔印制更新尚未完成，请稍候',
+  print_drift_err:'课表内容已变更（指纹不匹配），请先重建索引后再操作',
+  fb_modal_title:'授课与材料记录', fb_actual_label:'实际授课进度 / 学生常见误区',
+  fb_actual_ph:'例如：讲完 1.1；学生易混淆 f(c) 与双侧极限。',
+  fb_issues_label:'材料问题 / 修订动作（无问题可留空）',
+  fb_issues_ph:'例如：WS 第 3 题图标签有误；课件例 2 需补步骤。',
+  fb_note_label:'备注（可选）', fb_note_ph:'补充说明或下节课衔接提醒',
+  fb_current_heading:'本课已存记录（{count}）', fb_current_empty:'本课暂无记录',
+  fb_materials_fold:'关联资料（{count} 份）', fb_materials_empty:'暂无关联资料',
+  fb_status_open:'待处理', fb_status_addressed:'已处理', fb_status_declined:'不采纳',
+  fb_mark_addressed:'标记已处理', fb_mark_declined:'明确不采纳', fb_reopen:'重新打开',
+  fb_need_one:'请至少填写一项反馈内容', fb_save_draft_first:'请先保存或清空当前未保存输入',
+  fb_saved:'授课记录已保存', fb_status_updated:'反馈状态已更新',
+  fb_discard_title:'放弃未保存内容？', fb_discard_msg:'未保存的输入将被清除。',
+  fb_discard_cancel:'继续编辑', fb_discard_confirm:'放弃',
+  fb_evidence_title:'标记已处理', fb_evidence_msg:'填写修订证据路径或修订说明（将写入台账与审计日志）',
+  fb_evidence_label:'修订证据路径 / 说明', fb_evidence_ph:'例如：courses/Calculus_I/worksheets/U1_v2.pdf 或修订说明',
+  fb_evidence_required:'请填写修订证据',
+  fb_history_summary:'此课位调课前的历史记录（只读，{count} 条）',
+  fb_history_hint:'以下记录属于该课位调课前的版本或缺少内容指纹，不会自动继承给当前课次；如需修改反馈状态，请在「准备 & QA」页操作。',
+  fb_journal_actual:'实际/误区', fb_journal_issues:'材料/动作', fb_journal_note:'备注', fb_hc_logged:'已记记录：',
+  grant_title:'学生讲义投屏授权', grant_loading:'加载中…', grant_btn:'确认授权学生讲义', grant_revoke:'撤销授权',
+  grant_stale_hint:'课表文件已变更，请先重建索引并重新授权受影响的讲义。',
+  grant_rebuild_hint:'现行课表中该课次已移动或删除，请先重建索引后再授权。',
+  grant_live_diff:'磁盘现行课表已变更为：{date}{period} · {title}。请先重建索引同步课次后再授权讲义。',
+  gf_modal_title:'课程总体反馈', gf_course_title:'{course} · 课程总体反馈',
+  gf_cat_label:'类型', gf_cat_material_rule:'材料制作规则', gf_cat_content_accuracy:'内容准确性',
+  gf_cat_assessment:'Assessment', gf_cat_pacing:'Pacing', gf_cat_workflow:'工作流', gf_cat_other:'其他',
+  gf_pri_label:'优先级', gf_pri_normal:'普通', gf_pri_high:'高',
+  gf_topic_label:'标题（可选）', gf_topic_ph:'例如：数值答案统一保留三位小数',
+  gf_note_label:'反馈内容', gf_note_ph:'填写后续备课与出题需持续执行的要求',
+  gf_open_count:'未解决 {count} 条', gf_empty:'暂无未解决总体反馈',
+  gf_resolved_fold:'已处理 / 不采纳记录（{count} 条）',
+  gf_need_note:'请填写总体反馈内容', gf_saved:'{course} 总体反馈已保存',
+  gf_refreshed:'已刷新已存反馈；本次输入已保留', gf_load_fail:'总体反馈读取失败：', gf_saving_wait:'正在保存，请稍候',
+  fi_aria:'文件安全预览', fi_badge_safe:'安全预览', fi_badge_local:'安全预览 · 已启用本机操作',
+  fi_preview_btn:'在浏览器中预览', fi_copy_path:'复制路径', fi_copied:'已复制相对路径', fi_copy_fail:'无法访问剪贴板',
+  fi_local_open:'本机打开', fi_local_reveal:'定位文件', fi_local_opened:'已本机打开 ', fi_local_revealed:'已在文件管理器中定位',
+  fi_local_disabled:'本机文件操作默认关闭（需在 teachinghub.json 中显式开启）', fi_local_fail:'本机操作失败：'
 };
 
 function t(key, vars){
@@ -839,11 +1014,46 @@ function syncStaticChrome(){
   const qi = $('#q'); if (qi) { qi.placeholder = t('search_placeholder'); qi.setAttribute('aria-label', t('search_aria')); }
   const qc = $('#q-clear'); if (qc) qc.title = t('clear');
   const bar = $('#bar'); if (bar) bar.setAttribute('aria-label', t('bar_aria'));
+  const setText = (sel, txt) => { const el = $(sel); if (el) el.textContent = txt; };
+  const setPh = (sel, txt) => { const el = $(sel); if (el) el.placeholder = txt; };
+  setText('#fbtitle', t('fb_modal_title'));
+  setText('#fbactual-label', t('fb_actual_label')); setPh('#fbactual', t('fb_actual_ph'));
+  setText('#fbissues-label', t('fb_issues_label')); setPh('#fbissues', t('fb_issues_ph'));
+  setText('#fbnote-label', t('fb_note_label')); setPh('#fbnote', t('fb_note_ph'));
+  setText('#fbcancel', t('cancel_btn')); setText('#fbsave', t('save_btn'));
+  setText('#gfcategory-label', t('gf_cat_label'));
+  setText('#gfpriority-label', t('gf_pri_label'));
+  setText('#gftopic-label', t('gf_topic_label')); setPh('#gftopic', t('gf_topic_ph'));
+  setText('#gfnote-label', t('gf_note_label')); setPh('#gfnote', t('gf_note_ph'));
+  setText('#gfrefresh', t('ops_refresh')); setText('#gfcancel', t('cancel_btn')); setText('#gfsave', t('save_btn'));
+  const catSel = $('#gfcategory');
+  if (catSel && catSel.options) {
+    const catMap = {
+      material_rule: t('gf_cat_material_rule'),
+      content_accuracy: t('gf_cat_content_accuracy'),
+      assessment: t('gf_cat_assessment'),
+      pacing: t('gf_cat_pacing'),
+      workflow: t('gf_cat_workflow'),
+      other: t('gf_cat_other')
+    };
+    for (const opt of catSel.options) { if (catMap[opt.value]) opt.textContent = catMap[opt.value]; }
+  }
+  const priSel = $('#gfpriority');
+  if (priSel && priSel.options) {
+    for (const opt of priSel.options) {
+      if (opt.value === 'normal') opt.textContent = t('gf_pri_normal');
+      else if (opt.value === 'high') opt.textContent = t('gf_pri_high');
+    }
+  }
+  setText('#feedbackactionlabel', t('fb_evidence_label')); setPh('#feedbackactionvalue', t('fb_evidence_ph'));
+  const fi = $('#file-inspector'); if (fi) fi.setAttribute('aria-label', t('fi_aria'));
 }
 async function toggleLang(){
   const next = locale === 'zh-CN' ? 'en' : 'zh-CN';
   await loadUiLocale(next);
   if (D) render();
+  if (fbModalSlot && $('#fbmodal')?.classList.contains('show')) renderFeedbackModalDynamic(fbModalSlot);
+  if (INSPECTOR_REL && $('#file-inspector')?.classList.contains('show')) showFileInspector(INSPECTOR_REL);
 }
 
 const HOL='(^|[^a-z-])holiday(?!\\s*re-?entry)';
@@ -912,23 +1122,87 @@ function renderBarOnly(){if(!D)return;$('#bar').innerHTML=renderBar();}
 function toggleMenu(name,ev){if(ev)ev.stopPropagation();openMenu=openMenu===name?'':name;filtersOpen=openMenu==='filter';renderBarOnly();}
 document?.addEventListener?.('click',()=>{if(openMenu||filtersOpen){openMenu='';filtersOpen=false;renderBarOnly();}});
 
-/* ---- Safe redirect helper for Step 2/3 views still hosted in /classic ---- */
-function openClassicView(targetView, extra){
-  toast(t('migrating_toast'));
-  const params=new URLSearchParams();
-  if(targetView)params.set('view',targetView);
-  if(extra&&typeof extra==='object'){
-    for(const [k,v] of Object.entries(extra)){if(v!==undefined&&v!==null&&v!=='')params.set(k,String(v));}
-  }
-  const url='/classic'+(params.toString()?'?'+params.toString():'');
-  setTimeout(()=>{location.href=url;},160);
+/* ---- Safe File Preview Inspector & Optional Local File Actions ---- */
+let INSPECTOR_REL='';
+function canUseLocalFileActions(){
+  return Boolean(CAPABILITIES&&CAPABILITIES.allow_local_file_actions===true);
 }
-
-/* ---- Safe read-only preview via OSS /api/file (no /api/open or /api/reveal) ---- */
+function findMaterialByRel(rel){
+  return (D&&Array.isArray(D.materials)?D.materials:[]).find(m=>m&&m.rel===rel)||null;
+}
+function showFileInspector(rel,extraLabel=''){
+  if(!rel)return;
+  hideHoverCard();
+  const box=$('#file-inspector');
+  const url='/api/file?rel='+encodeURIComponent(rel);
+  if(!box){window.open(url,'_blank','noopener');return;}
+  INSPECTOR_REL=rel;
+  const mat=findMaterialByRel(rel);
+  const localEnabled=canUseLocalFileActions();
+  const badge=$('#fi-badge');
+  if(badge){
+    badge.className='fi-badge'+(localEnabled?' proj':'');
+    badge.textContent=localEnabled?t('fi_badge_local'):t('fi_badge_safe');
+  }
+  const nameEl=$('#fi-name');
+  if(nameEl)nameEl.textContent=extraLabel||(mat&&mat.name)||rel.split('/').pop()||rel;
+  const metaEl=$('#fi-meta');
+  if(metaEl){
+    const bits=[];
+    if(mat)bits.push(audPillHtml(mat.audience,false));
+    if(mat&&mat.kind)bits.push(`<span class="k-badge">${esc(kindLabel(mat.kind))}</span>`);
+    if(mat&&mat.size)bits.push(`<span>${esc(formatFileSize(mat.size))}</span>`);
+    const dt=mat?itemLocalDate(mat):'';
+    if(dt)bits.push(`<span>${esc(dt)}</span>`);
+    metaEl.innerHTML=bits.join('');
+  }
+  const pathEl=$('#fi-path');
+  if(pathEl)pathEl.textContent=rel;
+  const actsEl=$('#fi-acts');
+  if(actsEl){
+    let html=`<a class="btn primary" id="fi-preview-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(t('fi_preview_btn'))}</a>`;
+    html+=`<button type="button" id="fi-copy-path" onclick="copyInspectorPath(${js(rel)})">${esc(t('fi_copy_path'))}</button>`;
+    if(localEnabled){
+      html+=`<button type="button" id="fi-local-open" onclick="runLocalFileAction('open',${js(rel)})">${esc(t('fi_local_open'))}</button>`;
+      html+=`<button type="button" id="fi-local-reveal" onclick="runLocalFileAction('reveal',${js(rel)})">${esc(t('fi_local_reveal'))}</button>`;
+    }
+    html+=`<button type="button" id="fi-close-btn" onclick="closeFileInspector()">${esc(t('close_btn'))}</button>`;
+    actsEl.innerHTML=html;
+  }
+  box.classList.add('show');
+}
+function closeFileInspector(){
+  INSPECTOR_REL='';
+  $('#file-inspector')?.classList.remove('show');
+}
+async function copyInspectorPath(rel){
+  try{
+    if(navigator?.clipboard?.writeText){await navigator.clipboard.writeText(rel);toast(t('fi_copied'));return true;}
+  }catch(_){}
+  toast(t('fi_copy_fail'));
+  return false;
+}
+async function runLocalFileAction(action,rel){
+  if(!canUseLocalFileActions()){toast(t('fi_local_disabled'));return false;}
+  const endpoint=action==='reveal'?'/api/reveal':'/api/open';
+  try{
+    await apiPost(endpoint,{rel});
+    closeFileInspector();
+    toast(action==='reveal'?t('fi_local_revealed'):t('fi_local_opened')+(rel.split('/').pop()||rel));
+    return true;
+  }catch(err){
+    toast(t('fi_local_fail')+err.message);
+    return false;
+  }
+}
 function openFile(rel){
   if(!rel)return;
-  const url='/api/file?rel='+encodeURIComponent(rel);
-  window.open(url,'_blank','noopener');
+  showFileInspector(rel);
+}
+function revealFile(rel){
+  if(!rel)return;
+  if(!canUseLocalFileActions()){showFileInspector(rel);return;}
+  runLocalFileAction('reveal',rel);
 }
 
 /* ---- Assessment / Non-Regular Lesson Classifier ---- */
@@ -978,12 +1252,16 @@ function showHoverCard(el,scheduleId,segIdx){
   const mat=materialForSeg(s,seg);
   const proj=projectionForLesson(s);
   const kind=lessonKind(s);
-  const fb=FB[s.id];
+  const part=partitionLessonRecords(s,O&&O.feedback,O&&O.print_state);
+  const latestFb=part.currentFeedback[0]||null;
   const badge=kind==='exam'?'<span class="assess-tag exam">EXAM</span>':kind==='quiz'?'<span class="assess-tag quiz">QUIZ</span>':'';
   let meta='';
   meta+=mat?`<div><b>${esc(t('hc_linked_file'))}</b>${esc(mat.name)}</div>`:`<div style="color:var(--warn-tx)">${esc(t('no_slides_yet'))}</div>`;
   if(proj)meta+=`<div class="hc-proj">${esc(t('hc_proj'))}${esc(proj.label)}</div>`;
-  if(fb&&fb.actual_taught)meta+=`<div>${esc(fb.actual_taught.slice(0,90))}</div>`;
+  if(latestFb){
+    const summary=[latestFb.misconception,latestFb.material_action,latestFb.note].filter(Boolean).join(' · ');
+    if(summary)meta+=`<div><b>${esc(t('fb_hc_logged'))}</b>${esc(summary.slice(0,90))}${summary.length>90?'…':''}</div>`;
+  }
   card.innerHTML=`<div class="hc-top"><span class="c-badge" style="background:var(--${cssId(s.course)})">${esc(s.course)}</span><b>${esc(s.period||'')}</b>${s.time?`<span>${esc(s.time)}</span>`:''}<span>${esc(s.date)}</span>${badge}</div><div class="hc-title">${esc(full)}</div><div class="hc-meta">${meta}</div>`;
   card.classList.add('show');
   card.setAttribute('aria-hidden','false');
@@ -1181,7 +1459,209 @@ function calendarWholeDayClosure(iso){
 }
 function calendarClosureMarkup(ev){return `${ev.kind==='exam'?'<span class="assess-tag exam">EXAM</span>':''}<span class="calendar-closure-label">${esc(ev.label)}</span><span class="calendar-closure-note">${esc(t('no_regular_classes'))}</span>`;}
 function calendarEmptyCell(iso){const ev=calendarDayEvent(iso);return ev?`<div class="calendar-closure-inline">${calendarClosureMarkup(ev)}</div>`:'<span class="nada">—</span>';}
-function calendarOpsMarker(){return '';}
+function lessonBasePrintKey(courseId,lessonId){
+  return 'lesson:'+String(courseId||'')+':'+String(lessonId||'');
+}
+function lessonPrintKey(slot){
+  if(!slot||typeof slot!=='object')return '';
+  const cid=slot.course_id||slot.course||'';
+  const lid=slot.lesson_id||'';
+  const base=lessonBasePrintKey(cid,lid);
+  if(slot.lesson_id_source==='slot_derived'&&slot.lesson_content_sha256){
+    return base+'#'+String(slot.lesson_content_sha256);
+  }
+  return base;
+}
+function findLessonSlot(schedules,courseId,lessonId){
+  return (schedules||[]).find(s=>s&&(s.course_id||s.course)===courseId&&s.lesson_id===lessonId)||null;
+}
+function filterLessonMaterials(materials,courseId,lessonId){
+  return (materials||[]).filter(m=>m&&m.course===courseId&&m.lesson_id===lessonId);
+}
+function filterLessonFeedback(entries,courseId,lessonId){
+  return (entries||[]).filter(e=>e&&e.scope==='lesson'&&e.course_id===courseId&&e.lesson_id===lessonId);
+}
+function partitionLessonRecords(slot,feedbackEntries,printItems){
+  const printKey=lessonPrintKey(slot);
+  const cid=slot?(slot.course_id||slot.course||''):'';
+  const lid=slot?(slot.lesson_id||''):'';
+  const basePrintKey=slot?lessonBasePrintKey(cid,lid):'';
+  const items=printItems&&typeof printItems==='object'?printItems:{};
+  const allLessonFb=slot?filterLessonFeedback(feedbackEntries,cid,lid):[];
+  if(slot&&slot.lesson_id_source==='slot_derived'){
+    const currentSha=typeof slot.lesson_content_sha256==='string'?slot.lesson_content_sha256:'';
+    const currentFeedback=allLessonFb.filter(e=>Boolean(currentSha)&&e.lesson_content_sha256===currentSha);
+    const historyFeedback=allLessonFb.filter(e=>!(Boolean(currentSha)&&e.lesson_content_sha256===currentSha));
+    const historyPrint=Object.keys(items)
+      .filter(k=>(k===basePrintKey||k.startsWith(basePrintKey+'#'))&&k!==printKey)
+      .sort()
+      .map(k=>({key:k,...items[k]}));
+    return {
+      printKey,
+      printState:(printKey&&items[printKey])||{},
+      currentFeedback,
+      historyFeedback,
+      historyPrint
+    };
+  }
+  return {
+    printKey,
+    printState:(printKey&&items[printKey])||{},
+    currentFeedback:allLessonFb,
+    historyFeedback:[],
+    historyPrint:[]
+  };
+}
+function createLessonModalController(){
+  let seq=0, active=null;
+  return {
+    open(courseId,lessonId){
+      seq+=1;
+      active={seq,courseId:String(courseId||''),lessonId:String(lessonId||'')};
+      return {...active};
+    },
+    close(){
+      seq+=1;
+      active=null;
+      return seq;
+    },
+    isCurrent(token){
+      return Boolean(active&&token&&active.seq===token.seq&&active.courseId===token.courseId&&active.lessonId===token.lessonId);
+    },
+    current(){
+      return active?{...active}:null;
+    }
+  };
+}
+function isLessonEntryDriftedFromSlot(slot,entry){
+  if(!slot||!entry)return false;
+  if(slot.lesson_content_sha256&&entry.lesson_content_sha256&&slot.lesson_content_sha256!==entry.lesson_content_sha256){
+    return true;
+  }
+  for(const k of ['title','date','period','kind','lesson_id_source']){
+    const a=k==='title'?(slot.title!==undefined?slot.title:slot.focus):slot[k];
+    const b=entry[k];
+    if(a===undefined||a===null||b===undefined||b===null)continue;
+    if(k==='period'){if(String(a||'')!==String(b||''))return true;}
+    else if(String(a)!==String(b))return true;
+  }
+  return false;
+}
+function loadLessonGrantIntoBox(opts){
+  const {modalCtrl,token,box,slot,loadCatalog,postGrant,postRevoke,onReload,onToast,translate}=opts;
+  if(!box)return Promise.resolve(false);
+  if(!box.dataset)box.dataset={};
+  box.dataset.modalSeq=String(token.seq);
+  box.dataset.courseId=token.courseId;
+  box.dataset.lessonId=token.lessonId;
+  const isStillActive=()=>Boolean(
+    modalCtrl.isCurrent(token)&&box.dataset&&
+    box.dataset.modalSeq===String(token.seq)&&
+    box.dataset.courseId===token.courseId&&
+    box.dataset.lessonId===token.lessonId
+  );
+  return Promise.resolve()
+    .then(()=>loadCatalog())
+    .then(cat=>{
+      if(!isStillActive())return false;
+      const entry=(cat.lessons||[]).find(l=>l.course_id===token.courseId&&l.lesson_id===token.lessonId);
+      const scheduleStale=Boolean(cat.schedule_stale);
+      const scheduleError=Boolean(cat.schedule_error);
+      const slotDrifted=Boolean(slot&&entry&&isLessonEntryDriftedFromSlot(slot,entry));
+      const slotMissing=Boolean(!entry&&scheduleStale);
+      const grantBlocked=scheduleError||slotMissing||slotDrifted;
+      const entryGrant=entry&&entry.handout_grant;
+      const g=slotMissing
+        ?{allowed:false,reason_code:'SCHEDULE_CHANGED_REBUILD_REQUIRED',reason:translate('grant_rebuild_hint')}
+        :slotDrifted
+          ?(entryGrant&&!entryGrant.allowed&&entryGrant.reason_code&&entryGrant.reason_code!=='GRANT_MISSING'
+            ?entryGrant
+            :{allowed:false,reason_code:'SCHEDULE_CHANGED_REBUILD_REQUIRED',reason:translate('grant_rebuild_hint')})
+          :(entryGrant||{allowed:false,reason_code:'GRANT_MISSING',reason:''});
+      const cands=grantBlocked?[]:((entry&&entry.student_candidates)||[]);
+      const dataAttrs=` data-modal-seq="${esc(token.seq)}" data-course-id="${esc(token.courseId)}" data-lesson-id="${esc(token.lessonId)}"`;
+      const staleHtml=scheduleStale?`<div class="grant-warn">${esc(translate('grant_stale_hint'))}</div>`:'';
+      const reasonHtml=(!g.allowed&&g.reason)?`<div class="grant-note">${esc(g.reason)}</div>`:'';
+      const driftHtml=slotDrifted
+        ?`<div class="grant-note" id="grant-live-slot-diff">${esc(translate('grant_live_diff',{date:entry.date||'',period:entry.period?' · '+entry.period:'',title:entry.title||''}))}</div>`
+        :'';
+      box.innerHTML=staleHtml
+        +`<div class="grant-head"><strong>${esc(translate('grant_title'))}</strong><span class="opbadge ${g.allowed?'done':'warning'}">${esc(g.allowed?'OK · '+g.file_rel:g.reason_code)}</span></div>`
+        +`<div class="grant-row">`
+        +(cands.length
+          ?`<select id="grant-file-sel"${dataAttrs}>${cands.map(c=>`<option value="${esc(c.rel)}">${esc(c.name)}</option>`).join('')}</select>`
+            +`<button type="button" id="btn-grant-handout" class="primary"${dataAttrs}>${esc(translate('grant_btn'))}</button>`
+          :'')
+        +(g.allowed?`<button type="button" id="btn-revoke-handout"${dataAttrs}>${esc(translate('grant_revoke'))}</button>`:'')
+        +`</div>${reasonHtml}${driftHtml}`;
+      const gBtn=box.querySelector('#btn-grant-handout');
+      if(gBtn){
+        gBtn.onclick=async ()=>{
+          if(!isStillActive())return;
+          const selEl=box.querySelector('#grant-file-sel');
+          const relPath=selEl?selEl.value:'';
+          gBtn.disabled=true;
+          try{
+            await postGrant({course_id:token.courseId,lesson_id:token.lessonId,rel_path:relPath});
+            if(!isStillActive())return;
+            onToast(translate('saved_toast'));
+            onReload(token.courseId,token.lessonId);
+          }catch(err){
+            if(isStillActive()){onToast(err.message);gBtn.disabled=false;}
+          }
+        };
+      }
+      const rBtn=box.querySelector('#btn-revoke-handout');
+      if(rBtn){
+        rBtn.onclick=async ()=>{
+          if(!isStillActive())return;
+          rBtn.disabled=true;
+          try{
+            await postRevoke({course_id:token.courseId,lesson_id:token.lessonId});
+            if(!isStillActive())return;
+            onToast(translate('saved_toast'));
+            onReload(token.courseId,token.lessonId);
+          }catch(err){
+            if(isStillActive()){onToast(err.message);rBtn.disabled=false;}
+          }
+        };
+      }
+      return true;
+    })
+    .catch(()=>false);
+}
+const lessonModalCtrl=createLessonModalController();
+window.TeachingHubLessonScope={
+  lessonBasePrintKey,
+  lessonPrintKey,
+  findLessonSlot,
+  filterLessonMaterials,
+  filterLessonFeedback,
+  partitionLessonRecords
+};
+window.TeachingHubLessonModal={
+  createLessonModalController,
+  isLessonEntryDriftedFromSlot,
+  loadLessonGrantIntoBox
+};
+
+function calendarOpsMarker(date,course){
+  if(!O||typeof O.print_state!=='object')return '';
+  const rows=scheduleRowsOnDate(date).filter(s=>s&&(s.course_id||s.course)===course&&!calendarNonTeaching(s));
+  const out=[];
+  for(const s of rows){
+    const lk=lessonKind(s), pdfs=printableMaterialsForSlot(s,MB), isSpecial=lk==='quiz'||lk==='exam';
+    if(!isSpecial&&!pdfs.length)continue;
+    const pState=partitionLessonRecords(s,O.feedback,O.print_state).printState||{};
+    let st='', cls='';
+    if(pState.printed===true){st=t('ops_printed');cls='state-printed';}
+    else if(pState.ready===true){st=t('ops_ready');cls='state-printed';}
+    else if(pdfs.length>0){st=t('prep_unprinted');cls='';}
+    else{st=t('prep_needs_file');cls='state-missing';}
+    out.push(`<span class="calopline ${cls}" onclick="event.stopPropagation();setView('ops')" title="${esc([(s.focus||s.title||''),st].filter(Boolean).join(' · '))}">${ICONS.print}<span>${esc(st)}</span></span>`);
+  }
+  return out.join('');
+}
 function weekTag(s){const txt=String(s.focus||'')+' '+String(s.phase||'');if(calendarNonTeaching(s))return /exam/i.test(txt)?'Exam':/holiday|放假/i.test(txt)?'Holiday':'Event';if(/midterm review/i.test(txt))return 'Midterm Review';if(/final review/i.test(txt))return 'Final Review';if(/\bmock\b/i.test(txt))return 'Mock';return /review|repair|clinic|synthesis/i.test(txt)?'Review':'';}
 function calendarPinnedMaterials(s,segs){
   const shown=new Set(segs.map(seg=>materialForSeg(s,seg)?.rel).filter(Boolean));
@@ -1192,10 +1672,15 @@ function calendarPinnedMaterials(s,segs){
   });
 }
 function calendarFeedbackButton(s){
-  return `<button class="calfb" type="button" onclick="event.stopPropagation();openClassicView('operations')" title="${esc(t('fb_btn_title'))}">✎</button>`;
+  const cid=s.course_id||s.course||'', lid=s.lesson_id||'';
+  const saved=partitionLessonRecords(s,O&&O.feedback,O&&O.print_state).currentFeedback.length>0;
+  const lbl=saved?t('fb_cal_view'):t('fb_cal_add');
+  return `<button class="calfb${saved?' saved':''}" type="button" data-course-id="${esc(cid)}" data-lesson-id="${esc(lid)}" onclick="event.stopPropagation();openFeedback(${js(cid)},${js(lid)})" aria-label="${esc(lbl)}" title="${esc(lbl)}">${saved?'✓':'+'}</button>`;
 }
 function feedbackButton(s){
-  return `<button class="fbbtn" type="button" onclick="openClassicView('operations')" title="${esc(t('fb_btn_title'))}">${esc(t('fb_btn_label'))}</button>`;
+  const cid=s.course_id||s.course||'', lid=s.lesson_id||'';
+  const saved=partitionLessonRecords(s,O&&O.feedback,O&&O.print_state).currentFeedback.length>0;
+  return `<button class="fbbtn${saved?' saved':''}" type="button" data-course-id="${esc(cid)}" data-lesson-id="${esc(lid)}" onclick="openFeedback(${js(cid)},${js(lid)})" title="${esc(t('fb_btn_title'))}">${esc(saved?t('fb_btn_saved'):t('fb_btn_label'))}</button>`;
 }
 function calendarLessonGroup(s,c){
   const segs=lessonSegs(s), lk=lessonKind(s);
@@ -1222,16 +1707,6 @@ function calendarCourseCell(date,course,rows){
   if(inactive.length)html+=`<div class="calendar-closure-inline">${calendarClosureMarkup({label:calendarDayEvent(date)?.label||calendarRowClosureLabel(inactive[0])})}</div>`;
   if(!rows.length)html=calendarEmptyCell(date);
   return html+calendarOpsMarker(date,course);
-}
-function lessonPrintKey(slot){
-  if(!slot||typeof slot!=='object')return '';
-  const cid=slot.course_id||slot.course||'';
-  const lid=slot.lesson_id||'';
-  const base='lesson:'+String(cid)+':'+String(lid);
-  if(slot.lesson_id_source==='slot_derived'&&slot.lesson_content_sha256){
-    return base+'#'+String(slot.lesson_content_sha256);
-  }
-  return base;
 }
 function printableMaterialsForSlot(slot,mbMap){
   const map=mbMap||MB;
@@ -1320,7 +1795,7 @@ function renderStickyPrepBar(opts){
       }
     }
   }
-  return `<div id="calendar-preparation" role="region" aria-label="${esc(t('prep_14d'))}"><span class="prep-lead">${ICONS.print}<span>${esc(t('prep_14d'))}</span>${leadCnt}</span><div class="prep-chips">${chipsHtml}</div><div class="prep-acts"><button class="soft" type="button" onclick="openClassicView('operations')">${esc(t('prep_all'))}</button><button type="button" onclick="openClassicView('operations')">${ICONS.qa}<span>QA</span></button></div></div>`;
+  return `<div id="calendar-preparation" role="region" aria-label="${esc(t('prep_14d'))}"><span class="prep-lead">${ICONS.print}<span>${esc(t('prep_14d'))}</span>${leadCnt}</span><div class="prep-chips">${chipsHtml}</div><div class="prep-acts"><button class="soft" type="button" onclick="setView('ops')">${esc(t('prep_all'))}</button><button type="button" data-qa-run onclick="runQualityGate()"${QA_RUNNING?' disabled':''}>${ICONS.qa}<span>QA</span></button></div></div>`;
 }
 function renderCal(){
   const cs=COURSES.map(c=>c.id).filter(c=>F.courses.has(c));
@@ -1381,6 +1856,16 @@ function renderLessonCard(s,showC=false){
     <span class="per">${esc(s.period||'—')}</span>${s.time?`<span class="tm">${esc(s.time)}</span>`:''}${lkBadge}
     <span class="focus">${lessonSegs(s).map(x=>hl(calendarTranslateStatus(x),c)).join(' · ')}</span>
     ${s.unit?`<span class="phase">U${esc(s.unit)}</span>`:''}${projBtn}${feedbackButton(s)}</div>`;
+  const curFbs=partitionLessonRecords(s,O&&O.feedback,O&&O.print_state).currentFeedback;
+  const latestFb=curFbs[0]||null;
+  if(latestFb&&(latestFb.misconception||latestFb.material_action||latestFb.note)){
+    const hasIssue=Boolean(latestFb.material_action&&latestFb.status==='open');
+    h+=`<div class="journal-box${hasIssue?' has-issue':''}">`;
+    if(latestFb.misconception)h+=`<div class="journal-line"><b>${esc(t('fb_journal_actual'))}</b><span>${esc(latestFb.misconception)}</span></div>`;
+    if(latestFb.material_action)h+=`<div class="journal-line"><b>${esc(t('fb_journal_issues'))}</b><span>${esc(latestFb.material_action)}</span></div>`;
+    if(latestFb.note)h+=`<div class="journal-line"><b>${esc(t('fb_journal_note'))}</b><span>${esc(latestFb.note)}</span></div>`;
+    h+='</div>';
+  }
   const all=(s.materials||[]).map(i=>MB[i]).filter(m=>m&&(F.src||(m.ext!=='tex'&&m.status!=='source'))&&(F.arch||m.status!=='archive'));
   const pin=(s.pinned||[]).map(i=>MB[i]).filter(Boolean), pinIds=new Set(pin.map(m=>m.id));
   if(pin.length)h+=`<div class="kindrow"><div class="klabel">${esc(t('pinned'))}</div><div class="files">${pin.map(fileChip).join('')}</div></div>`;
@@ -1396,6 +1881,7 @@ function renderDay(){
     <span class="count">${wkNo>0?'W'+wkNo+' · ':''}${active.length} ${esc(t('lessons_unit'))}</span>
     <div class="daynav"><button type="button" onclick="shiftDay(-1);render()">←</button><input type="date" value="${cur}" onchange="cur=this.value;render()"><button type="button" onclick="shiftDay(1);render()">→</button><button type="button" onclick="cur=todayISO();render()">${esc(t('today_badge'))}</button></div>
   </div><div class="density-seg"><button type="button" class="${dayLayout==='timeline'?'on':''}" onclick="dayLayout='timeline';render()">${esc(t('day_timeline'))}</button><button type="button" class="${dayLayout==='course'?'on':''}" onclick="dayLayout='course';render()">${esc(t('day_course'))}</button></div></div>`;
+  h+=renderOpsForDate(cur);
   const wholeDay=calendarWholeDayClosure(cur);
   if(wholeDay)return h+`<div class="calendar-day-closure${wholeDay.kind==='exam'?' kind-exam':''}" style="border-radius:var(--radius)">${calendarClosureMarkup(wholeDay)}</div>`;
   if(!list.length){
@@ -1959,6 +2445,796 @@ function renderLibrary(){
   return h;
 }
 
+/* ---- Prep & QA View, Print State & Feedback Modals (Step 3/5) ---- */
+function collectOpsPrepItems(schedule,mbMap,printItems,todayIsoStr,courseSet,minDays=0,maxDays=14){
+  const rows=Array.isArray(schedule)?schedule:[];
+  const pMap=printItems&&typeof printItems==='object'?printItems:{};
+  const td=todayIsoStr||todayISO();
+  const startIso=calendarCivilDate(td,minDays);
+  const endIso=calendarCivilDate(td,maxDays);
+  const items=[];
+  for(const s of rows){
+    if(!s||!s.date||s.date<startIso||s.date>endIso)continue;
+    const cid=s.course_id||s.course||'';
+    if(courseSet&&!courseSet.has(cid))continue;
+    if(calendarNonTeaching(s))continue;
+    const lk=lessonKind(s);
+    const pdfs=printableMaterialsForSlot(s,mbMap);
+    const isSpecial=lk==='quiz'||lk==='exam';
+    if(!isSpecial&&!pdfs.length)continue;
+    const part=partitionLessonRecords(s,O&&O.feedback,pMap);
+    const pState=part.printState||{};
+    const printed=pState.printed===true;
+    const ready=pState.ready===true;
+    const daysAway=calendarDaysBetween(td,s.date);
+    const urgency=printed?'done':(daysAway<=2?'critical':daysAway<=5?'warning':pdfs.length?'ready':'warning');
+    const title=(lessonSegs(s)[0]||s.focus||s.title||s.lesson_id||'').trim();
+    items.push({
+      slot:s,
+      scheduleId:s.id,
+      course:cid,
+      lessonId:s.lesson_id||'',
+      lessonIdSource:s.lesson_id_source||'explicit',
+      date:s.date,
+      period:s.period||'',
+      daysAway,
+      urgency,
+      kind:lk,
+      printKey:part.printKey,
+      printed,
+      ready,
+      historyPrintCount:part.historyPrint.length,
+      title,
+      pdfCount:pdfs.length,
+      primaryPdf:pdfs[0]||null
+    });
+  }
+  items.sort((a,b)=>a.date.localeCompare(b.date)||a.course.localeCompare(b.course)||a.lessonId.localeCompare(b.lessonId));
+  return items;
+}
+function opsStatusLabel(item){
+  if(item.printed)return t('ops_printed');
+  if(item.ready)return t('ops_ready');
+  if(item.pdfCount===0)return t('prep_needs_file');
+  if(item.daysAway<=2)return t('ops_urgent');
+  if(item.daysAway<=5)return t('ops_soon');
+  return t('ops_to_print');
+}
+function renderOpsCard(item){
+  const busy=PRINT_PENDING.has(item.printKey);
+  const dis=busy?' disabled':'';
+  const badgeCls=item.printed?'done':item.urgency;
+  const meta=[
+    kindLabel(item.kind==='regular'?'lesson':item.kind),
+    item.pdfCount>0?t('ops_pdf_ready',{count:item.pdfCount}):t('ops_pdf_missing'),
+    item.daysAway===0?t('ops_today_use'):item.daysAway>0?t('ops_days_away',{days:item.daysAway}):'',
+    item.ready&&!item.printed?t('ops_ready'):'',
+    item.lessonId?`${item.lessonId} (${item.lessonIdSource})`:''
+  ].filter(Boolean);
+  let acts='';
+  if(item.primaryPdf){
+    acts+=`<button type="button" class="soft" onclick="openFile(${js(item.primaryPdf.rel)})">${esc(t('ops_open_pdf'))}</button>`;
+  }
+  if(!item.printed){
+    acts+=`<button type="button"${dis} data-op-ready="${esc(item.printKey)}" onclick="setLessonPrintState(${js(item.course)},${js(item.lessonId)},{ready:${!item.ready}})">${esc(item.ready?t('ops_unmark_ready'):t('ops_mark_ready'))}</button>`;
+    acts+=`<button type="button" class="primary"${dis} data-op-print="${esc(item.printKey)}" onclick="setLessonPrintState(${js(item.course)},${js(item.lessonId)},{printed:true,ready:true})">${esc(t('ops_mark_printed'))}</button>`;
+  }else{
+    acts+=`<button type="button"${dis} data-op-reset="${esc(item.printKey)}" onclick="setLessonPrintState(${js(item.course)},${js(item.lessonId)},{printed:false})">${esc(t('ops_reset_print'))}</button>`;
+  }
+  acts+=`<button type="button" onclick="openFeedback(${js(item.course)},${js(item.lessonId)})">${esc(t('ops_open_lesson'))}</button>`;
+  const priorHtml=item.historyPrintCount>0
+    ?`<div class="ops-prior-note">${esc(t('ops_prior_print_note',{count:item.historyPrintCount}))}</div>`
+    :'';
+  return `<div class="opcard ${esc(badgeCls)}" data-print-key="${esc(item.printKey)}" data-course-id="${esc(item.course)}" data-lesson-id="${esc(item.lessonId)}">
+    <div class="optop">
+      <span class="opcourse" style="background:var(--${cssId(item.course)})">${esc(item.course)}</span>
+      <span class="opdate">${esc(item.date)}${item.period?' · '+esc(item.period):''}</span>
+      <span class="opname">${esc(item.title)}</span>
+      <span class="opbadge ${esc(badgeCls)}">${esc(opsStatusLabel(item))}</span>
+    </div>
+    <div class="opmeta">${meta.map(x=>`<span>${esc(x)}</span>`).join('')}</div>
+    ${priorHtml}
+    <div class="opact">${acts}</div>
+  </div>`;
+}
+function renderOpsForDate(dt){
+  if(!D||!O||typeof O.print_state!=='object')return '';
+  const rows=collectOpsPrepItems(D.schedule,MB,O.print_state,dt,F.courses,0,0);
+  return rows.length?`<div class="oplist" style="margin-bottom:12px">${rows.map(renderOpsCard).join('')}</div>`:'';
+}
+function renderQaSummary(reportOpt,runningOpt){
+  const isRunning=runningOpt!==undefined?runningOpt:QA_RUNNING;
+  const rep=reportOpt!==undefined?reportOpt:QA_REPORT;
+  if(isRunning){
+    return `<section class="qa-report status-warn" role="status" data-qa-state="running"><div class="qa-report-head"><h3>${ICONS.qa}<span>${esc(t('ops_qa_running_title'))}</span></h3></div><div class="qa-sub">${esc(t('ops_qa_running_sub'))}</div></section>`;
+  }
+  if(!rep||typeof rep!=='object')return '';
+  const st=rep.status==='fail'?'fail':rep.status==='warn'?'warn':'pass';
+  const stCls=st==='fail'?'status-fail':st==='warn'?'status-warn':'status-pass';
+  const badgeCls=st==='fail'?'critical':st==='warn'?'warning':'done';
+  const stLabel=st==='fail'?t('ops_qa_fail'):st==='warn'?t('ops_qa_warn'):t('ops_qa_pass');
+  const checks=Array.isArray(rep.checks)?rep.checks:[];
+  const blocked=Array.isArray(rep.blocked_workspace_hooks)?rep.blocked_workspace_hooks:[];
+  const warns=Array.isArray(rep.warnings)?rep.warnings:[];
+  const errs=Array.isArray(rep.errors)?rep.errors:[];
+  let h=`<section class="qa-report ${stCls}" role="status" data-qa-state="${esc(st)}">
+    <div class="qa-report-head">
+      <h3>${ICONS.qa}<span>${esc(t('ops_qa_title'))}</span><span class="opbadge ${badgeCls}">${esc(stLabel)}</span></h3>
+      <span class="count">${esc(t('ops_qa_summary',{checks:checks.length,warnings:warns.length,errors:errs.length}))}${rep.timestamp_utc?' · '+esc(String(rep.timestamp_utc).replace('T',' ').slice(0,19)):''}</span>
+    </div>`;
+  if(rep.error)h+=`<div class="qa-err">${esc(String(rep.error))}</div>`;
+  if(blocked.length){
+    h+=`<div class="qa-err" style="background:var(--warn-soft);border-color:var(--warn-bd);color:var(--warn-tx)"><b>${esc(t('ops_qa_blocked_hooks'))}</b> <span class="mono">${esc(blocked.map(b=>b.declared).join(', '))}</span></div>`;
+  }
+  if(checks.length){
+    h+=`<div class="qa-sys-grid" role="list">`+checks.map(c=>{
+      const cCls=c.status==='fail'?'critical':c.status==='warn'?'warning':'done';
+      return `<div class="qa-sys-tile" role="listitem"><div class="st-top"><span class="st-name mono">${esc(c.id)}</span><span class="opbadge ${cCls}">${esc(String(c.status||'').toUpperCase())}</span></div><div class="st-cnt">${esc(c.detail||'')}</div></div>`;
+    }).join('')+`</div>`;
+  }
+  h+=`<div class="qa-note">${esc(t('ops_qa_note'))}</div></section>`;
+  return h;
+}
+function feedbackStatusLabel(st){
+  return st==='addressed'?t('fb_status_addressed'):st==='declined'?t('fb_status_declined'):t('fb_status_open');
+}
+function feedbackStatusBadgeCls(st){
+  return st==='addressed'?'done':st==='declined'?'':'warning';
+}
+function gfCategoryLabel(cat){
+  const map={
+    material_rule:t('gf_cat_material_rule'),
+    content_accuracy:t('gf_cat_content_accuracy'),
+    assessment:t('gf_cat_assessment'),
+    pacing:t('gf_cat_pacing'),
+    workflow:t('gf_cat_workflow'),
+    other:t('gf_cat_other')
+  };
+  return map[cat]||cat||t('gf_cat_other');
+}
+function isPriorSlotFeedback(entry){
+  if(!entry||entry.scope!=='lesson')return false;
+  const slot=findLessonSlot(D?.schedule,entry.course_id,entry.lesson_id);
+  if(!slot)return true;
+  if(slot.lesson_id_source==='slot_derived'){
+    return !slot.lesson_content_sha256||entry.lesson_content_sha256!==slot.lesson_content_sha256;
+  }
+  return false;
+}
+function setOpsFbFilter(next){
+  OPS_FB_FILTER=next==='all'?'all':'open';
+  render();
+}
+function renderOpsFeedbackSection(){
+  const allEntries=(O&&Array.isArray(O.feedback)?O.feedback:[]).filter(e=>e&&F.courses.has(e.course_id));
+  const openEntries=allEntries.filter(e=>(e.status||'open')==='open');
+  const shown=OPS_FB_FILTER==='all'?allEntries:openEntries;
+  const activeCourses=COURSES.filter(c=>F.courses.has(c.id));
+  const courseBtns=activeCourses.map(c=>`<button type="button" class="soft" onclick="openGeneralFeedback(${js(c.id)})">${esc(t('ops_fb_add_course',{course:c.id}))}</button>`).join('');
+  let listHtml='';
+  if(!shown.length){
+    listHtml=`<div class="ops-empty">${esc(t('ops_fb_empty'))}</div>`;
+  }else{
+    listHtml=`<div class="ops-fb-list">`+shown.map(e=>{
+      const st=e.status||'open';
+      const prior=isPriorSlotFeedback(e);
+      const scopeLabel=e.scope==='course'?t('ops_fb_scope_course'):t('ops_fb_scope_lesson');
+      const lines=[];
+      if(e.title)lines.push(e.title);
+      if(e.misconception)lines.push(`${t('fb_journal_actual')}：${e.misconception}`);
+      if(e.material_action)lines.push(`${t('fb_journal_issues')}：${e.material_action}`);
+      if(e.note)lines.push(`${t('fb_journal_note')}：${e.note}`);
+      const acts=st==='open'
+        ?`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'declined')">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'addressed')">${esc(t('fb_mark_addressed'))}</button>`
+        :`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'open')">${esc(t('fb_reopen'))}</button>`;
+      return `<div class="fb-entry" data-fb-id="${esc(e.id)}" data-fb-status="${esc(st)}">
+        <div class="fb-entry-top">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="c-badge" style="background:var(--${cssId(e.course_id)})">${esc(e.course_id)}</span>
+            <span class="k-badge">${esc(scopeLabel)}</span>
+            ${e.category?`<span class="k-badge">${esc(gfCategoryLabel(e.category))}</span>`:''}
+            ${e.priority==='high'?`<span class="gfhigh">${esc(t('gf_pri_high'))}</span>`:''}
+            ${e.lesson_id?`<span class="mono">${esc(e.lesson_id)}</span>`:''}
+            ${prior?`<span class="prior-slot-tag">${esc(t('ops_fb_prior_slot'))}</span>`:''}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="opbadge ${feedbackStatusBadgeCls(st)}">${esc(feedbackStatusLabel(st))}</span>
+            <span>${esc(String(e.updated_at||e.created_at||'').replace('T',' ').slice(0,16))}</span>
+          </div>
+        </div>
+        <div class="fb-entry-body">${esc(lines.join('\n'))}</div>
+        ${e.addressed_by?`<div class="fb-entry-ev">↳ ${esc(e.addressed_by)}</div>`:''}
+        <div class="fb-entry-acts">${acts}</div>
+      </div>`;
+    }).join('')+`</div>`;
+  }
+  return `<section class="ops-section" id="ops-feedback-section">
+    <div class="ops-section-head">
+      <h2>${esc(t('ops_fb_section'))}</h2>
+      <div class="ops-fb-tools">
+        <button type="button" class="${OPS_FB_FILTER==='open'?'on':''}" onclick="setOpsFbFilter('open')">${esc(t('ops_fb_filter_open',{count:openEntries.length}))}</button>
+        <button type="button" class="${OPS_FB_FILTER==='all'?'on':''}" onclick="setOpsFbFilter('all')">${esc(t('ops_fb_filter_all',{count:allEntries.length}))}</button>
+        ${courseBtns}
+      </div>
+    </div>
+    ${listHtml}
+  </section>`;
+}
+function renderOps(){
+  const qaHtml=renderQaSummary();
+  const refreshBtn=`<button type="button" data-operations-refresh onclick="reloadOperations()"${manualOpsRefresh?' disabled':''}>${ICONS.refresh}<span>${esc(manualOpsRefresh?t('ops_refreshing'):t('ops_refresh'))}</span></button>`;
+  const qaBtn=`<button type="button" class="primary" data-qa-run onclick="runQualityGate()"${QA_RUNNING?' disabled':''}>${ICONS.qa}<span>${esc(QA_RUNNING?t('ops_qa_running'):t('ops_run_qa'))}</span></button>`;
+  if(opsStatus==='loading'&&!O)return qaHtml+`<div class="ops-empty">${esc(t('ops_loading'))}</div>`;
+  if(!O||typeof O.print_state!=='object'){
+    return `<div class="ops-head-bar"><div class="ops-kpi-row"></div><div class="ops-head-acts">${refreshBtn}${qaBtn}</div></div>`+qaHtml+`<div class="ops-empty">${esc(t('ops_unavailable'))}${esc(t('prep_unavailable'))}</div>`;
+  }
+  if(!F.courses.size)return `<div class="ops-head-bar"><div class="ops-kpi-row"></div><div class="ops-head-acts">${refreshBtn}${qaBtn}</div></div>`+qaHtml+`<div class="empty">${esc(t('select_course'))}</div>`;
+  const td=todayISO();
+  const rows=collectOpsPrepItems(D?.schedule,MB,O.print_state,td,F.courses,0,14);
+  const later=collectOpsPrepItems(D?.schedule,MB,O.print_state,td,F.courses,15,42);
+  const urgentCnt=rows.filter(r=>!r.printed&&r.daysAway<=2).length;
+  const soonCnt=rows.filter(r=>!r.printed&&r.daysAway>2&&r.daysAway<=5).length;
+  const toPrintCnt=rows.filter(r=>!r.printed&&r.pdfCount>0).length;
+  const printedCnt=rows.filter(r=>r.printed).length;
+  let h=`<div class="ops-head-bar"><div class="ops-kpi-row">
+    <div class="kpi-chip" style="--kpi-c:var(--err)"><span>${esc(t('ops_urgent'))}</span><b>${urgentCnt}</b></div>
+    <div class="kpi-chip" style="--kpi-c:var(--warn)"><span>${esc(t('ops_soon'))}</span><b>${soonCnt}</b></div>
+    <div class="kpi-chip" style="--kpi-c:var(--accent)"><span>${esc(t('ops_to_print'))}</span><b>${toPrintCnt}</b></div>
+    <div class="kpi-chip" style="--kpi-c:var(--ok)"><span>${esc(t('ops_printed'))}</span><b>${printedCnt}</b></div>
+  </div><div class="ops-head-acts">${refreshBtn}${qaBtn}</div></div>${qaHtml}`;
+  h+=rows.length?`<div class="oplist">${rows.map(renderOpsCard).join('')}</div>`:`<div class="ops-empty">${esc(t('ops_empty_14d'))}</div>`;
+  if(later.length){
+    h+=`<details class="fold" style="margin-top:12px"><summary>${esc(t('ops_later_fold',{count:later.length}))}</summary><div class="oplist" style="margin-top:8px">${later.map(renderOpsCard).join('')}</div></details>`;
+  }
+  h+=renderOpsFeedbackSection();
+  return h;
+}
+async function reloadOperations(){
+  if(manualOpsRefresh)return;
+  manualOpsRefresh=true;
+  render();
+  try{
+    const ok=await loadOperations();
+    toast(ok?t('ops_refreshed'):t('ops_refresh_fail'));
+  }finally{
+    manualOpsRefresh=false;
+    render();
+  }
+}
+async function runQualityGate(){
+  if(QA_RUNNING)return;
+  view='ops';
+  if($('#q'))$('#q').value='';
+  $('#q-clear')?.classList.remove('show');
+  openMenu='';filtersOpen=false;
+  QA_RUNNING=true;
+  render();
+  try{
+    const res=await apiPost('/api/qa',{});
+    QA_REPORT=res.qa||null;
+    await loadOperations();
+    const st=QA_REPORT&&QA_REPORT.status;
+    toast(st==='fail'?t('ops_qa_done_fail'):st==='warn'?t('ops_qa_done_warn'):t('ops_qa_done_pass'));
+  }catch(err){
+    QA_REPORT={status:'fail',ok:false,error:err.message,checks:[],warnings:[],errors:[]};
+    toast(t('ops_qa_err')+err.message);
+  }finally{
+    QA_RUNNING=false;
+    render();
+  }
+}
+
+/* ---- Unified Confirm / Revision Evidence Modal (#feedbackaction) ---- */
+let FEEDBACK_ACTION=null;
+function isHubActionOpen(){
+  return Boolean(FEEDBACK_ACTION&&$('#feedbackaction')?.classList.contains('show'));
+}
+function cancelFeedbackAction(runCancelCb=true){
+  const a=FEEDBACK_ACTION;
+  FEEDBACK_ACTION=null;
+  $('#feedbackaction')?.classList.remove('show');
+  if(runCancelCb&&a&&typeof a.onCancel==='function')a.onCancel();
+  if(a?.returnFocus&&a.returnFocus.isConnected!==false)a.returnFocus.focus?.();
+}
+function cancelFeedbackActionFor(owner){
+  if(FEEDBACK_ACTION&&FEEDBACK_ACTION.owner===owner)cancelFeedbackAction(false);
+}
+function showHubAction(opt){
+  if(!opt||(typeof opt.current==='function'&&!opt.current()))return false;
+  FEEDBACK_ACTION={...opt,returnFocus:document.activeElement};
+  const ev=opt.kind==='evidence';
+  const titleEl=$('#feedbackactiontitle'), msgEl=$('#feedbackactionmessage'), fld=$('#feedbackactionfield'), valEl=$('#feedbackactionvalue');
+  if(titleEl)titleEl.textContent=opt.title||'';
+  if(msgEl)msgEl.textContent=opt.message||'';
+  if(fld)fld.hidden=!ev;
+  if(valEl)valEl.value='';
+  const cBtn=$('#feedbackactioncancel'), okBtn=$('#feedbackactionconfirm');
+  if(cBtn)cBtn.textContent=opt.cancelText||t('cancel_btn');
+  if(okBtn)okBtn.textContent=opt.confirmText||t('confirm_btn');
+  $('#feedbackaction')?.classList.add('show');
+  (ev?valEl:cBtn)?.focus?.();
+  return true;
+}
+function feedbackActionKeys(e){
+  if(!isHubActionOpen())return false;
+  if(e.key==='Escape'){e.preventDefault();cancelFeedbackAction(true);}
+  else if(e.key==='Enter'&&!e.isComposing&&e.target===$('#feedbackactionvalue')){e.preventDefault();completeFeedbackAction();}
+  return true;
+}
+function showFeedbackAction(owner,kind,onConfirm){
+  const lesson=owner==='lesson', general=owner==='general', ev=kind==='evidence';
+  const ctx=lesson?fbModalToken:general?GENERAL_FEEDBACK_CONTEXT:{owner:'ops'};
+  const current=()=>lesson?lessonModalCtrl.isCurrent(ctx)&&$('#fbmodal')?.classList.contains('show')&&!FEEDBACK_SAVING
+    :general?generalFeedbackCurrent(ctx)&&!GENERAL_FEEDBACK_SAVING
+    :true;
+  return showHubAction({
+    owner,kind,current,onConfirm,
+    title:ev?t('fb_evidence_title'):t('fb_discard_title'),
+    message:ev?t('fb_evidence_msg'):t('fb_discard_msg'),
+    cancelText:ev?t('cancel_btn'):t('fb_discard_cancel'),
+    confirmText:ev?t('confirm_btn'):t('fb_discard_confirm')
+  });
+}
+async function completeFeedbackAction(){
+  const a=FEEDBACK_ACTION;
+  if(!a)return;
+  const val=String($('#feedbackactionvalue')?.value||'').trim();
+  if(a.kind==='evidence'&&!val){toast(t('fb_evidence_required'));return;}
+  if(typeof a.current==='function'&&!a.current()){cancelFeedbackAction(true);return;}
+  cancelFeedbackAction(false);
+  await a.onConfirm(val);
+}
+
+/* ---- Print State Actions with Reset Confirmation & eae592c Fingerprint Binding ---- */
+function showPrintReset(slot,opts){
+  const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
+  const pKey=lessonPrintKey(slot);
+  const label=[cid,slot.date,slot.focus||slot.title||lid].filter(Boolean).join(' · ');
+  showHubAction({
+    owner:'print-reset',
+    kind:'confirm',
+    title:t('print_reset_title'),
+    message:t('print_reset_msg',{item:label}),
+    confirmText:t('print_reset_confirm'),
+    cancelText:t('print_reset_cancel'),
+    current:()=>!PRINT_PENDING.has(pKey),
+    onCancel:()=>opts&&typeof opts.onCancel==='function'&&opts.onCancel(),
+    onConfirm:()=>setLessonPrintState(cid,lid,{printed:false},{...opts,resetConfirmed:true})
+  });
+}
+async function setLessonPrintState(courseId,lessonId,patch,opts){
+  const slot=findLessonSlot(D?.schedule,courseId,lessonId);
+  if(!slot)return false;
+  const pKey=lessonPrintKey(slot);
+  if(!pKey)return false;
+  if(PRINT_PENDING.has(pKey)){toast(t('print_pending'));return false;}
+  if(patch&&patch.printed===false&&!(opts&&opts.resetConfirmed)){
+    showPrintReset(slot,opts);
+    return false;
+  }
+  const payload={item_key:pKey};
+  if(typeof patch.ready==='boolean')payload.ready=patch.ready;
+  if(typeof patch.printed==='boolean')payload.printed=patch.printed;
+  if(typeof patch.copies==='number')payload.copies=patch.copies;
+  if(typeof patch.note==='string')payload.note=patch.note;
+  PRINT_PENDING.add(pKey);
+  render();
+  try{
+    await apiPost('/api/print-state',payload);
+    await loadOperations();
+    if(fbModalSlot&&(fbModalSlot.course_id||fbModalSlot.course)===courseId&&fbModalSlot.lesson_id===lessonId){
+      renderFeedbackModalDynamic(fbModalSlot);
+    }
+    toast(t('print_saved'));
+    return true;
+  }catch(err){
+    if(opts&&typeof opts.onCancel==='function')opts.onCancel();
+    const msg=String(err&&err.message||err);
+    toast(msg.includes('STALE_SLOT_CONTENT_DRIFT')?t('print_drift_err'):msg);
+    return false;
+  }finally{
+    PRINT_PENDING.delete(pKey);
+    render();
+  }
+}
+
+/* ---- Lesson Feedback Modal (#fbmodal) ---- */
+let fbModalToken=null, fbModalSlot=null, FEEDBACK_INITIAL='', FEEDBACK_SAVING=false;
+function feedbackDraft(){
+  return JSON.stringify({
+    misconception:String($('#fbactual')?.value||''),
+    material_action:String($('#fbissues')?.value||''),
+    note:String($('#fbnote')?.value||'')
+  });
+}
+function feedbackHasUnsaved(){
+  return Boolean($('#fbmodal')?.classList.contains('show')&&FEEDBACK_INITIAL!==feedbackDraft());
+}
+function setFeedbackSaving(saving){
+  FEEDBACK_SAVING=saving;
+  for(const id of ['fbactual','fbissues','fbnote']){const el=$('#'+id);if(el)el.readOnly=saving;}
+  const saveBtn=$('#fbsave');if(saveBtn)saveBtn.disabled=saving;
+  for(const b of ($('#fbcurrent')?.querySelectorAll?.('button')||[]))b.disabled=saving;
+}
+function renderFeedbackModalDynamic(slot){
+  if(!slot)return;
+  const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
+  const part=partitionLessonRecords(slot,O&&O.feedback,O&&O.print_state);
+  const pState=part.printState||{};
+  const printRow=$('#fb-print-row');
+  if(printRow){
+    const busy=PRINT_PENDING.has(part.printKey);
+    const dis=busy?' disabled':'';
+    printRow.innerHTML=`<label class="fb-chk"><input type="checkbox" id="fb-chk-ready"${pState.ready?' checked':''}${dis}> ${esc(t('ops_ready'))}</label>`
+      +`<label class="fb-chk"><input type="checkbox" id="fb-chk-printed"${pState.printed?' checked':''}${dis}> ${esc(t('ops_printed'))}</label>`;
+    const rChk=printRow.querySelector('#fb-chk-ready');
+    if(rChk)rChk.onchange=e=>{
+      const checked=e.target.checked;
+      setLessonPrintState(cid,lid,{ready:checked},{onCancel:()=>{e.target.checked=!checked;}});
+    };
+    const pChk=printRow.querySelector('#fb-chk-printed');
+    if(pChk)pChk.onchange=e=>{
+      const checked=e.target.checked;
+      setLessonPrintState(cid,lid,checked?{printed:true,ready:true}:{printed:false},{onCancel:()=>{e.target.checked=!checked;}});
+    };
+  }
+  const curLabel=$('#fb-current-label');
+  if(curLabel)curLabel.textContent=t('fb_current_heading',{count:part.currentFeedback.length});
+  const curBox=$('#fbcurrent');
+  if(curBox){
+    if(!part.currentFeedback.length){
+      curBox.innerHTML=`<div class="hint" style="margin:0">${esc(t('fb_current_empty'))}</div>`;
+    }else{
+      curBox.innerHTML=part.currentFeedback.map(e=>{
+        const st=e.status||'open';
+        const lines=[];
+        if(e.misconception)lines.push(`${t('fb_journal_actual')}：${e.misconception}`);
+        if(e.material_action)lines.push(`${t('fb_journal_issues')}：${e.material_action}`);
+        if(e.note)lines.push(`${t('fb_journal_note')}：${e.note}`);
+        const acts=st==='open'
+          ?`<button type="button" onclick="setLessonFeedbackEntryStatus(${js(e.id)},'declined')">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft" onclick="setLessonFeedbackEntryStatus(${js(e.id)},'addressed')">${esc(t('fb_mark_addressed'))}</button>`
+          :`<button type="button" onclick="setLessonFeedbackEntryStatus(${js(e.id)},'open')">${esc(t('fb_reopen'))}</button>`;
+        return `<div class="fb-entry" data-fb-id="${esc(e.id)}" data-fb-status="${esc(st)}">
+          <div class="fb-entry-top"><span class="opbadge ${feedbackStatusBadgeCls(st)}">${esc(feedbackStatusLabel(st))}</span><span>${esc(String(e.updated_at||e.created_at||'').replace('T',' ').slice(0,16))}</span></div>
+          <div class="fb-entry-body">${esc(lines.join('\n'))}</div>
+          ${e.addressed_by?`<div class="fb-entry-ev">↳ ${esc(e.addressed_by)}</div>`:''}
+          <div class="fb-entry-acts">${acts}</div>
+        </div>`;
+      }).join('');
+    }
+  }
+  const histFold=$('#modal-history-records');
+  const histCnt=part.historyPrint.length+part.historyFeedback.length;
+  if(histFold){
+    histFold.hidden=histCnt===0;
+    const hSum=$('#modal-history-summary'), hHint=$('#modal-history-hint'), hBody=$('#modal-history-body');
+    if(hSum)hSum.textContent=t('fb_history_summary',{count:histCnt});
+    if(hHint)hHint.textContent=t('fb_history_hint');
+    if(hBody){
+      const itemsHtml=[
+        ...part.historyPrint.map(hp=>`<div class="fb-entry"><div class="fb-entry-top"><span class="mono">${esc(hp.key)}</span><span>${esc(hp.updated_at||'')}</span></div><div style="display:flex;gap:6px;flex-wrap:wrap">${hp.ready?`<span class="k-badge">${esc(t('ops_ready'))}</span>`:''}${hp.printed?`<span class="opbadge done">${esc(t('ops_printed'))}</span>`:''}</div></div>`),
+        ...part.historyFeedback.map(fb=>`<div class="fb-entry"><div class="fb-entry-top"><span class="opbadge ${feedbackStatusBadgeCls(fb.status)}">${esc(feedbackStatusLabel(fb.status))}</span><span>${esc(String(fb.updated_at||fb.created_at||'').replace('T',' ').slice(0,16))}</span></div><div class="fb-entry-body">${esc([fb.misconception,fb.material_action,fb.note].filter(Boolean).join('\n'))}</div></div>`)
+      ];
+      hBody.innerHTML=itemsHtml.join('');
+    }
+  }
+}
+function loadFeedbackGrantBox(slot,token){
+  const grantBox=$('#lesson-grant-box');
+  if(!grantBox||!slot||!token)return;
+  grantBox.innerHTML=`<div class="hint" style="margin:0">${esc(t('grant_title'))}: ${esc(t('grant_loading'))}</div>`;
+  loadLessonGrantIntoBox({
+    modalCtrl:lessonModalCtrl,
+    token,
+    box:grantBox,
+    slot,
+    loadCatalog:()=>apiGet('/api/projection/catalog'),
+    postGrant:payload=>apiPost('/api/projection/grant',payload),
+    postRevoke:payload=>apiPost('/api/projection/revoke',payload),
+    onReload:()=>{if(lessonModalCtrl.isCurrent(token))loadFeedbackGrantBox(slot,token);},
+    onToast:toast,
+    translate:t
+  });
+}
+function openFeedback(courseId,lessonId){
+  hideHoverCard();
+  if($('#fbmodal')?.classList.contains('show')&&!closeFeedback())return false;
+  const slot=findLessonSlot(D?.schedule,courseId,lessonId);
+  if(!slot)return false;
+  const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
+  fbModalToken=lessonModalCtrl.open(cid,lid);
+  fbModalSlot=slot;
+  const subEl=$('#fbsub'), metaEl=$('#fb-id-meta');
+  if(subEl)subEl.textContent=`${slot.date} · ${cid}${slot.period?' '+slot.period:''} · ${slot.focus||slot.title||''}`;
+  if(metaEl)metaEl.textContent=`course_id=${cid} · lesson_id=${lid} (${slot.lesson_id_source||'explicit'})`;
+  const linked=filterLessonMaterials(D?.materials,cid,lid);
+  const mSum=$('#fb-mats-summary'), mBox=$('#fb-materials'), mFold=$('#fb-mats-fold');
+  if(mSum)mSum.textContent=t('fb_materials_fold',{count:linked.length});
+  if(mFold)mFold.open=false;
+  if(mBox){
+    mBox.innerHTML=linked.length
+      ?linked.map(m=>`<div class="fb-mat-row"><div class="fb-mat-copy"><span class="fb-mat-name">${esc(m.name)}</span><span class="fb-mat-rel">${esc(m.rel)}</span></div>${audPillHtml(m.audience,true)}<button type="button" class="soft" onclick="openFile(${js(m.rel)})">${esc(t('open_btn'))}</button></div>`).join('')
+      :`<div class="hint" style="margin:0">${esc(t('fb_materials_empty'))}</div>`;
+  }
+  for(const id of ['fbactual','fbissues','fbnote']){const el=$('#'+id);if(el)el.value='';}
+  FEEDBACK_INITIAL=feedbackDraft();
+  setFeedbackSaving(false);
+  renderFeedbackModalDynamic(slot);
+  const histFold=$('#modal-history-records');if(histFold)histFold.open=false;
+  const modal=$('#fbmodal');
+  if(modal){
+    modal.dataset.modalSeq=String(fbModalToken.seq);
+    modal.dataset.courseId=cid;
+    modal.dataset.lessonId=lid;
+    modal.classList.add('show');
+  }
+  loadFeedbackGrantBox(slot,fbModalToken);
+  return true;
+}
+function closeFeedback(saved=false){
+  if(FEEDBACK_SAVING)return false;
+  if(!saved&&feedbackHasUnsaved()){
+    showFeedbackAction('lesson','discard',()=>closeFeedback(true));
+    return false;
+  }
+  lessonModalCtrl.close();
+  fbModalToken=null;
+  fbModalSlot=null;
+  cancelFeedbackActionFor('lesson');
+  cancelFeedbackActionFor('print-reset');
+  $('#fbmodal')?.classList.remove('show');
+  return true;
+}
+async function saveFeedback(){
+  if(FEEDBACK_SAVING||!fbModalSlot||!fbModalToken)return false;
+  const misconception=String($('#fbactual')?.value||'').trim();
+  const material_action=String($('#fbissues')?.value||'').trim();
+  const note=String($('#fbnote')?.value||'').trim();
+  if(!misconception&&!material_action&&!note){toast(t('fb_need_one'));return false;}
+  const slot=fbModalSlot, token=fbModalToken;
+  const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
+  const payload={course_id:cid,scope:'lesson',lesson_id:lid,status:'open',misconception,material_action,note};
+  if(slot.lesson_id_source==='slot_derived'&&slot.lesson_content_sha256){
+    payload.lesson_content_sha256=slot.lesson_content_sha256;
+  }
+  setFeedbackSaving(true);
+  try{
+    await apiPost('/api/feedback',payload);
+    await loadOperations();
+    if(lessonModalCtrl.isCurrent(token)){
+      for(const id of ['fbactual','fbissues','fbnote']){const el=$('#'+id);if(el)el.value='';}
+      FEEDBACK_INITIAL=feedbackDraft();
+      renderFeedbackModalDynamic(slot);
+    }
+    toast(t('fb_saved'));
+    render();
+    return true;
+  }catch(err){
+    const msg=String(err&&err.message||err);
+    toast(msg.includes('STALE_SLOT_CONTENT_DRIFT')?t('print_drift_err'):msg);
+    return false;
+  }finally{
+    setFeedbackSaving(false);
+  }
+}
+async function setLessonFeedbackEntryStatus(entryId,status,evidencePath=null){
+  if(FEEDBACK_SAVING||!fbModalSlot||!fbModalToken)return false;
+  if(feedbackHasUnsaved()){toast(t('fb_save_draft_first'));return false;}
+  if(status==='addressed'&&evidencePath===null){
+    showFeedbackAction('lesson','evidence',val=>setLessonFeedbackEntryStatus(entryId,status,val));
+    return false;
+  }
+  const slot=fbModalSlot, token=fbModalToken;
+  const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
+  setFeedbackSaving(true);
+  try{
+    await apiPost('/api/feedback',{id:entryId,course_id:cid,scope:'lesson',lesson_id:lid,status,addressed_by:evidencePath});
+    await loadOperations();
+    if(lessonModalCtrl.isCurrent(token))renderFeedbackModalDynamic(slot);
+    toast(t('fb_status_updated'));
+    render();
+    return true;
+  }catch(err){
+    toast(err.message);
+    return false;
+  }finally{
+    setFeedbackSaving(false);
+  }
+}
+async function setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,evidencePath=null){
+  if(status==='addressed'&&evidencePath===null){
+    showFeedbackAction('ops','evidence',val=>setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,val));
+    return false;
+  }
+  try{
+    await apiPost('/api/feedback',{id:entryId,course_id:courseId,scope:scope||'lesson',lesson_id:lessonId||null,status,addressed_by:evidencePath});
+    await loadOperations();
+    toast(t('fb_status_updated'));
+    render();
+    return true;
+  }catch(err){
+    toast(err.message);
+    return false;
+  }
+}
+
+/* ---- Course General Feedback Modal (#gfmodal) ---- */
+let GENERAL_FEEDBACK_CONTEXT=null, GENERAL_FEEDBACK_INITIAL='', GENERAL_FEEDBACK_SAVING=false,
+    generalFeedbackOpenRequest=0, generalFeedbackListRequest=0;
+function generalFeedbackDraft(){
+  return JSON.stringify({
+    category:String($('#gfcategory')?.value||'material_rule'),
+    priority:String($('#gfpriority')?.value||'normal'),
+    title:String($('#gftopic')?.value||''),
+    note:String($('#gfnote')?.value||'')
+  });
+}
+function generalFeedbackCurrent(ctx){
+  return Boolean(ctx&&GENERAL_FEEDBACK_CONTEXT===ctx&&$('#gfmodal')?.classList.contains('show'));
+}
+function generalFeedbackHasUnsaved(){
+  return Boolean($('#gfmodal')?.classList.contains('show')&&GENERAL_FEEDBACK_INITIAL!==generalFeedbackDraft());
+}
+function setGeneralFeedbackSaving(saving){
+  GENERAL_FEEDBACK_SAVING=saving;
+  for(const id of ['gftopic','gfnote']){const el=$('#'+id);if(el)el.readOnly=saving;}
+  for(const id of ['gfcategory','gfpriority']){const el=$('#'+id);if(el)el.disabled=saving;}
+  const sBtn=$('#gfsave'), rBtn=$('#gfrefresh');
+  if(sBtn)sBtn.disabled=saving;
+  if(rBtn)rBtn.disabled=saving;
+  for(const b of ($('#gfexisting')?.querySelectorAll?.('button')||[]))b.disabled=saving;
+}
+function renderGeneralFeedbackList(course,rows){
+  const list=Array.isArray(rows)?rows:[];
+  const open=list.filter(x=>(x.status||'open')==='open');
+  const resolved=list.filter(x=>(x.status||'open')!=='open');
+  const renderCard=x=>{
+    const st=x.status||'open';
+    const body=[x.note,x.misconception,x.material_action].filter(Boolean).join('\n');
+    const acts=st==='open'
+      ?`<button type="button" onclick="setGeneralFeedbackEntryStatus(${js(course)},${js(x.id)},'declined')">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft" onclick="setGeneralFeedbackEntryStatus(${js(course)},${js(x.id)},'addressed')">${esc(t('fb_mark_addressed'))}</button>`
+      :`<button type="button" onclick="setGeneralFeedbackEntryStatus(${js(course)},${js(x.id)},'open')">${esc(t('fb_reopen'))}</button>`;
+    return `<div class="gfitem" data-gf-id="${esc(x.id)}" data-gf-status="${esc(st)}">
+      <div class="gftop">
+        <span>${esc(gfCategoryLabel(x.category))}</span>
+        <span class="${x.priority==='high'?'gfhigh':''}">${esc(x.priority==='high'?t('gf_pri_high'):t('gf_pri_normal'))}</span>
+        <span>${esc(feedbackStatusLabel(st))}</span>
+        <span>${esc(String(x.updated_at||x.created_at||'').replace('T',' ').slice(0,16))}</span>
+      </div>
+      ${x.title?`<b style="font-size:13.5px">${esc(x.title)}</b>`:''}
+      <div class="gftext">${esc(body)}</div>
+      ${x.addressed_by?`<div class="fb-entry-ev">↳ ${esc(x.addressed_by)}</div>`:''}
+      <div class="fb-entry-acts">${acts}</div>
+    </div>`;
+  };
+  let html=open.length
+    ?`<div class="hint" style="margin:0"><b>${esc(t('gf_open_count',{count:open.length}))}</b></div>`+open.map(renderCard).join('')
+    :`<div class="hint" style="margin:0">${esc(t('gf_empty'))}</div>`;
+  if(resolved.length){
+    html+=`<details class="fold"><summary>${esc(t('gf_resolved_fold',{count:resolved.length}))}</summary><div class="gflist" style="margin-top:7px">${resolved.map(renderCard).join('')}</div></details>`;
+  }
+  return html;
+}
+async function openGeneralFeedback(course){
+  const hadMenu=openMenu;openMenu='';filtersOpen=false;if(hadMenu&&D)renderBarOnly();
+  if(GENERAL_FEEDBACK_SAVING){toast(t('gf_saving_wait'));return false;}
+  if($('#gfmodal')?.classList.contains('show')&&!closeGeneralFeedback())return false;
+  const req=++generalFeedbackOpenRequest;
+  let data;
+  try{
+    data=await apiGet('/api/feedback?course_id='+encodeURIComponent(course)+'&scope=course');
+    if(!data||data.ok!==true||!Array.isArray(data.entries))throw new Error('invalid response');
+  }catch(err){
+    if(req===generalFeedbackOpenRequest)toast(t('gf_load_fail')+err.message);
+    return false;
+  }
+  if(req!==generalFeedbackOpenRequest)return false;
+  ++generalFeedbackListRequest;
+  GENERAL_FEEDBACK_CONTEXT={course,req};
+  const gc=$('#gfcourse'), gt=$('#gftitle');
+  if(gc)gc.value=course;
+  if(gt)gt.textContent=t('gf_course_title',{course});
+  if($('#gfcategory'))$('#gfcategory').value='material_rule';
+  if($('#gfpriority'))$('#gfpriority').value='normal';
+  if($('#gftopic'))$('#gftopic').value='';
+  if($('#gfnote'))$('#gfnote').value='';
+  GENERAL_FEEDBACK_INITIAL=generalFeedbackDraft();
+  const box=$('#gfexisting');
+  if(box)box.innerHTML=renderGeneralFeedbackList(course,data.entries);
+  setGeneralFeedbackSaving(false);
+  $('#gfmodal')?.classList.add('show');
+  return true;
+}
+function closeGeneralFeedback(saved=false){
+  if(GENERAL_FEEDBACK_SAVING){toast(t('gf_saving_wait'));return false;}
+  if(!saved&&generalFeedbackHasUnsaved()){
+    showFeedbackAction('general','discard',()=>closeGeneralFeedback(true));
+    return false;
+  }
+  ++generalFeedbackOpenRequest;
+  ++generalFeedbackListRequest;
+  GENERAL_FEEDBACK_CONTEXT=null;
+  cancelFeedbackActionFor('general');
+  $('#gfmodal')?.classList.remove('show');
+  return true;
+}
+async function reloadGeneralFeedbackList(ctx){
+  if(!generalFeedbackCurrent(ctx))return false;
+  const req=++generalFeedbackListRequest;
+  try{
+    const data=await apiGet('/api/feedback?course_id='+encodeURIComponent(ctx.course)+'&scope=course');
+    if(req!==generalFeedbackListRequest||!generalFeedbackCurrent(ctx))return false;
+    const box=$('#gfexisting');
+    if(box)box.innerHTML=renderGeneralFeedbackList(ctx.course,data.entries||[]);
+    return true;
+  }catch(err){
+    if(req===generalFeedbackListRequest&&generalFeedbackCurrent(ctx))toast(t('gf_load_fail')+err.message);
+    return false;
+  }
+}
+async function refreshGeneralFeedback(){
+  if(GENERAL_FEEDBACK_SAVING){toast(t('gf_saving_wait'));return;}
+  if(await reloadGeneralFeedbackList(GENERAL_FEEDBACK_CONTEXT))toast(t('gf_refreshed'));
+}
+async function saveGeneralFeedback(){
+  const ctx=GENERAL_FEEDBACK_CONTEXT;
+  if(!generalFeedbackCurrent(ctx)||GENERAL_FEEDBACK_SAVING)return false;
+  const note=String($('#gfnote')?.value||'').trim();
+  if(!note){toast(t('gf_need_note'));return false;}
+  const payload={
+    course_id:ctx.course,
+    scope:'course',
+    status:'open',
+    category:String($('#gfcategory')?.value||'material_rule'),
+    priority:String($('#gfpriority')?.value||'normal'),
+    title:String($('#gftopic')?.value||'').trim(),
+    note
+  };
+  setGeneralFeedbackSaving(true);
+  let savedOk=false;
+  try{
+    await apiPost('/api/feedback',payload);
+    await loadOperations();
+    savedOk=true;
+  }catch(err){
+    toast(err.message);
+    return false;
+  }finally{
+    setGeneralFeedbackSaving(false);
+  }
+  if(savedOk&&generalFeedbackCurrent(ctx)){
+    closeGeneralFeedback(true);
+    toast(t('gf_saved',{course:ctx.course}));
+  }
+  render();
+  return true;
+}
+async function setGeneralFeedbackEntryStatus(course,entryId,status,evidencePath=null){
+  const ctx=GENERAL_FEEDBACK_CONTEXT;
+  if(!generalFeedbackCurrent(ctx)||ctx.course!==course||GENERAL_FEEDBACK_SAVING)return false;
+  if(status==='addressed'&&evidencePath===null){
+    showFeedbackAction('general','evidence',val=>setGeneralFeedbackEntryStatus(course,entryId,status,val));
+    return false;
+  }
+  setGeneralFeedbackSaving(true);
+  try{
+    await apiPost('/api/feedback',{id:entryId,course_id:course,scope:'course',status,addressed_by:evidencePath});
+    await loadOperations();
+    await reloadGeneralFeedbackList(ctx);
+    toast(t('fb_status_updated'));
+    render();
+    return true;
+  }catch(err){
+    toast(err.message);
+    return false;
+  }finally{
+    setGeneralFeedbackSaving(false);
+  }
+}
+window?.addEventListener?.('beforeunload',e=>{
+  if(feedbackHasUnsaved()||generalFeedbackHasUnsaved()){e.preventDefault();e.returnValue='';}
+});
+
 /* ---- Top Navigation & Right Controls ---- */
 function renderPrimaryNav(){
   const items=[
@@ -2011,7 +3287,16 @@ function renderBar(){
     h+='</div>';
   }
   h+=`<div class="course-seg" role="group" aria-label="${esc(t('course_filter_aria'))}">${COURSES.map(c=>`<button type="button" class="${F.courses.has(c.id)?'on':''}" onclick="tg('c',${js(c.id)})"><span class="cd" style="background:var(--${cssId(c.id)})"></span>${esc(c.id)}</button>`).join('')}</div>`;
-  h+=`<div class="pop-anchor"><button type="button" class="fb-trigger" onclick="openClassicView('operations')" title="${esc(t('fb_btn_title'))}"><span>${esc(t('feedback'))}</span></button></div>`;
+  const courseOpenFb=(O&&Array.isArray(O.feedback)?O.feedback:[]).filter(e=>e&&e.scope==='course'&&(e.status||'open')==='open');
+  const totalGF=courseOpenFb.length;
+  h+=`<div class="pop-anchor"><button id="gf-menu-trigger" type="button" class="fb-trigger${totalGF?' has':''}" onclick="toggleMenu('gf',event)" title="${esc(t('feedback_menu_title'))}"><span>${esc(t('feedback'))}</span>${totalGF?`<span class="nav-cnt warn">${totalGF}</span>`:''}</button>`;
+  if(openMenu==='gf'){
+    h+=`<div class="popover" onclick="event.stopPropagation()"><div class="pop-head"><span>${esc(t('feedback_menu_title'))}</span></div>`+COURSES.map(c=>{
+      const n=courseOpenFb.filter(e=>e.course_id===c.id).length;
+      return `<button type="button" class="pop-item" data-gf-course="${esc(c.id)}" onclick="openGeneralFeedback(${js(c.id)})"><span class="dot" style="background:var(--${cssId(c.id)})"></span><span>${esc(c.name||c.id)}</span>${n?`<span class="pi-badge">${n}</span>`:'<span class="pi-r">0</span>'}</button>`;
+    }).join('')+`</div>`;
+  }
+  h+='</div>';
   h+=`<button id="status" type="button" onclick="checkStale(true)" title="${esc(statusTip)}"><span class="sdot${statusState==='checking'||statusState==='building'?' busy':''}" style="background:${scolor}"></span></button>`;
   h+=`<button id="rebuild" type="button" class="rebuild-btn${statusState==='stale'?' stale':''}${rebuildBusy?' busy':''}" onclick="triggerRebuild()"${rebuildBusy?' disabled':''} title="${esc(t('rebuild_title'))}">${ICONS.refresh}<span>${esc(rebuildBusy?t('rebuilding'):t('rebuild'))}</span></button>`;
   h+=`<button id="lang-toggle" type="button" class="lang-btn" onclick="toggleLang()" title="${esc(t('lang_title'))}">${esc(t('lang_btn'))}</button>`;
@@ -2061,13 +3346,13 @@ function initializeNavigationGeometry(){
 }
 function setView(next){
   hideHoverCard();teacherTookOverPosition();openMenu='';filtersOpen=false;
-  if(next==='ops'){openClassicView('operations');return;}
-  view=['cal','day','recent','book','library'].includes(next)?next:'cal';
+  view=['cal','day','recent','book','library','ops'].includes(next)?next:'cal';
   if($('#q'))$('#q').value='';
   $('#q-clear')?.classList.remove('show');
   sel=view==='recent'?-1:0;
   SEARCH_LIMIT=60;
   render();
+  if(view==='ops'&&!O)loadOperations().then(()=>{if(D)render();});
   if(view==='cal'){calFocus=calendarFocusDate();if(!locateCalendar(true))scrollTo(0,0);}
   else scrollTo(0,0);
 }
@@ -2088,7 +3373,7 @@ function render(){
   $('#hub-primary-nav').innerHTML=renderPrimaryNav();
   $('#bar').innerHTML=renderBar();
   $('#active-filters').innerHTML=renderActiveFilterStrip();
-  $('#view').innerHTML=mode==='search'?renderSearch():mode==='recent'?renderRecent():mode==='book'?renderBook():mode==='library'?renderLibrary():mode==='day'?renderDay():renderCal();
+  $('#view').innerHTML=mode==='search'?renderSearch():mode==='recent'?renderRecent():mode==='book'?renderBook():mode==='library'?renderLibrary():mode==='ops'?renderOps():mode==='day'?renderDay():renderCal();
   observeNavigationGeometry();
 }
 
@@ -2143,6 +3428,7 @@ function applyRawIndex(raw,searchData){
     SEARCH_DATA=searchData;
     SEARCH_INDEX_ERROR='';
   }
+  CAPABILITIES={allow_local_file_actions:Boolean(raw&&raw.capabilities&&raw.capabilities.allow_local_file_actions===true)};
   PROJ=d.preview_projections||{};
 }
 async function loadIndexAndSearchPair(retries=1){
@@ -2169,9 +3455,16 @@ async function loadIndexAndSearchPair(retries=1){
   }
   return {raw,searchData};
 }
+async function apiGet(url){
+  const r=await fetch(url,{cache:'no-store',credentials:'same-origin'});
+  const data=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+  if(!r.ok||data.ok===false)throw new Error(data.error||('HTTP '+r.status));
+  return data;
+}
 async function apiPost(url,payload){
   const r=await fetch(url,{
     method:'POST',
+    credentials:'same-origin',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify(payload||{})
   });
@@ -2180,17 +3473,24 @@ async function apiPost(url,payload){
   return data;
 }
 async function loadOperations(){
+  const seq=++opsRefreshSeq;
   try{
     const r=await fetch('/api/operations',{cache:'no-store',credentials:'same-origin'});
     const data=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+    if(seq!==opsRefreshSeq)return true;
     if(!r.ok||data.ok===false||!data.operations||typeof data.operations!=='object'){
       throw new Error(data.error||('HTTP '+r.status));
     }
     O=data.operations;
+    if(data.qa&&typeof data.qa==='object')QA_REPORT=data.qa;
+    OPS_STALE=Boolean(data.stale);
     opsStatus='ready';
+    return true;
   }catch(_){
+    if(seq!==opsRefreshSeq)return false;
     O=null;
     opsStatus='error';
+    return false;
   }
 }
 async function triggerRebuild(){
@@ -2203,6 +3503,10 @@ async function triggerRebuild(){
       loadOperations()
     ]);
     applyRawIndex(raw,searchData);
+    if(fbModalSlot&&$('#fbmodal')?.classList.contains('show')){
+      const fresh=findLessonSlot(D?.schedule,fbModalSlot.course_id||fbModalSlot.course,fbModalSlot.lesson_id);
+      if(fresh){fbModalSlot=fresh;renderFeedbackModalDynamic(fresh);loadFeedbackGrantBox(fresh,fbModalToken);}
+    }
     rebuildBusy=false;staleAt=Date.now();setStatus('fresh');$('#stale').innerHTML='';
     render();
     toast(t('rebuild_done'));
@@ -2217,21 +3521,32 @@ function parseHomeInitialParams(searchStr){
   const params=new URLSearchParams(raw);
   const v=(params.get('view')||'').trim().toLowerCase();
   const q=(params.get('q')||'').trim();
-  const map={cal:'cal',calendar:'cal',day:'day',recent:'recent',book:'book',booklets:'book',library:'library',materials:'library'};
+  const map={cal:'cal',calendar:'cal',day:'day',recent:'recent',book:'book',booklets:'book',library:'library',materials:'library',ops:'ops',operations:'ops',qa:'ops'};
   return {view:map[v]||'cal',query:q};
 }
 
 window.TeachingHubHome={
   projectionUrlForSlot,
+  lessonBasePrintKey,
   lessonPrintKey,
+  findLessonSlot,
+  filterLessonMaterials,
+  filterLessonFeedback,
+  partitionLessonRecords,
+  createLessonModalController,
+  isLessonEntryDriftedFromSlot,
+  loadLessonGrantIntoBox,
   printableMaterialsForSlot,
   collectUpcomingPrepItems,
+  collectOpsPrepItems,
   calendarHideOrdinaryWeekends,
   calendarDisplayWeek,
   calendarWeekMap,
   renderStickyPrepBar,
   renderDay,
   renderCal,
+  renderOps,
+  renderQaSummary,
   applyRawIndex,
   parseHomeInitialParams,
   runHomeSearch,
@@ -2244,6 +3559,13 @@ window.TeachingHubHome={
   renderRecent,
   renderBook,
   renderLibrary,
+  canUseLocalFileActions,
+  showFileInspector,
+  closeFileInspector,
+  openFeedback,
+  closeFeedback,
+  openGeneralFeedback,
+  closeGeneralFeedback,
   audOK
 };
 
@@ -2292,10 +3614,19 @@ $('#q')?.addEventListener('keydown',e=>{
 });
 function isEditableTarget(e){const el=e.target;return !!el&&(el.matches?.('input,textarea,select')||el.isContentEditable);}
 document.addEventListener('keydown',e=>{
+  if(feedbackActionKeys(e))return;
   if((e.metaKey||e.ctrlKey)&&e.shiftKey&&e.key.toLowerCase()==='r'){e.preventDefault();triggerRebuild();return;}
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#q')?.focus({preventScroll:true});$('#q')?.select();return;}
   if(e.key==='/'&&!isEditableTarget(e)&&document.activeElement!==$('#q')){e.preventDefault();$('#q')?.focus({preventScroll:true});$('#q')?.select();return;}
-  if(e.key==='Escape'){hideHoverCard();if(openMenu){openMenu='';filtersOpen=false;renderBarOnly();return;}if(cur_q()){clearSearch();}return;}
+  if(e.key==='Escape'){
+    hideHoverCard();
+    if(openMenu){openMenu='';filtersOpen=false;renderBarOnly();return;}
+    if($('#file-inspector')?.classList.contains('show')){closeFileInspector();return;}
+    if($('#fbmodal')?.classList.contains('show')){closeFeedback();return;}
+    if($('#gfmodal')?.classList.contains('show')){closeGeneralFeedback();return;}
+    if(cur_q()){clearSearch();}
+    return;
+  }
   if(!['search','recent'].includes(mode)||!results.length||isEditableTarget(e)||e.target.closest?.('button,a,summary'))return;
   if(e.key==='ArrowDown'){e.preventDefault();sel=Math.min(results.length-1,sel+1);SEARCH_LIMIT=Math.max(SEARCH_LIMIT,sel+1);render();document.querySelector('.search-group.sel')?.scrollIntoView?.({block:'nearest'});}
   if(e.key==='ArrowUp'){e.preventDefault();sel=Math.max(0,sel-1);render();document.querySelector('.search-group.sel')?.scrollIntoView?.({block:'nearest'});}

@@ -21,6 +21,10 @@ from teachinghub.paths import (
 
 ALLOWED_FEEDBACK_STATUSES = frozenset({"open", "addressed", "declined"})
 ALLOWED_FEEDBACK_SCOPES = frozenset({"lesson", "course"})
+ALLOWED_FEEDBACK_CATEGORIES = frozenset(
+    {"material_rule", "content_accuracy", "assessment", "pacing", "workflow", "other"}
+)
+ALLOWED_FEEDBACK_PRIORITIES = frozenset({"normal", "high"})
 ALLOWED_PRINT_ITEM_FIELDS = frozenset(
     {"printed", "ready", "copies", "note", "updated_at", "lesson_content_sha256"}
 )
@@ -127,6 +131,28 @@ class OperationsStore:
                     raise OperationsCorruptError(
                         f"feedback entry[{idx}] in {FEEDBACK_REL} has invalid lesson_content_sha256"
                     )
+            if "category" in entry and entry["category"] is not None:
+                if entry["category"] not in ALLOWED_FEEDBACK_CATEGORIES:
+                    raise OperationsCorruptError(
+                        f"feedback entry[{idx}] in {FEEDBACK_REL} has invalid category"
+                    )
+            if "priority" in entry and entry["priority"] is not None:
+                if entry["priority"] not in ALLOWED_FEEDBACK_PRIORITIES:
+                    raise OperationsCorruptError(
+                        f"feedback entry[{idx}] in {FEEDBACK_REL} has invalid priority"
+                    )
+            if "title" in entry and entry["title"] is not None and not isinstance(entry["title"], str):
+                raise OperationsCorruptError(
+                    f"feedback entry[{idx}] in {FEEDBACK_REL} has invalid title"
+                )
+            if (
+                "addressed_by" in entry
+                and entry["addressed_by"] is not None
+                and not isinstance(entry["addressed_by"], str)
+            ):
+                raise OperationsCorruptError(
+                    f"feedback entry[{idx}] in {FEEDBACK_REL} has invalid addressed_by"
+                )
             validated.append(dict(entry))
         return {"schema_version": FEEDBACK_SCHEMA_VERSION, "entries": validated}
 
@@ -247,6 +273,10 @@ class OperationsStore:
         misconception: str = "",
         material_action: str = "",
         note: str = "",
+        category: str | None = None,
+        priority: str | None = None,
+        title: str | None = None,
+        addressed_by: str | None = None,
         lesson_content_sha256: str | None = None,
     ) -> dict[str, Any]:
         if not course_id or not isinstance(course_id, str) or not course_id.strip():
@@ -259,13 +289,33 @@ class OperationsStore:
             raise OperationsError("lesson_id is required when scope == 'lesson'")
         if status not in ALLOWED_FEEDBACK_STATUSES:
             raise OperationsError(f"status must be one of {sorted(ALLOWED_FEEDBACK_STATUSES)}")
+        clean_category: str | None = None
+        if category is not None and str(category).strip():
+            clean_category = str(category).strip()
+            if clean_category not in ALLOWED_FEEDBACK_CATEGORIES:
+                raise OperationsError(f"category must be one of {sorted(ALLOWED_FEEDBACK_CATEGORIES)}")
+        clean_priority: str | None = None
+        if priority is not None and str(priority).strip():
+            clean_priority = str(priority).strip()
+            if clean_priority not in ALLOWED_FEEDBACK_PRIORITIES:
+                raise OperationsError(f"priority must be one of {sorted(ALLOWED_FEEDBACK_PRIORITIES)}")
+        clean_title: str | None = None
+        if title is not None:
+            if not isinstance(title, str):
+                raise OperationsError("title must be a string")
+            clean_title = title.strip()[:200]
+        clean_addressed_by: str | None = None
+        if addressed_by is not None:
+            if not isinstance(addressed_by, str):
+                raise OperationsError("addressed_by must be a string")
+            clean_addressed_by = addressed_by.strip()[:1000]
         if lesson_content_sha256 is not None and (
             not isinstance(lesson_content_sha256, str)
             or not SHA256_HEX_RE.fullmatch(lesson_content_sha256)
         ):
             raise OperationsError("lesson_content_sha256 must be a 64-char lowercase hex string")
-        if not any(str(v or "").strip() for v in (misconception, material_action, note)) and not entry_id:
-            raise OperationsError("at least one of misconception, material_action, or note is required")
+        if not any(str(v or "").strip() for v in (misconception, material_action, note, clean_title)) and not entry_id:
+            raise OperationsError("at least one of misconception, material_action, title, or note is required")
 
         now = _utc_now()
         with self._lock:
@@ -290,6 +340,19 @@ class OperationsStore:
                     target_entry["material_action"] = material_action.strip()
                 if note:
                     target_entry["note"] = note.strip()
+                if clean_category is not None:
+                    target_entry["category"] = clean_category
+                if clean_priority is not None:
+                    target_entry["priority"] = clean_priority
+                if clean_title is not None and clean_title:
+                    target_entry["title"] = clean_title
+                if status == "open":
+                    target_entry.pop("addressed_by", None)
+                elif clean_addressed_by is not None:
+                    if clean_addressed_by:
+                        target_entry["addressed_by"] = clean_addressed_by
+                    else:
+                        target_entry.pop("addressed_by", None)
                 target_entry["updated_at"] = now
                 action = "feedback.update"
             else:
@@ -305,6 +368,14 @@ class OperationsStore:
                     "created_at": now,
                     "updated_at": now,
                 }
+                if clean_category is not None:
+                    target_entry["category"] = clean_category
+                if clean_priority is not None:
+                    target_entry["priority"] = clean_priority
+                if clean_title:
+                    target_entry["title"] = clean_title
+                if clean_addressed_by and status != "open":
+                    target_entry["addressed_by"] = clean_addressed_by
                 if scope == "lesson" and lesson_content_sha256 is not None:
                     target_entry["lesson_content_sha256"] = lesson_content_sha256
                 entries.append(target_entry)
@@ -313,16 +384,16 @@ class OperationsStore:
             self.validate_audit_target()
             write_target = resolve_safe_write_target(self.workspace_root, FEEDBACK_REL)
             atomic_write_json(write_target, data)
-            self.append_audit(
-                action,
-                {
-                    "id": target_entry["id"],
-                    "scope": target_entry["scope"],
-                    "course_id": target_entry["course_id"],
-                    "lesson_id": target_entry["lesson_id"],
-                    "status": target_entry["status"],
-                },
-            )
+            audit_details: dict[str, Any] = {
+                "id": target_entry["id"],
+                "scope": target_entry["scope"],
+                "course_id": target_entry["course_id"],
+                "lesson_id": target_entry["lesson_id"],
+                "status": target_entry["status"],
+            }
+            if target_entry.get("addressed_by"):
+                audit_details["addressed_by"] = target_entry["addressed_by"]
+            self.append_audit(action, audit_details)
             return dict(target_entry)
 
     def get_print_state(self) -> dict[str, Any]:
