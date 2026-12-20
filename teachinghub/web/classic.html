@@ -433,12 +433,23 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     };
   }
 
+  function isPriorSlotFeedback(entry, schedules) {
+    if (!entry || entry.scope !== 'lesson') return false;
+    const slot = findLessonSlot(schedules, entry.course_id, entry.lesson_id);
+    if (!slot) return true;
+    if (slot.lesson_id_source === 'slot_derived') {
+      return !slot.lesson_content_sha256 || entry.lesson_content_sha256 !== slot.lesson_content_sha256;
+    }
+    return Boolean(entry.lesson_content_sha256);
+  }
+
   window.TeachingHubLessonScope = {
     lessonPrintKey,
     findLessonSlot,
     filterLessonMaterials,
     filterLessonFeedback,
-    partitionLessonRecords
+    partitionLessonRecords,
+    isPriorSlotFeedback
   };
 
   function audienceBadge(aud) {
@@ -824,12 +835,13 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
       : '<p class="muted">' + esc(t('calendar.no_materials')) + '</p>';
 
     const fbHtml = fbEntries.map((fb) =>
-      '<div class="row-item">' +
+      '<div class="row-item" data-fb-id="' + esc(fb.id) + '" data-fb-status="' + esc(fb.status) + '">' +
         '<div class="row-main">' +
           '<div><strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
           '<div class="muted">' + esc(fb.note) + '</div>' +
+          (fb.addressed_by ? '<div class="muted mono">↳ ' + esc(fb.addressed_by) + '</div>' : '') +
         '</div>' +
-        '<select data-fb-status="' + esc(fb.id) + '" data-fb-course="' + esc(fb.course_id) + '" data-fb-lesson="' + esc(fb.lesson_id || '') + '">' +
+        '<select data-fb-status="' + esc(fb.id) + '" data-prev-status="' + esc(fb.status) + '" data-fb-course="' + esc(fb.course_id) + '" data-fb-lesson="' + esc(fb.lesson_id || '') + '">' +
           ['open', 'addressed', 'declined'].map((st) =>
             '<option value="' + st + '" ' + (fb.status === st ? 'selected' : '') + '>' + esc(t('operations.status_' + st)) + '</option>'
           ).join('') +
@@ -855,10 +867,11 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
               '</div>'
             ).join('') +
             historyFeedback.map((fb) =>
-              '<div class="row-item">' +
+              '<div class="row-item" data-fb-id="' + esc(fb.id) + '" data-fb-status="' + esc(fb.status) + '" data-prior-readonly="1">' +
                 '<div class="row-main">' +
                   '<div><strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
                   '<div class="muted">' + esc(fb.note || '') + '</div>' +
+                  (fb.addressed_by ? '<div class="muted mono">↳ ' + esc(fb.addressed_by) + '</div>' : '') +
                 '</div>' +
                 '<div style="text-align:right">' +
                   '<span class="pill">' + esc(t('operations.status_' + fb.status)) + '</span>' +
@@ -927,17 +940,28 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     };
     modal.querySelectorAll('select[data-fb-status]').forEach((sel) => {
       sel.onchange = async () => {
+        const prev = sel.dataset.prevStatus || '';
         try {
-          await apiPost('/api/feedback', {
+          const payload = {
             id: sel.dataset.fbStatus,
             course_id: slot.course_id,
             scope: 'lesson',
             lesson_id: slot.lesson_id,
-            status: sel.value
-          });
+            status: sel.value,
+            expected_lesson_id_source: slot.lesson_id_source || 'explicit'
+          };
+          if (slot.lesson_id_source === 'slot_derived') {
+            payload.lesson_content_sha256 = slot.lesson_content_sha256 || null;
+          }
+          await apiPost('/api/feedback', payload);
+          sel.dataset.prevStatus = sel.value;
           await refreshOperations();
           toast(t('common.saved'));
+          if (lessonModalCtrl.isCurrent(modalToken)) {
+            openLessonModal(slot.course_id, slot.lesson_id);
+          }
         } catch (err) {
+          if (prev) sel.value = prev;
           toast(err.message);
         }
       };
@@ -953,10 +977,11 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
           status: 'open',
           misconception: fd.get('misconception') || '',
           material_action: fd.get('material_action') || '',
-          note: fd.get('note') || ''
+          note: fd.get('note') || '',
+          expected_lesson_id_source: slot.lesson_id_source || 'explicit'
         };
-        if (slot.lesson_id_source === 'slot_derived' && slot.lesson_content_sha256) {
-          fbPayload.lesson_content_sha256 = slot.lesson_content_sha256;
+        if (slot.lesson_id_source === 'slot_derived') {
+          fbPayload.lesson_content_sha256 = slot.lesson_content_sha256 || null;
         }
         await apiPost('/api/feedback', fbPayload);
         await refreshOperations();
@@ -1132,24 +1157,44 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
 
   function renderOperations(container) {
     const courses = (state.index && state.index.courses) || [];
+    const schedules = (state.index && state.index.schedules) || [];
     const entries = (state.operations && state.operations.feedback) || [];
     const checks = (state.qa && state.qa.checks) || [];
     const blocked = (state.qa && state.qa.blocked_workspace_hooks) || [];
 
     const fbList = entries.length
-      ? entries.map((fb) =>
-          '<div class="row-item">' +
-            '<div class="row-main">' +
-              '<div><span class="mini-tag">' + esc(fb.course_id) + '</span> <span class="mini-tag">' + esc(t('operations.scope_' + fb.scope)) + '</span> <strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
-              '<div class="muted">' + esc(fb.note) + (fb.lesson_id ? ' · ' + esc(fb.lesson_id) : '') + '</div>' +
-            '</div>' +
-            '<select data-ops-fb="' + esc(fb.id) + '" data-course="' + esc(fb.course_id) + '" data-scope="' + esc(fb.scope) + '" data-lesson="' + esc(fb.lesson_id || '') + '">' +
-              ['open', 'addressed', 'declined'].map((st) =>
-                '<option value="' + st + '" ' + (fb.status === st ? 'selected' : '') + '>' + esc(t('operations.status_' + st)) + '</option>'
-              ).join('') +
-            '</select>' +
-          '</div>'
-        ).join('')
+      ? entries.map((fb) => {
+          const prior = isPriorSlotFeedback(fb, schedules);
+          const slot = (!prior && fb.scope === 'lesson')
+            ? findLessonSlot(schedules, fb.course_id, fb.lesson_id)
+            : null;
+          const lessonSource = slot ? (slot.lesson_id_source || 'explicit') : '';
+          const lessonSha = (slot && slot.lesson_id_source === 'slot_derived')
+            ? (slot.lesson_content_sha256 || '')
+            : '';
+          const evHtml = fb.addressed_by
+            ? '<div class="muted mono">↳ ' + esc(fb.addressed_by) + '</div>'
+            : '';
+          const controlHtml = prior
+            ? '<span class="pill">' + esc(t('operations.status_' + fb.status)) + '</span>'
+            : '<select data-ops-fb="' + esc(fb.id) + '" data-prev-status="' + esc(fb.status) + '" data-course="' + esc(fb.course_id) + '" data-scope="' + esc(fb.scope) + '" data-lesson="' + esc(fb.lesson_id || '') + '" data-lesson-source="' + esc(lessonSource) + '" data-lesson-sha="' + esc(lessonSha) + '">' +
+                ['open', 'addressed', 'declined'].map((st) =>
+                  '<option value="' + st + '" ' + (fb.status === st ? 'selected' : '') + '>' + esc(t('operations.status_' + st)) + '</option>'
+                ).join('') +
+              '</select>';
+          return (
+            '<div class="row-item" data-fb-id="' + esc(fb.id) + '" data-fb-status="' + esc(fb.status) + '"' + (prior ? ' data-prior-readonly="1"' : '') + '>' +
+              '<div class="row-main">' +
+                '<div><span class="mini-tag">' + esc(fb.course_id) + '</span> <span class="mini-tag">' + esc(t('operations.scope_' + fb.scope)) + '</span>' +
+                (prior ? ' <span class="pill warn">' + esc(t('operations.prior_slot_readonly')) + '</span>' : '') +
+                ' <strong>' + esc(fb.misconception || fb.material_action || fb.note) + '</strong></div>' +
+                '<div class="muted">' + esc(fb.note) + (fb.lesson_id ? ' · ' + esc(fb.lesson_id) : '') + '</div>' +
+                evHtml +
+              '</div>' +
+              controlHtml +
+            '</div>'
+          );
+        }).join('')
       : '<p class="muted">—</p>';
 
     const qaList = checks.map((c) => {
@@ -1204,17 +1249,28 @@ main{max-width:var(--max-w);margin:0 auto;padding:18px 20px 60px}
     };
     container.querySelectorAll('select[data-ops-fb]').forEach((sel) => {
       sel.onchange = async () => {
+        const prev = sel.dataset.prevStatus || '';
         try {
-          await apiPost('/api/feedback', {
+          const payload = {
             id: sel.dataset.opsFb,
             course_id: sel.dataset.course,
             scope: sel.dataset.scope,
             lesson_id: sel.dataset.lesson || null,
             status: sel.value
-          });
+          };
+          if (sel.dataset.scope === 'lesson') {
+            payload.expected_lesson_id_source = sel.dataset.lessonSource || 'explicit';
+            if (sel.dataset.lessonSource === 'slot_derived') {
+              payload.lesson_content_sha256 = sel.dataset.lessonSha || null;
+            }
+          }
+          await apiPost('/api/feedback', payload);
+          sel.dataset.prevStatus = sel.value;
           await refreshOperations();
           toast(t('common.saved'));
+          renderView();
         } catch (err) {
+          if (prev) sel.value = prev;
           toast(err.message);
         }
       };

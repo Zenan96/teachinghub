@@ -930,79 +930,74 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 raw_lesson_id = body.get("lesson_id")
                 entry_id = body.get("id")
                 bound_sha: str | None = None
-                check_slot_binding = scope == "lesson" and (
-                    not entry_id
-                    or "lesson_content_sha256" in body
-                    or "expected_lesson_id_source" in body
-                )
-                if check_slot_binding:
+                if scope == "lesson":
                     clean_course = course_id.strip()
                     clean_lesson = str(raw_lesson_id).strip() if raw_lesson_id is not None else ""
-                    if clean_course and clean_lesson:
-                        try:
-                            pair = self.server.snapshot_store.read_pair()
-                        except SnapshotIntegrityError as exc:
-                            self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
-                            return
-                        slot = _find_indexed_slot(pair, clean_course, clean_lesson)
-                        if slot is None:
+                    if not clean_course or not clean_lesson:
+                        raise OperationsError("course_id and lesson_id are required when scope == 'lesson'")
+                    try:
+                        pair = self.server.snapshot_store.read_pair()
+                    except SnapshotIntegrityError as exc:
+                        self._send_json(503, {"ok": False, "retryable": True, "error": str(exc)})
+                        return
+                    slot = _find_indexed_slot(pair, clean_course, clean_lesson)
+                    if slot is None:
+                        self._send_json(
+                            409,
+                            {
+                                "ok": False,
+                                "error": (
+                                    f"UNKNOWN_LESSON: ({clean_course}, {clean_lesson}) "
+                                    "not found in indexed schedule."
+                                ),
+                            },
+                        )
+                        return
+                    expected_src = body.get("expected_lesson_id_source")
+                    if expected_src is not None and slot.get("lesson_id_source") != expected_src:
+                        self._send_json(
+                            409,
+                            {
+                                "ok": False,
+                                "error": (
+                                    "STALE_SLOT_CONTENT_DRIFT: lesson_id_source changed in indexed schedule; "
+                                    "reopen the lesson or rebuild the index."
+                                ),
+                            },
+                        )
+                        return
+                    if slot.get("lesson_id_source") == "slot_derived":
+                        expected_sha = slot.get("lesson_content_sha256")
+                        provided_sha = body.get("lesson_content_sha256")
+                        if not isinstance(provided_sha, str) or provided_sha != expected_sha:
                             self._send_json(
                                 409,
                                 {
                                     "ok": False,
                                     "error": (
-                                        f"UNKNOWN_LESSON: ({clean_course}, {clean_lesson}) "
-                                        "not found in indexed schedule."
-                                    ),
-                                },
-                            )
-                            return
-                        expected_src = body.get("expected_lesson_id_source")
-                        if expected_src is not None and slot.get("lesson_id_source") != expected_src:
-                            self._send_json(
-                                409,
-                                {
-                                    "ok": False,
-                                    "error": (
-                                        "STALE_SLOT_CONTENT_DRIFT: lesson_id_source changed in indexed schedule; "
+                                        "STALE_SLOT_CONTENT_DRIFT: slot_derived lesson feedback "
+                                        "does not match the indexed lesson_content_sha256; "
                                         "reopen the lesson or rebuild the index."
                                     ),
                                 },
                             )
                             return
-                        if slot.get("lesson_id_source") == "slot_derived":
-                            expected_sha = slot.get("lesson_content_sha256")
-                            provided_sha = body.get("lesson_content_sha256")
-                            if not isinstance(provided_sha, str) or provided_sha != expected_sha:
-                                self._send_json(
-                                    409,
-                                    {
-                                        "ok": False,
-                                        "error": (
-                                            "STALE_SLOT_CONTENT_DRIFT: slot_derived lesson feedback "
-                                            "does not match the indexed lesson_content_sha256; "
-                                            "reopen the lesson or rebuild the index."
-                                        ),
-                                    },
-                                )
-                                return
-                            bound_sha = expected_sha
-                        elif (
-                            entry_id
-                            and "lesson_content_sha256" in body
-                            and body.get("lesson_content_sha256") is not None
-                        ):
-                            self._send_json(
-                                409,
-                                {
-                                    "ok": False,
-                                    "error": (
-                                        "STALE_SLOT_CONTENT_DRIFT: lesson slot source changed from slot_derived "
-                                        "to explicit; reopen the lesson or rebuild the index."
-                                    ),
-                                },
-                            )
-                            return
+                        bound_sha = expected_sha
+                    elif (
+                        "lesson_content_sha256" in body
+                        and body.get("lesson_content_sha256") is not None
+                    ):
+                        self._send_json(
+                            409,
+                            {
+                                "ok": False,
+                                "error": (
+                                    "STALE_SLOT_CONTENT_DRIFT: lesson slot source changed from slot_derived "
+                                    "to explicit; reopen the lesson or rebuild the index."
+                                ),
+                            },
+                        )
+                        return
                 entry = self.server.operations.upsert_feedback(
                     course_id=course_id,
                     scope=scope,

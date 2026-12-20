@@ -1115,9 +1115,11 @@ class TestSecurityAndServer(unittest.TestCase):
                     ).encode("utf-8"),
                 )
                 self.assertEqual(c_bf, 200, raw_bf)
+                fb_b_id = json.loads(raw_bf)["entry"]["id"]
 
-                # Updating old feedback A by entry_id still succeeds and preserves sha_a.
-                c_upd, _, raw_upd = _http_request(
+                # Updating old feedback A by entry_id WITHOUT lesson_content_sha256 MUST fail closed (409)
+                # and preserve A's original status and sha_a (strictly read-only historical record).
+                c_upd_old, _, raw_upd_old = _http_request(
                     port,
                     "POST",
                     "/api/feedback",
@@ -1132,17 +1134,40 @@ class TestSecurityAndServer(unittest.TestCase):
                         }
                     ).encode("utf-8"),
                 )
-                self.assertEqual(c_upd, 200, raw_upd)
-                updated_entry = json.loads(raw_upd)["entry"]
-                self.assertEqual(updated_entry["status"], "addressed")
-                self.assertEqual(updated_entry["lesson_content_sha256"], sha_a)
+                self.assertEqual(c_upd_old, 409, raw_upd_old)
+                self.assertIn("STALE_SLOT_CONTENT_DRIFT", raw_upd_old.decode("utf-8"))
 
-                # Verify A and B coexist without overwriting each other.
+                # Updating current feedback B WITH sha_b succeeds and preserves sha_b.
+                c_upd_b, _, raw_upd_b = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "id": fb_b_id,
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": slot_b["lesson_id"],
+                            "lesson_content_sha256": sha_b,
+                            "status": "addressed",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_upd_b, 200, raw_upd_b)
+                updated_b = json.loads(raw_upd_b)["entry"]
+                self.assertEqual(updated_b["status"], "addressed")
+                self.assertEqual(updated_b["lesson_content_sha256"], sha_b)
+
+                # Verify A and B coexist without overwriting each other and historical A stayed untouched.
                 _, _, raw_ops2 = _http_request(port, "GET", "/api/operations")
                 ops2 = json.loads(raw_ops2)["operations"]
                 self.assertTrue(ops2["print_state"][key_a]["printed"])
                 self.assertFalse(ops2["print_state"][key_b]["printed"])
                 self.assertEqual(ops2["print_state"][key_b]["lesson_content_sha256"], sha_b)
+                fb_a_after = next(e for e in ops2["feedback"] if e["id"] == fb_a_id)
+                self.assertEqual(fb_a_after["status"], "open")
+                self.assertEqual(fb_a_after["lesson_content_sha256"], sha_a)
 
                 # Invalid lesson_content_sha256 in ledgers fails closed (409).
                 ps_file = ws / ".teachinghub" / "print_state.json"
@@ -1560,7 +1585,8 @@ class TestSecurityAndServer(unittest.TestCase):
                 sha_b = slot_b["lesson_content_sha256"]
                 self.assertNotEqual(sha_a, sha_b)
 
-                # Stale modal updates (declined, addressed+evidence, reopen) with sha_a, null sha, or even sha_b against old entry -> 409!
+                # Stale modal & omitted-field updates (declined, addressed+evidence, reopen) with sha_a, null sha,
+                # omitted fingerprint fields (Prep & QA / Classic legacy calls), or even sha_b against old entry -> ALL 409!
                 stale_attempts = [
                     {
                         "id": fb_open_id,
@@ -1576,10 +1602,25 @@ class TestSecurityAndServer(unittest.TestCase):
                         "course_id": "CALC1",
                         "scope": "lesson",
                         "lesson_id": lid,
+                        "status": "declined",
+                    },
+                    {
+                        "id": fb_open_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
                         "status": "addressed",
                         "addressed_by": "bad_stale_ev.pdf",
                         "lesson_content_sha256": sha_a,
                         "expected_lesson_id_source": "slot_derived",
+                    },
+                    {
+                        "id": fb_open_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "addressed",
+                        "addressed_by": "bad_omitted_sha_ev.pdf",
                     },
                     {
                         "id": fb_open_id,
@@ -1608,6 +1649,22 @@ class TestSecurityAndServer(unittest.TestCase):
                         "lesson_content_sha256": sha_a,
                         "expected_lesson_id_source": "slot_derived",
                     },
+                    {
+                        "id": fb_addr_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "open",
+                    },
+                    {
+                        "id": fb_addr_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "open",
+                        "lesson_content_sha256": sha_b,
+                        "expected_lesson_id_source": "slot_derived",
+                    },
                 ]
                 for payload in stale_attempts:
                     c_st, _, raw_st = _http_request(
@@ -1615,6 +1672,73 @@ class TestSecurityAndServer(unittest.TestCase):
                     )
                     self.assertEqual(c_st, 409, f"Expected 409 for {payload}, got {c_st}: {raw_st}")
                     self.assertIn("STALE_SLOT_CONTENT_DRIFT", raw_st.decode("utf-8"))
+
+                # Direct OperationsStore update omitting lesson_content_sha256 on a fingerprinted entry also fails closed.
+                from teachinghub.operations import OperationsConflictError
+
+                with self.assertRaises(OperationsConflictError):
+                    server.operations.upsert_feedback(
+                        course_id="CALC1",
+                        scope="lesson",
+                        lesson_id=lid,
+                        entry_id=fb_addr_id,
+                        status="open",
+                        lesson_content_sha256=None,
+                    )
+
+                # Legacy sha-less lesson entry on a slot_derived slot is also historical read-only (409 even with sha_b).
+                fb_ledger_path = ws / ".teachinghub" / "feedback.json"
+                raw_fb_ledger = json.loads(fb_ledger_path.read_text(encoding="utf-8"))
+                raw_fb_ledger["entries"].append(
+                    {
+                        "id": "fb-legacy-nosha",
+                        "scope": "lesson",
+                        "course_id": "CALC1",
+                        "lesson_id": lid,
+                        "status": "open",
+                        "misconception": "Legacy no-sha entry",
+                        "material_action": "",
+                        "note": "",
+                        "created_at": "2026-09-08T00:00:00Z",
+                        "updated_at": "2026-09-08T00:00:00Z",
+                    }
+                )
+                fb_ledger_path.write_text(json.dumps(raw_fb_ledger, indent=2), encoding="utf-8")
+                for legacy_payload in (
+                    {"id": "fb-legacy-nosha", "course_id": "CALC1", "scope": "lesson", "lesson_id": lid, "status": "declined"},
+                    {
+                        "id": "fb-legacy-nosha",
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "declined",
+                        "lesson_content_sha256": sha_b,
+                    },
+                ):
+                    c_leg, _, raw_leg = _http_request(
+                        port, "POST", "/api/feedback", headers=same_origin, body=json.dumps(legacy_payload).encode("utf-8")
+                    )
+                    self.assertEqual(c_leg, 409, raw_leg)
+                    self.assertIn("STALE_SLOT_CONTENT_DRIFT", raw_leg.decode("utf-8"))
+
+                # Deleted / unknown lesson update -> 409 UNKNOWN_LESSON even when sha is omitted.
+                c_del, _, raw_del = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "id": fb_open_id,
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": "CALC1@2099-01-01@P9",
+                            "status": "declined",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_del, 409, raw_del)
+                self.assertIn("UNKNOWN_LESSON", raw_del.decode("utf-8"))
 
                 # Scope mismatch bypass attempt rejected 400.
                 c_scope, _, _ = _http_request(

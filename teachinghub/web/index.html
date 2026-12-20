@@ -923,7 +923,7 @@ const FALLBACK_ZH_UI={
   ops_prior_print_note:'此课位存在 {count} 条调课前历史印制记录（未继承）',
   ops_fb_section:'课程与单课反馈台账', ops_fb_filter_open:'待处理（{count}）', ops_fb_filter_all:'全部（{count}）',
   ops_fb_empty:'当前筛选下暂无反馈记录', ops_fb_scope_lesson:'单课', ops_fb_scope_course:'课程级',
-  ops_fb_prior_slot:'调课前历史', ops_fb_add_course:'+ {course} 总体反馈',
+  ops_fb_prior_slot:'调课前历史（只读）', ops_fb_add_course:'+ {course} 总体反馈',
   print_reset_title:'重置当前印制记录？',
   print_reset_msg:'{item}\n将这份材料的打印状态从「已打印」重置为「未打印」。原操作保留在审计日志中。',
   print_reset_confirm:'重置为未打印', print_reset_cancel:'保留当前记录',
@@ -946,7 +946,7 @@ const FALLBACK_ZH_UI={
   fb_evidence_label:'修订证据路径 / 说明', fb_evidence_ph:'例如：courses/Calculus_I/worksheets/U1_v2.pdf 或修订说明',
   fb_evidence_required:'请填写修订证据',
   fb_history_summary:'此课位调课前的历史记录（只读，{count} 条）',
-  fb_history_hint:'以下记录属于该课位调课前的版本或缺少内容指纹，不会自动继承给当前课次；如需修改反馈状态，请在「准备 & QA」页操作。',
+  fb_history_hint:'以下记录属于该课位调课前的版本或缺少内容指纹，不会自动继承给当前课次，且仅作只读历史留档，不可修改状态或修订证据。',
   fb_journal_actual:'实际/误区', fb_journal_issues:'材料/动作', fb_journal_note:'备注', fb_hc_logged:'已记记录：',
   grant_title:'学生讲义投屏授权', grant_loading:'加载中…', grant_btn:'确认授权学生讲义', grant_revoke:'撤销授权',
   grant_stale_hint:'课表文件已变更，请先重建索引并重新授权受影响的讲义。',
@@ -2614,7 +2614,7 @@ function isPriorSlotFeedback(entry){
   if(slot.lesson_id_source==='slot_derived'){
     return !slot.lesson_content_sha256||entry.lesson_content_sha256!==slot.lesson_content_sha256;
   }
-  return false;
+  return Boolean(entry.lesson_content_sha256);
 }
 function setOpsFbFilter(next){
   OPS_FB_FILTER=next==='all'?'all':'open';
@@ -2640,11 +2640,14 @@ function renderOpsFeedbackSection(){
       if(e.material_action)lines.push(`${t('fb_journal_issues')}：${e.material_action}`);
       if(e.note)lines.push(`${t('fb_journal_note')}：${e.note}`);
       const slotForEntry=e.scope==='lesson'?findLessonSlot(D?.schedule,e.course_id,e.lesson_id):null;
+      const expectedSrc=(!prior&&slotForEntry)?(slotForEntry.lesson_id_source||'explicit'):'';
       const expectedSha=(!prior&&slotForEntry&&slotForEntry.lesson_id_source==='slot_derived')?(slotForEntry.lesson_content_sha256||''):'';
-      const acts=st==='open'
-        ?`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'declined',null,${js(expectedSha)})">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'addressed',null,${js(expectedSha)})">${esc(t('fb_mark_addressed'))}</button>`
-        :`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'open',null,${js(expectedSha)})">${esc(t('fb_reopen'))}</button>`;
-      return `<div class="fb-entry" data-fb-id="${esc(e.id)}" data-fb-status="${esc(st)}">
+      const acts=prior
+        ?''
+        :(st==='open'
+          ?`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'declined',null,${js(expectedSha)},${js(expectedSrc)})">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'addressed',null,${js(expectedSha)},${js(expectedSrc)})">${esc(t('fb_mark_addressed'))}</button>`
+          :`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'open',null,${js(expectedSha)},${js(expectedSrc)})">${esc(t('fb_reopen'))}</button>`);
+      return `<div class="fb-entry" data-fb-id="${esc(e.id)}" data-fb-status="${esc(st)}"${prior?' data-prior-readonly="1"':''}>
         <div class="fb-entry-top">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span class="c-badge" style="background:var(--${cssId(e.course_id)})">${esc(e.course_id)}</span>
@@ -2661,7 +2664,7 @@ function renderOpsFeedbackSection(){
         </div>
         <div class="fb-entry-body">${esc(lines.join('\n'))}</div>
         ${e.addressed_by?`<div class="fb-entry-ev">↳ ${esc(e.addressed_by)}</div>`:''}
-        <div class="fb-entry-acts">${acts}</div>
+        ${acts?`<div class="fb-entry-acts">${acts}</div>`:''}
       </div>`;
     }).join('')+`</div>`;
   }
@@ -3019,7 +3022,7 @@ function renderFeedbackModalDynamic(slot){
     if(hBody){
       const itemsHtml=[
         ...part.historyPrint.map(hp=>`<div class="fb-entry"><div class="fb-entry-top"><span class="mono">${esc(hp.key)}</span><span>${esc(hp.updated_at||'')}</span></div><div style="display:flex;gap:6px;flex-wrap:wrap">${hp.ready?`<span class="k-badge">${esc(t('ops_ready'))}</span>`:''}${hp.printed?`<span class="opbadge done">${esc(t('ops_printed'))}</span>`:''}</div></div>`),
-        ...part.historyFeedback.map(fb=>`<div class="fb-entry"><div class="fb-entry-top"><span class="opbadge ${feedbackStatusBadgeCls(fb.status)}">${esc(feedbackStatusLabel(fb.status))}</span><span>${esc(String(fb.updated_at||fb.created_at||'').replace('T',' ').slice(0,16))}</span></div><div class="fb-entry-body">${esc([fb.misconception,fb.material_action,fb.note].filter(Boolean).join('\n'))}</div></div>`)
+        ...part.historyFeedback.map(fb=>`<div class="fb-entry" data-fb-id="${esc(fb.id)}" data-prior-readonly="1"><div class="fb-entry-top"><span class="opbadge ${feedbackStatusBadgeCls(fb.status)}">${esc(feedbackStatusLabel(fb.status))}</span><span>${esc(String(fb.updated_at||fb.created_at||'').replace('T',' ').slice(0,16))}</span></div><div class="fb-entry-body">${esc([fb.misconception,fb.material_action,fb.note].filter(Boolean).join('\n'))}</div>${fb.addressed_by?`<div class="fb-entry-ev">↳ ${esc(fb.addressed_by)}</div>`:''}</div>`)
       ];
       hBody.innerHTML=itemsHtml.join('');
     }
@@ -3187,14 +3190,15 @@ async function setLessonFeedbackEntryStatus(entryId,status,evidencePath=null){
     setFeedbackSaving(false);
   }
 }
-async function setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,evidencePath=null,expectedSha=''){
+async function setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,evidencePath=null,expectedSha='',expectedSrc=''){
   if(status==='addressed'&&evidencePath===null){
-    showFeedbackAction('ops','evidence',val=>setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,val,expectedSha));
+    showFeedbackAction('ops','evidence',val=>setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,val,expectedSha,expectedSrc));
     return false;
   }
   const payload={id:entryId,course_id:courseId,scope:scope||'lesson',lesson_id:lessonId||null,status,addressed_by:evidencePath};
-  if((scope||'lesson')==='lesson'&&expectedSha){
-    payload.lesson_content_sha256=expectedSha;
+  if((scope||'lesson')==='lesson'){
+    if(expectedSrc)payload.expected_lesson_id_source=expectedSrc;
+    if(expectedSha)payload.lesson_content_sha256=expectedSha;
   }
   try{
     await apiPost('/api/feedback',payload);
@@ -3204,7 +3208,8 @@ async function setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,evide
     return true;
   }catch(err){
     const msg=String(err&&err.message||err);
-    toast(msg.includes('STALE_SLOT_CONTENT_DRIFT')?t('print_drift_err'):msg);
+    const isDrift=msg.includes('STALE_SLOT_CONTENT_DRIFT')||msg.includes('UNKNOWN_LESSON');
+    toast(isDrift?t('print_drift_err'):msg);
     return false;
   }
 }
@@ -3704,6 +3709,8 @@ window.TeachingHubHome={
   renderDay,
   renderCal,
   renderOps,
+  renderOpsFeedbackSection,
+  isPriorSlotFeedback,
   renderQaSummary,
   applyRawIndex,
   parseHomeInitialParams,

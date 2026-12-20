@@ -2363,7 +2363,7 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
     assert.equal(byId1[contAddrFb.id].status, 'addressed');
     assert.equal(byId1[contAddrFb.id].addressed_by, 'orig_continuity_evidence.pdf');
 
-    // Test 2 & 3 (simulate stale second window clicking Address+Evidence on open entry and Reopen on addressed entry):
+    // Test 2 & 3: both stale-sha calls AND omitted-field calls (Decline / Address+Evidence / Reopen) must return 409 and preserve history!
     for (const staleReq of [
       {
         id: contOpenFb.id,
@@ -2376,6 +2376,21 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
         expected_lesson_id_source: 'slot_derived'
       },
       {
+        id: contOpenFb.id,
+        course_id: 'CALC1',
+        scope: 'lesson',
+        lesson_id: derivedLessonId,
+        status: 'declined'
+      },
+      {
+        id: contOpenFb.id,
+        course_id: 'CALC1',
+        scope: 'lesson',
+        lesson_id: derivedLessonId,
+        status: 'addressed',
+        addressed_by: 'omitted_sha_bad_evidence.pdf'
+      },
+      {
         id: contAddrFb.id,
         course_id: 'CALC1',
         scope: 'lesson',
@@ -2384,6 +2399,13 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
         addressed_by: null,
         lesson_content_sha256: contAddrFb.lesson_content_sha256,
         expected_lesson_id_source: 'slot_derived'
+      },
+      {
+        id: contAddrFb.id,
+        course_id: 'CALC1',
+        scope: 'lesson',
+        lesson_id: derivedLessonId,
+        status: 'open'
       }
     ]) {
       const r = await fetch(`${baseUrl}/api/feedback`, {
@@ -2391,7 +2413,7 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
         headers: sameOrigin,
         body: JSON.stringify(staleReq)
       });
-      assert.equal(r.status, 409);
+      assert.equal(r.status, 409, `Expected 409 for stale/omitted request ${JSON.stringify(staleReq)}, got ${r.status}`);
     }
     const opsAfterAllStale = await (await fetch(`${baseUrl}/api/operations`)).json();
     const byId2 = Object.fromEntries(opsAfterAllStale.operations.feedback.map((e) => [e.id, e]));
@@ -2400,16 +2422,62 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
     assert.equal(byId2[contAddrFb.id].status, 'addressed');
     assert.equal(byId2[contAddrFb.id].addressed_by, 'orig_continuity_evidence.pdf');
 
-    // Close locked modal, reload -> new Derivatives lesson & course-level feedback still update cleanly!
+    // Close locked modal, reload -> check new UI Ops & QA renders prior-slot feedback strictly read-only!
     await chrome.client.evaluate(`document.getElementById('fbcancel')?.click()`);
     await waitUntil(`!document.getElementById('fbmodal')?.classList.contains('show')`);
     await navigateAndWait(chrome.client, `${baseUrl}/?view=ops`);
     await waitUntil(`(document.querySelector('.opcard[data-lesson-id="${derivedLessonId}"]')?.textContent || '').includes('Derivatives')`);
+
+    // Switch #ops-feedback-section to "全部" so both open and addressed historical Continuity records are visible.
+    await chrome.client.evaluate(`(() => {
+      const btns = Array.from(document.querySelectorAll('#ops-feedback-section .ops-fb-tools button'));
+      const allBtn = btns.find((b) => (b.textContent || '').includes('全部'));
+      allBtn?.click();
+    })()`);
+    await waitUntil(`Boolean(document.querySelector('#ops-feedback-section .fb-entry[data-fb-id="${contAddrFb.id}"]'))`);
+    const newUiOpsReadonly = await chrome.client.evaluate(`(() => {
+      const inspect = (id) => {
+        const el = document.querySelector('#ops-feedback-section .fb-entry[data-fb-id="' + id + '"]');
+        return el ? {
+          priorReadonly: el.getAttribute('data-prior-readonly'),
+          buttonCount: el.querySelectorAll('button').length,
+          text: el.textContent || ''
+        } : null;
+      };
+      return {
+        contOpen: inspect(${JSON.stringify(contOpenFb.id)}),
+        contAddr: inspect(${JSON.stringify(contAddrFb.id)}),
+        courseFb: inspect(${JSON.stringify(courseFbId)})
+      };
+    })()`);
+    assert.equal(newUiOpsReadonly.contOpen?.priorReadonly, '1');
+    assert.equal(newUiOpsReadonly.contOpen?.buttonCount, 0, 'New UI Prep & QA must render prior-slot open feedback read-only with 0 buttons');
+    assert.ok(newUiOpsReadonly.contOpen?.text.includes('调课前历史（只读）'));
+    assert.equal(newUiOpsReadonly.contAddr?.priorReadonly, '1');
+    assert.equal(newUiOpsReadonly.contAddr?.buttonCount, 0, 'New UI Prep & QA must render prior-slot addressed feedback read-only with 0 buttons');
+    assert.ok(newUiOpsReadonly.contAddr?.text.includes('orig_continuity_evidence.pdf'));
+    assert.equal(newUiOpsReadonly.courseFb?.priorReadonly, null);
+    assert.ok(newUiOpsReadonly.courseFb?.buttonCount > 0, 'Course-level feedback must remain editable in Prep & QA');
+
+    // Open new Derivatives lesson modal: verify #modal-history-records preserves evidence read-only, and new Derivatives feedback updates cleanly!
     await chrome.client.evaluate(`(() => {
       const btns = Array.from(document.querySelectorAll('.opcard[data-lesson-id="${derivedLessonId}"] .opact button'));
       btns[btns.length - 1]?.click();
     })()`);
     await waitUntil(`document.getElementById('fbmodal')?.classList.contains('show')`);
+    const newUiModalHistory = await chrome.client.evaluate(`(() => {
+      const box = document.getElementById('modal-history-records');
+      if (box) box.open = true;
+      return {
+        hidden: Boolean(box?.hidden),
+        buttonCount: box ? box.querySelectorAll('button,select').length : -1,
+        text: box?.textContent || ''
+      };
+    })()`);
+    assert.equal(newUiModalHistory.hidden, false);
+    assert.equal(newUiModalHistory.buttonCount, 0);
+    assert.ok(newUiModalHistory.text.includes('orig_continuity_evidence.pdf'));
+
     await chrome.client.evaluate(`(() => {
       document.getElementById('fbactual').value = 'Derivatives current feedback';
       document.getElementById('fbsave')?.click();
@@ -2425,6 +2493,12 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
     await chrome.client.evaluate(`document.getElementById('fbcancel')?.click()`);
     await waitUntil(`!document.getElementById('fbmodal')?.classList.contains('show')`);
 
+    const opsWithDeriv = await (await fetch(`${baseUrl}/api/operations`)).json();
+    const derivFb = opsWithDeriv.operations.feedback.find(
+      (e) => e.scope === 'lesson' && e.misconception === 'Derivatives current feedback'
+    );
+    assert.ok(derivFb && derivFb.status === 'addressed' && derivFb.addressed_by === 'deriv_v2.pdf');
+
     // Course-level feedback updates cleanly via #gfmodal!
     await chrome.client.evaluate(`document.getElementById('gf-menu-trigger')?.click()`);
     await waitUntil(`Boolean(document.querySelector('.popover [data-gf-course="CALC1"]'))`);
@@ -2437,6 +2511,102 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
       document.getElementById('feedbackactionconfirm')?.click();
     })()`);
     await waitUntil(`(document.getElementById('gfexisting')?.textContent || '').includes('course_rule_ev')`);
+
+    // === R3 Classic UI (/classic): prior-slot historical feedback is strictly read-only in Operations AND Lesson Modal;
+    //     current Derivatives lesson & course feedback still update normally via Classic! ===
+    await navigateAndWait(chrome.client, `${baseUrl}/classic`);
+    await waitUntil(`Boolean(document.getElementById('nav-operations'))`);
+    await chrome.client.evaluate(`document.getElementById('nav-operations')?.click()`);
+    await waitUntil(`Boolean(document.querySelector('.row-item[data-fb-id="${contAddrFb.id}"]'))`);
+
+    const classicOpsState = await chrome.client.evaluate(`(() => {
+      const inspect = (id) => {
+        const el = document.querySelector('.row-item[data-fb-id="' + id + '"]');
+        const sel = el ? el.querySelector('select[data-ops-fb]') : null;
+        return el ? {
+          priorReadonly: el.getAttribute('data-prior-readonly'),
+          selectCount: el.querySelectorAll('select').length,
+          selectValue: sel ? sel.value : null,
+          text: el.textContent || ''
+        } : null;
+      };
+      return {
+        contOpen: inspect(${JSON.stringify(contOpenFb.id)}),
+        contAddr: inspect(${JSON.stringify(contAddrFb.id)}),
+        deriv: inspect(${JSON.stringify(derivFb.id)}),
+        course: inspect(${JSON.stringify(courseFbId)})
+      };
+    })()`);
+    assert.equal(classicOpsState.contOpen?.priorReadonly, '1');
+    assert.equal(classicOpsState.contOpen?.selectCount, 0, 'Classic Operations must render prior-slot open feedback strictly read-only with 0 selects');
+    assert.ok(classicOpsState.contOpen?.text.includes('调课前历史（只读）'));
+    assert.equal(classicOpsState.contAddr?.priorReadonly, '1');
+    assert.equal(classicOpsState.contAddr?.selectCount, 0, 'Classic Operations must render prior-slot addressed feedback strictly read-only with 0 selects');
+    assert.ok(classicOpsState.contAddr?.text.includes('orig_continuity_evidence.pdf'));
+    assert.equal(classicOpsState.deriv?.priorReadonly, null);
+    assert.equal(classicOpsState.deriv?.selectCount, 1, 'Current Derivatives lesson feedback must stay editable in Classic');
+    assert.equal(classicOpsState.course?.priorReadonly, null);
+    assert.equal(classicOpsState.course?.selectCount, 1, 'Course-level feedback must stay editable in Classic');
+
+    // Update current Derivatives feedback & course-level feedback from Classic Operations (proving Classic still works cleanly with fingerprint).
+    await chrome.client.evaluate(`(() => {
+      const sel = document.querySelector('select[data-ops-fb="${derivFb.id}"]');
+      if (sel) {
+        sel.value = 'declined';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    })()`);
+    await waitUntil(`document.querySelector('.row-item[data-fb-id="${derivFb.id}"]')?.getAttribute('data-fb-status') === 'declined'`);
+    await chrome.client.evaluate(`(() => {
+      const sel = document.querySelector('select[data-ops-fb="${courseFbId}"]');
+      if (sel) {
+        sel.value = 'open';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    })()`);
+    await waitUntil(`document.querySelector('.row-item[data-fb-id="${courseFbId}"]')?.getAttribute('data-fb-status') === 'open'`);
+
+    // Check Classic Calendar lesson modal #modal-history-records preserves evidence read-only with 0 selects,
+    // and current Derivatives feedback status <select data-fb-status> also works with fingerprint metadata.
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('nav-calendar')?.click();
+      for (let i = 0; i < 2; i++) {
+        if (document.querySelector('.lesson-card[data-lesson-id="${derivedLessonId}"]')) break;
+        document.getElementById('cal-next')?.click();
+      }
+    })()`);
+    await waitUntil(`Boolean(document.querySelector('.lesson-card[data-lesson-id="${derivedLessonId}"]'))`);
+    await chrome.client.evaluate(`document.querySelector('.lesson-card[data-lesson-id="${derivedLessonId}"]')?.click()`);
+    await waitUntil(`Boolean(document.getElementById('modal-history-records'))`);
+    const classicModalHistory = await chrome.client.evaluate(`(() => {
+      const box = document.getElementById('modal-history-records');
+      if (box) box.open = true;
+      return {
+        selectCount: box ? box.querySelectorAll('select,button').length : -1,
+        text: box?.textContent || ''
+      };
+    })()`);
+    assert.equal(classicModalHistory.selectCount, 0);
+    assert.ok(classicModalHistory.text.includes('orig_continuity_evidence.pdf'));
+
+    await chrome.client.evaluate(`(() => {
+      const sel = document.querySelector('select[data-fb-status="${derivFb.id}"]');
+      if (sel) {
+        sel.value = 'addressed';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    })()`);
+    await waitUntil(`document.querySelector('#modal-body .row-item[data-fb-id="${derivFb.id}"]')?.getAttribute('data-fb-status') === 'addressed'`);
+
+    // Final backend ledger check: historical Continuity entries & evidence remained 100% untouched across both new UI and Classic!
+    const opsFinal = await (await fetch(`${baseUrl}/api/operations`)).json();
+    const byIdFinal = Object.fromEntries(opsFinal.operations.feedback.map((e) => [e.id, e]));
+    assert.equal(byIdFinal[contOpenFb.id].status, 'open');
+    assert.equal(byIdFinal[contOpenFb.id].addressed_by, undefined);
+    assert.equal(byIdFinal[contAddrFb.id].status, 'addressed');
+    assert.equal(byIdFinal[contAddrFb.id].addressed_by, 'orig_continuity_evidence.pdf');
+    assert.equal(byIdFinal[derivFb.id].status, 'addressed');
+    assert.equal(byIdFinal[courseFbId].status, 'open');
 
     const unexpectedErrors = pageErrors.filter((raw) => {
       try {
@@ -2454,7 +2624,7 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
       }
     });
     assert.equal(pageErrors.length - unexpectedErrors.length, 1, 'Expected exactly 1 intentional 409 Conflict network log from stale modal Decline test');
-    assert.deepEqual(unexpectedErrors, [], `Expected 0 unexpected errors in Step 3 R2 E2E, got: ${unexpectedErrors.join('; ')}`);
+    assert.deepEqual(unexpectedErrors, [], `Expected 0 unexpected errors in Step 3 R3 E2E, got: ${unexpectedErrors.join('; ')}`);
   });
 });
 }

@@ -339,11 +339,11 @@ class OperationsStore:
                     raise OperationsError("feedback entry scope mismatch")
                 if target_entry.get("scope") == "lesson" and clean_lesson and target_entry.get("lesson_id") != clean_lesson:
                     raise OperationsError("feedback entry lesson_id mismatch")
-                if target_entry.get("scope") == "lesson" and lesson_content_sha256 is not None:
+                if target_entry.get("scope") == "lesson":
                     if target_entry.get("lesson_content_sha256") != lesson_content_sha256:
                         raise OperationsConflictError(
                             "STALE_SLOT_CONTENT_DRIFT: feedback entry belongs to a prior slot version "
-                            "and cannot be updated as current lesson feedback."
+                            "and is read-only historical data."
                         )
                 target_entry["status"] = status
                 if misconception:

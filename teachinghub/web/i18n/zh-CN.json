@@ -50,7 +50,7 @@
     "grant_rebuild_hint": "现行课表中该课次已移动或删除，请先重建索引后再授权。",
     "live_slot_changed_detail": "磁盘现行课表已变更为：{date}{period} · {title}。请先重建索引同步课次后再授权讲义。",
     "history_records": "此课位调课前的历史记录（只读）",
-    "history_records_hint": "以下记录属于该课位调课前的版本或缺少内容指纹，不会自动继承给当前课次；如需修改反馈状态，请在「备课与 QA」页操作。",
+    "history_records_hint": "以下记录属于该课位调课前的版本或缺少内容指纹，不会自动继承给当前课次，且仅作只读历史留档，不可修改状态或修订证据。",
     "weekdays": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
   },
   "search": {
@@ -86,6 +86,7 @@
     "note": "备注",
     "submit": "保存记录",
     "course": "课程",
+    "prior_slot_readonly": "调课前历史（只读）",
     "blocked_hooks": "工作区声明的外部 Hook 已默认禁用（零自动执行）"
   },
   "kinds": {
@@ -329,7 +330,7 @@
     "ops_fb_empty": "当前筛选下暂无反馈记录",
     "ops_fb_scope_lesson": "单课",
     "ops_fb_scope_course": "课程级",
-    "ops_fb_prior_slot": "调课前历史",
+    "ops_fb_prior_slot": "调课前历史（只读）",
     "ops_fb_add_course": "+ {course} 总体反馈",
     "print_reset_title": "重置当前印制记录？",
     "print_reset_msg": "{item}\n将这份材料的打印状态从「已打印」重置为「未打印」。原操作保留在审计日志中。",
@@ -369,7 +370,7 @@
     "fb_evidence_ph": "例如：courses/Calculus_I/worksheets/U1_v2.pdf 或修订说明",
     "fb_evidence_required": "请填写修订证据",
     "fb_history_summary": "此课位调课前的历史记录（只读，{count} 条）",
-    "fb_history_hint": "以下记录属于该课位调课前的版本或缺少内容指纹，不会自动继承给当前课次；如需修改反馈状态，请在「准备 & QA」页操作。",
+    "fb_history_hint": "以下记录属于该课位调课前的版本或缺少内容指纹，不会自动继承给当前课次，且仅作只读历史留档，不可修改状态或修订证据。",
     "fb_journal_actual": "实际/误区",
     "fb_journal_issues": "材料/动作",
     "fb_journal_note": "备注",

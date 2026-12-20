@@ -956,7 +956,7 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
 
 test('partitionLessonRecords isolates slot_derived history (including legacy suffix-less keys) while keeping explicit slots current', () => {
   const win = loadIndexAppInVm();
-  const { partitionLessonRecords } = win.TeachingHubLessonScope;
+  const { partitionLessonRecords, isPriorSlotFeedback } = win.TeachingHubLessonScope;
   const shaA = 'a'.repeat(64);
   const shaB = 'b'.repeat(64);
   const slotId = 'CALC1@2026-09-08@P1';
@@ -1014,6 +1014,20 @@ test('partitionLessonRecords isolates slot_derived history (including legacy suf
   assert.deepEqual(Array.from(partExp.currentFeedback.map((e) => e.id)), ['fb-exp', 'fb-exp-sha']);
   assert.deepEqual(Array.from(partExp.historyFeedback), []);
   assert.deepEqual(Array.from(partExp.historyPrint), []);
+
+  // Classic isPriorSlotFeedback flags old-sha, legacy no-sha, deleted-slot, and explicit-with-sha entries as read-only.
+  const schedules = [derivedSlotB, explicitSlot];
+  assert.equal(isPriorSlotFeedback(feedback[0], schedules), true, 'old sha on slot_derived is prior read-only');
+  assert.equal(isPriorSlotFeedback(feedback[1], schedules), true, 'legacy no-sha on slot_derived is prior read-only');
+  assert.equal(isPriorSlotFeedback(feedback[2], schedules), false, 'current sha on slot_derived is editable');
+  assert.equal(isPriorSlotFeedback(feedback[3], schedules), false, 'normal explicit entry is editable');
+  assert.equal(isPriorSlotFeedback(feedback[4], schedules), true, 'explicit slot rejects stale sha entry');
+  assert.equal(isPriorSlotFeedback(feedback[5], schedules), false, 'course-level feedback is always editable');
+  assert.equal(
+    isPriorSlotFeedback({ id: 'fb-del', scope: 'lesson', course_id: 'CALC1', lesson_id: 'GONE' }, schedules),
+    true,
+    'deleted lesson feedback is prior read-only'
+  );
 });
 
 test('ported index.html inline scripts parse cleanly with valid JavaScript syntax', () => {
@@ -1915,4 +1929,20 @@ test('ported index.html Step 3: Ops/QA, eae592c lesson scoping & modal concurren
   assert.equal(home.isFeedbackModalDrifted(), false);
   home.lockDriftedFeedbackModal({ ...derivedSlot, title: 'Continuity Quiz' }, 'changed');
   assert.equal(home.isFeedbackModalDrifted(), true);
+
+  // 8. R3 isPriorSlotFeedback flags old-sha, sha-less, and deleted-slot entries as strictly read-only while keeping current lesson & course editable.
+  assert.equal(home.isPriorSlotFeedback(fbEntries[0]), false, 'explicit lesson feedback without sha is editable');
+  assert.equal(home.isPriorSlotFeedback(fbEntries[1]), true, 'old sha slot_derived feedback is read-only');
+  assert.equal(home.isPriorSlotFeedback(fbEntries[2]), true, 'legacy no-sha slot_derived feedback is read-only');
+  assert.equal(home.isPriorSlotFeedback(fbEntries[3]), false, 'current sha slot_derived feedback is editable');
+  assert.equal(
+    home.isPriorSlotFeedback({ id: 'fb-course', scope: 'course', course_id: 'CALC1', lesson_id: null, status: 'open' }),
+    false,
+    'course feedback is editable'
+  );
+  assert.equal(
+    home.isPriorSlotFeedback({ id: 'fb-gone', scope: 'lesson', course_id: 'CALC1', lesson_id: 'CALC1@2099-01-01@P9', status: 'open' }),
+    true,
+    'deleted lesson feedback is read-only'
+  );
 });

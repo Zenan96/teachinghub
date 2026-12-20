@@ -50,7 +50,7 @@
     "grant_rebuild_hint": "Lesson moved or removed in current schedule. Rebuild index before authorizing.",
     "live_slot_changed_detail": "Current schedule on disk now lists: {date}{period} · {title}. Rebuild index to sync this lesson before authorizing handouts.",
     "history_records": "Prior records at this slot (read-only)",
-    "history_records_hint": "These entries belong to an earlier lesson version or lack a content fingerprint. They are not inherited by this lesson; edit feedback status in Prep & QA if needed.",
+    "history_records_hint": "These entries belong to an earlier lesson version or lack a content fingerprint. They are not inherited by this lesson and remain strictly read-only historical records.",
     "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   },
   "search": {
@@ -86,6 +86,7 @@
     "note": "Note",
     "submit": "Save Entry",
     "course": "Course",
+    "prior_slot_readonly": "Prior slot (read-only)",
     "blocked_hooks": "Workspace-declared external hooks are blocked by default (zero auto-execution)"
   },
   "kinds": {
@@ -329,7 +330,7 @@
     "ops_fb_empty": "No feedback entries match this filter.",
     "ops_fb_scope_lesson": "Lesson",
     "ops_fb_scope_course": "Course",
-    "ops_fb_prior_slot": "Prior slot",
+    "ops_fb_prior_slot": "Prior slot (read-only)",
     "ops_fb_add_course": "+ {course} Feedback",
     "print_reset_title": "Reset print status?",
     "print_reset_msg": "{item}\nReset this lesson's print status from \"Printed\" back to \"Not printed\". Previous actions remain in the audit log.",
@@ -369,7 +370,7 @@
     "fb_evidence_ph": "e.g., courses/Calculus_I/worksheets/U1_v2.pdf or revision summary",
     "fb_evidence_required": "Revision evidence is required.",
     "fb_history_summary": "Prior records at this slot (read-only, {count})",
-    "fb_history_hint": "These entries belong to an earlier lesson version or lack a content fingerprint. They are not inherited by this lesson; edit feedback status in Prep & QA if needed.",
+    "fb_history_hint": "These entries belong to an earlier lesson version or lack a content fingerprint. They are not inherited by this lesson and remain strictly read-only historical records.",
     "fb_journal_actual": "Progress",
     "fb_journal_issues": "Materials",
     "fb_journal_note": "Note",
