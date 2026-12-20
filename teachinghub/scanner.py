@@ -32,6 +32,7 @@ UNIT_RANGE_RE = re.compile(r"\b(?:units?\s*|u)(\d{1,2})\s*[-–—~]\s*(?:u\s*)?
 UNIT_SINGLE_RE = re.compile(r"\b(?:unit\s*|u)(\d{1,2})(?![\da-z.])", re.IGNORECASE)
 UNIT_CN_RE = re.compile(r"第\s*(\d{1,2})\s*单元")
 TOPIC_CODE_RE = re.compile(r"\b(\d{1,2}\.\d{1,2}[a-d]?)\b", re.IGNORECASE)
+ISO_DATE_TOKEN_RE = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
 BOOKLET_RE = re.compile(r"(?:^|[^a-z0-9])(?:booklet|packet|bundle|pack|compilation)(?=$|[^a-z0-9])|合册|合集", re.IGNORECASE)
 ARCHIVE_SEGMENTS = frozenset({"archive", "_archive", "old", "legacy", "deprecated", "history"})
 
@@ -121,25 +122,65 @@ def _match_lesson_id(
     course_slots: list[dict[str, Any]],
 ) -> str | None:
     hay = f"{rel_path} {name}".lower()
+    # 1. Explicit lesson_id match (boundary-aware, longest-first; ambiguous multi-ID stays course-level).
     explicit_slots = sorted(
-        (s for s in course_slots if s["lesson_id_source"] == "explicit"),
-        key=lambda s: len(s["lesson_id"]),
+        (s for s in course_slots if s.get("lesson_id_source") == "explicit"),
+        key=lambda s: len(str(s["lesson_id"])),
         reverse=True,
     )
+    matched_explicit: list[str] = []
+    matched_spans: list[tuple[int, int]] = []
     for slot in explicit_slots:
-        lid = slot["lesson_id"]
+        lid = str(slot["lesson_id"])
         pattern = r"(?<![a-z0-9])" + re.escape(lid.lower()) + r"(?![a-z0-9])"
-        if re.search(pattern, hay):
-            return lid
+        spans = [m.span() for m in re.finditer(pattern, hay)]
+        fresh_spans = [
+            sp for sp in spans if not any(prev[0] <= sp[0] and sp[1] <= prev[1] for prev in matched_spans)
+        ]
+        if fresh_spans:
+            matched_explicit.append(lid)
+            matched_spans.extend(fresh_spans)
+    if matched_explicit:
+        return matched_explicit[0] if len(matched_explicit) == 1 else None
+
+    # 2. Explicit single date (filename preferred, then relative path); same-day slots disambiguate via period.
+    name_dates = list(dict.fromkeys(ISO_DATE_TOKEN_RE.findall((name or "").lower())))
+    explicit_dates = (
+        name_dates
+        if name_dates
+        else list(dict.fromkeys(ISO_DATE_TOKEN_RE.findall((rel_path or "").lower())))
+    )
+    if explicit_dates:
+        if len(explicit_dates) != 1:
+            return None
+        target_date = explicit_dates[0]
+        date_slots = [s for s in course_slots if s.get("date") == target_date]
+        if len(date_slots) == 1:
+            return str(date_slots[0]["lesson_id"])
+        if len(date_slots) > 1:
+            period_matches = [
+                s
+                for s in date_slots
+                if s.get("period")
+                and re.search(
+                    r"(?<![a-z0-9])" + re.escape(str(s["period"]).lower()) + r"(?![a-z0-9])",
+                    hay,
+                )
+            ]
+            if len(period_matches) == 1:
+                return str(period_matches[0]["lesson_id"])
+        return None
+
+    # 3. Unique topic match only; multi-slot topic overlap stays course-level instead of guessing.
     if topics:
         topic_set = {t.lower() for t in topics}
-        for slot in course_slots:
-            slot_topics = {t.lower() for t in slot.get("topics", [])}
-            if slot_topics and (topic_set & slot_topics):
-                return slot["lesson_id"]
-    for slot in course_slots:
-        if slot["date"] in hay:
-            return slot["lesson_id"]
+        topic_slots = [
+            s
+            for s in course_slots
+            if ({t.lower() for t in s.get("topics", [])} & topic_set)
+        ]
+        if len(topic_slots) == 1:
+            return str(topic_slots[0]["lesson_id"])
     return None
 
 

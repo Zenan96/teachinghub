@@ -3441,6 +3441,120 @@ test('Real Chrome E2E (Daily-Use Patch): config-only stale banner + rebuild conv
     assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in Daily-Use Patch E2E, got: ${pageErrors.join('; ')}`);
   });
 });
+
+test('Real Chrome E2E (Deep Audit P2-1): enabling projection after startup shows restart-required banner on "/" and "/projection" instead of "No deck"', async () => {
+  await withCleanup(async (register) => {
+    const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-e2e-p2-restart-'));
+    logResource({ kind: 'tmpdir', path: wsDir });
+    register(() => fs.rmSync(wsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+    fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'projection', 'L01'), { recursive: true });
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    fs.writeFileSync(
+      path.join(wsDir, 'schedules', 'calc1.csv'),
+      `lesson_id,date,period,start_time,end_time,title,kind,topics,notes\nCALC1-L01,${todayIso},P2,08:30,09:20,Limits Intro,lesson,1.1,Notes\n`,
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'courses', 'Calculus_I', 'projection', 'L01', 'deck.html'),
+      '<!doctype html><html><body><h1>Synthetic Limits Deck</h1></body></html>\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'courses', 'Calculus_I', 'projection', 'L01', 'BUILD.json'),
+      JSON.stringify({
+        schema_version: 'teachinghub-deck-1',
+        course_id: 'CALC1',
+        lesson_id: 'CALC1-L01',
+        title: 'Limits Intro Deck',
+        entry: 'deck.html'
+      }, null, 2) + '\n',
+      'utf8'
+    );
+
+    const cfgPath = path.join(wsDir, 'teachinghub.json');
+    const cfgObj = {
+      schema_version: 'teachinghub-config-1',
+      workspace_name: 'Restart Banner E2E Workspace',
+      locale: 'en',
+      server: { host: '127.0.0.1', port: 0 },
+      courses: [
+        {
+          id: 'CALC1',
+          name: 'Calculus I',
+          short: 'Calc I',
+          color: '#2C5D82',
+          root: 'courses/Calculus_I',
+          schedule: { format: 'csv', path: 'schedules/calc1.csv' },
+          topics: { '1.1': 'Limits' }
+        }
+      ],
+      projection: { enabled: false, static_only: true }
+    };
+    fs.writeFileSync(cfgPath, JSON.stringify(cfgObj, null, 2) + '\n', 'utf8');
+
+    const hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+    register(() => hub.stop());
+    const chrome = await launchChrome();
+    register(() => chrome.stop());
+    const pageErrors = [];
+    chrome.client.on('Runtime.exceptionThrown', (p) => pageErrors.push(JSON.stringify(p)));
+    chrome.client.on('Log.entryAdded', (p) => {
+      if (p.entry && p.entry.level === 'error') pageErrors.push(JSON.stringify(p.entry));
+    });
+
+    const baseUrl = `http://127.0.0.1:${hub.hubPort}`;
+    const waitUntil = async (expr, timeoutMs = 6000) => {
+      const deadline = Date.now() + timeoutMs;
+      let last;
+      while (Date.now() < deadline) {
+        try {
+          last = await chrome.client.evaluate(expr);
+          if (last) return last;
+        } catch (_) {}
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      throw new Error(`waitUntil timed out for: ${expr} (last=${JSON.stringify(last)})`);
+    };
+
+    // 1. Open "/" with projection.enabled=false -> enable it on disk -> checkStale + click Rebuild.
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    await waitUntil(`Boolean(document.getElementById('rebuild'))`);
+    cfgObj.projection.enabled = true;
+    fs.writeFileSync(cfgPath, JSON.stringify(cfgObj, null, 2) + '\n', 'utf8');
+    await chrome.client.evaluate(`checkStale(true)`);
+    await waitUntil(`Boolean(document.querySelector('#stale [data-restart-required="1"]'))`);
+    await chrome.client.evaluate(`document.getElementById('rebuild').click()`);
+    // After rebuild finishes (no longer .busy or .stale), index is fresh yet the restart-required banner MUST stay visible!
+    await waitUntil(`!document.getElementById('rebuild')?.classList.contains('busy') && !document.getElementById('rebuild')?.classList.contains('stale') && Boolean(document.querySelector('#stale [data-restart-required="1"]')) && !document.querySelector('#stale')?.textContent.includes('Configuration changed')`);
+    const homeBanner = await chrome.client.evaluate(`document.getElementById('stale')?.textContent || ''`);
+    assert.ok(homeBanner.includes('Restart required') || homeBanner.includes('重启'), homeBanner);
+
+    // 2. Open "/projection" -> MUST show restart_required badge & guidance, NEVER "No deck" / "无课件"!
+    await navigateAndWait(chrome.client, `${baseUrl}/projection`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'restart_required'`);
+    const projState = await chrome.client.evaluate(`({
+      badgeState: document.getElementById('cover-status-badge')?.getAttribute('data-state'),
+      restartPillVisible: document.getElementById('stage-restart-badge')?.style.display !== 'none',
+      startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+      emptyText: document.getElementById('empty-stage')?.textContent || '',
+      railText: document.getElementById('lesson-directory')?.textContent || '',
+      selectText: document.getElementById('deck-select')?.textContent || ''
+    })`);
+    assert.equal(projState.badgeState, 'restart_required');
+    assert.equal(projState.restartPillVisible, true);
+    assert.equal(projState.startDisabled, true);
+    assert.ok(projState.emptyText.includes('Restart') || projState.emptyText.includes('重启'), projState.emptyText);
+    assert.ok(!projState.emptyText.includes('No offline projection deck'), projState.emptyText);
+    assert.ok(!projState.emptyText.includes('尚未关联可投屏的离线课件'), projState.emptyText);
+    assert.ok(projState.railText.includes('Restart') || projState.railText.includes('重启'), projState.railText);
+    assert.ok(!projState.selectText.includes('No deck') && !projState.selectText.includes('无课件'), projState.selectText);
+
+    assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in P2-1 Chrome E2E, got: ${pageErrors.join('; ')}`);
+  });
+});
 }
 
 module.exports = { withCleanup, stopProcess };

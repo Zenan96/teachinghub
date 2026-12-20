@@ -6,7 +6,13 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from teachinghub.adapters.base import ScheduleAdapterError, compute_lesson_content_sha256
+from teachinghub.adapters.base import (
+    ScheduleAdapterError,
+    compute_lesson_content_sha256,
+    natural_period_key,
+    parse_hhmm_minutes,
+    schedule_slot_sort_key,
+)
 from teachinghub.adapters.csv_adapter import load_csv_schedule
 from teachinghub.adapters.json_adapter import load_json_schedule
 from teachinghub.adapters.xlsx_adapter import load_xlsx_schedule
@@ -16,6 +22,9 @@ from teachinghub.paths import PathSecurityError, resolve_workspace_path
 __all__ = [
     "ScheduleAdapterError",
     "compute_lesson_content_sha256",
+    "natural_period_key",
+    "parse_hhmm_minutes",
+    "schedule_slot_sort_key",
     "load_course_schedule",
     "load_all_schedules",
     "load_holidays",
@@ -48,9 +57,7 @@ def load_all_schedules(config: WorkspaceConfig) -> list[dict[str, Any]]:
     all_slots: list[dict[str, Any]] = []
     for course in config.courses:
         all_slots.extend(load_course_schedule(config, course))
-    all_slots.sort(
-        key=lambda s: (s["date"], s["period"], s["start_time"], s["course_id"], s["lesson_id"])
-    )
+    all_slots.sort(key=schedule_slot_sort_key)
     return all_slots
 
 

@@ -970,7 +970,14 @@ const FALLBACK_ZH_UI={
   fb_drift_removed:'该课位在重建后已从课表移除，当前弹窗已锁定保存、备印与讲义授权；请先复制下方草稿后再关闭弹窗。',
   fb_drift_stale:'该课位已在其他窗口变更或重建，当前弹窗已锁定写入；请先复制下方草稿，关闭后重新打开最新课次。',
   fb_copy_draft:'复制草稿', fb_draft_copied:'草稿已复制到剪贴板', fb_draft_empty_copy:'当前没有可复制的草稿内容',
-  fb_drifted_locked_toast:'当前弹窗对应旧课次，已锁定写入；请复制草稿后关闭并重新打开新课次'
+  fb_drifted_locked_toast:'当前弹窗对应旧课次，已锁定写入；请复制草稿后关闭并重新打开新课次',
+  restart_required_title:'需要重启服务',
+  restart_required_desc:'启动项配置已变动（{reasons}），请重启 TeachingHub 后生效。',
+  restart_also_note:'同时检测到启动项配置变动（{reasons}），重建后仍需重启 TeachingHub。',
+  restart_reason_projection_stage_not_started:'投屏舞台尚未随服务启动',
+  restart_reason_projection_stage_stop_requires_restart:'投屏已禁用（重启以释放舞台端口）',
+  restart_reason_server_host_changed:'服务监听主机已改',
+  restart_reason_server_port_changed:'服务监听端口已改'
 };
 
 function t(key, vars){
@@ -1069,6 +1076,7 @@ async function toggleLang(){
     }
   }
   if (INSPECTOR_REL && $('#file-inspector')?.classList.contains('show')) showFileInspector(INSPECTOR_REL);
+  if (lastStaleInfo) renderStaleBanner(lastStaleInfo);
 }
 
 const HOL='(^|[^a-z-])holiday(?!\\s*re-?entry)';
@@ -2143,14 +2151,22 @@ function recentCollapseKey(doc){
   if(booklet&&typeof booklet==='object'&&booklet.group_key){
     return String(booklet.group_key)+':'+String(doc.audience||'unknown');
   }
-  const units=Array.isArray(doc&&doc.units)?doc.units.filter(u=>u!==null&&u!==undefined&&u!==''):[];
-  let scope;
+  const dirScope='d:'+recentPosixDirname(doc&&doc.rel).toLowerCase();
+  const scopeParts=[dirScope];
+  const units=Array.isArray(doc&&doc.units)?doc.units.filter(u=>u!==null&&u!==undefined&&String(u)!==''):[];
   if(units.length){
-    scope='u:'+units.slice().sort((a,b)=>Number(a)-Number(b)||String(a).localeCompare(String(b))).join(',');
-  }else{
-    scope='d:'+recentPosixDirname(doc&&doc.rel).toLowerCase();
+    const sortedUnits=units.slice().sort((a,b)=>{
+      const aDig=/^\d+$/.test(String(a)), bDig=/^\d+$/.test(String(b));
+      if(aDig&&bDig)return Number(a)-Number(b);
+      if(aDig!==bDig)return aDig?-1:1;
+      return String(a)<String(b)?-1:(String(a)>String(b)?1:0);
+    });
+    scopeParts.push('u:'+sortedUnits.map(String).join(','));
   }
-  return `${doc.course||''}:${doc.kind||''}:${doc.audience||'unknown'}:${recentNormalizeStem(doc.name)}|${scope}`;
+  const lessonId=String((doc&&doc.lesson_id)||'').trim().toLowerCase();
+  if(lessonId)scopeParts.push('l:'+lessonId);
+  const scope=scopeParts.join('|');
+  return `${(doc&&doc.course)||''}:${(doc&&doc.kind)||''}:${(doc&&doc.audience)||'unknown'}:${recentNormalizeStem(doc&&doc.name)}|${scope}`;
 }
 function recentGroupMatchesCat(item,cat){
   if(!cat)return true;
@@ -3613,7 +3629,44 @@ function render(){
 }
 
 /* ---- Data Loading & Startup ---- */
-let staleAt=0, staleBusy=false, statusState='checking', rebuildBusy=false;
+let staleAt=0, staleBusy=false, statusState='checking', rebuildBusy=false, lastStaleInfo=null;
+function formatRestartReasons(reasons){
+  const list=Array.isArray(reasons)?reasons:[];
+  const labels=list.map(code=>{
+    const key='restart_reason_'+String(code||'');
+    const txt=t(key);
+    return txt===key?String(code||''):txt;
+  }).filter(Boolean);
+  return labels.join(' · ');
+}
+function renderStaleBanner(v){
+  const el=$('#stale');
+  if(!el)return;
+  if(!v){el.innerHTML='';return;}
+  if(v.config_error){
+    el.innerHTML=`<div class="stale"><b>${esc(t('stale_config_err_title'))}</b><span>${esc(v.config_error)}</span><div class="stale-actions"><button type="button" onclick="$('#rebuild').click()">${esc(t('rebuild'))}</button></div></div>`;
+    return;
+  }
+  const isStale=Boolean(v.stale||v.files_stale||v.config_stale||v.authority_stale);
+  const restartReq=Boolean(v.restart_required);
+  const reasonText=formatRestartReasons(v.restart_reasons);
+  if(isStale){
+    const cfgOnly=Boolean((v.config_stale||v.authority_stale)&&!v.files_stale);
+    const title=cfgOnly?t('stale_config_title'):t('stale_title');
+    let desc=cfgOnly?t('stale_config_desc'):t('stale_desc');
+    if(restartReq&&reasonText){
+      desc+=' '+t('restart_also_note',{reasons:reasonText});
+    }
+    el.innerHTML=`<div class="stale"${restartReq?' data-restart-required="1"':''}><b>${esc(title)}</b><span>${esc(desc)}</span><div class="stale-actions"><button type="button" onclick="$('#rebuild').click()">${esc(t('rebuild'))}</button><button type="button" onclick="$('#stale').innerHTML=''">${esc(t('dismiss'))}</button></div></div>`;
+    return;
+  }
+  if(restartReq){
+    const desc=t('restart_required_desc',{reasons:reasonText||t('restart_reason_projection_stage_not_started')});
+    el.innerHTML=`<div class="stale" data-restart-required="1"><b>${esc(t('restart_required_title'))}</b><span>${esc(desc)}</span><div class="stale-actions"><button type="button" onclick="$('#stale').innerHTML=''">${esc(t('dismiss'))}</button></div></div>`;
+    return;
+  }
+  el.innerHTML='';
+}
 function syncRebuildBtn(){
   const rb=$('#rebuild');if(!rb)return;
   rb.disabled=rebuildBusy;
@@ -3640,18 +3693,15 @@ function checkStale(force){
     return v;
   }).then(v=>{
     staleBusy=false;
+    lastStaleInfo=v;
     if(v.config_error){
       setStatus('error');
-      $('#stale').innerHTML=`<div class="stale"><b>${esc(t('stale_config_err_title'))}</b><span>${esc(v.config_error)}</span><div class="stale-actions"><button type="button" onclick="$('#rebuild').click()">${esc(t('rebuild'))}</button></div></div>`;
+      renderStaleBanner(v);
       return;
     }
     const isStale=Boolean(v.stale||v.files_stale||v.config_stale||v.authority_stale);
     setStatus(isStale?'stale':'fresh');
-    if(!isStale){$('#stale').innerHTML='';return;}
-    const cfgOnly=Boolean((v.config_stale||v.authority_stale)&&!v.files_stale);
-    const title=cfgOnly?t('stale_config_title'):t('stale_title');
-    const desc=cfgOnly?t('stale_config_desc'):t('stale_desc');
-    $('#stale').innerHTML=`<div class="stale"><b>${esc(title)}</b><span>${esc(desc)}</span><div class="stale-actions"><button type="button" onclick="$('#rebuild').click()">${esc(t('rebuild'))}</button><button type="button" onclick="$('#stale').innerHTML=''">${esc(t('dismiss'))}</button></div></div>`;
+    renderStaleBanner(v);
   }).catch(()=>{staleBusy=false;setStatus('error');});
 }
 function applyRawIndex(raw,searchData){
@@ -3740,7 +3790,7 @@ async function triggerRebuild(){
   if(rebuildBusy)return;
   rebuildBusy=true;setStatus('building');
   try{
-    await apiPost('/api/rebuild',{});
+    const rebuildRes=await apiPost('/api/rebuild',{});
     const [{raw,searchData}]=await Promise.all([
       loadIndexAndSearchPair(),
       loadOperations()
@@ -3757,7 +3807,17 @@ async function triggerRebuild(){
         lockDriftedFeedbackModal(fresh||null,fresh?'changed':'removed');
       }
     }
-    rebuildBusy=false;staleAt=Date.now();setStatus('fresh');$('#stale').innerHTML='';
+    rebuildBusy=false;staleAt=Date.now();setStatus('fresh');
+    lastStaleInfo={
+      stale:false,
+      files_stale:false,
+      config_stale:false,
+      authority_stale:false,
+      config_error:null,
+      restart_required:Boolean(rebuildRes&&rebuildRes.restart_required),
+      restart_reasons:Array.isArray(rebuildRes&&rebuildRes.restart_reasons)?rebuildRes.restart_reasons:[]
+    };
+    renderStaleBanner(lastStaleInfo);
     render();
     toast(t('rebuild_done'));
   }catch(err){
@@ -3807,6 +3867,8 @@ window.TeachingHubHome={
   resolveRecentRange,
   recentCollapseKey,
   buildRecentGroups,
+  formatRestartReasons,
+  renderStaleBanner,
   fuzzyDocCategories,
   buildBookletSections,
   renderSearch,

@@ -1,0 +1,250 @@
+{
+  "schema_version": "recent-collapse-fixture-1",
+  "description": "Shared synthetic regression fixture verified by both Python teachinghub.recent._collapse_key/build_recent_view and JavaScript index.html recentCollapseKey/buildRecentGroups so backend and frontend folding rules stay identical.",
+  "cases": [
+    {
+      "id": "same_unit_different_subdirs_stay_separate",
+      "docs": [
+        {
+          "id": "m1",
+          "course": "CALC1",
+          "kind": "ws",
+          "audience": "student",
+          "status": "current",
+          "name": "Worksheet.pdf",
+          "rel": "courses/Calc1/U1/Limits/Worksheet.pdf",
+          "units": [1],
+          "lesson_id": null,
+          "version": "",
+          "mtime": 1797600000,
+          "mtime_iso": "2026-12-18T12:00:00Z"
+        },
+        {
+          "id": "m2",
+          "course": "CALC1",
+          "kind": "ws",
+          "audience": "student",
+          "status": "current",
+          "name": "Worksheet.pdf",
+          "rel": "courses/Calc1/U1/Continuity/Worksheet.pdf",
+          "units": [1],
+          "lesson_id": null,
+          "version": "",
+          "mtime": 1797686400,
+          "mtime_iso": "2026-12-19T12:00:00Z"
+        }
+      ],
+      "expected_group_count": 2,
+      "expected_groups": [
+        {
+          "latest_rel": "courses/Calc1/U1/Continuity/Worksheet.pdf",
+          "history_rels": []
+        },
+        {
+          "latest_rel": "courses/Calc1/U1/Limits/Worksheet.pdf",
+          "history_rels": []
+        }
+      ],
+      "expected_keys": {
+        "m1": "CALC1:ws:student:worksheet|d:courses/calc1/u1/limits|u:1",
+        "m2": "CALC1:ws:student:worksheet|d:courses/calc1/u1/continuity|u:1"
+      }
+    },
+    {
+      "id": "same_dir_same_series_versions_collapse",
+      "docs": [
+        {
+          "id": "v1",
+          "course": "CALC1",
+          "kind": "ws",
+          "audience": "student",
+          "status": "current",
+          "name": "Worksheet_v1.pdf",
+          "rel": "courses/Calc1/U1/Limits/Worksheet_v1.pdf",
+          "units": [1],
+          "lesson_id": "CALC1-L01",
+          "version": "v1",
+          "mtime": 1797600000,
+          "mtime_iso": "2026-12-18T12:00:00Z"
+        },
+        {
+          "id": "v2",
+          "course": "CALC1",
+          "kind": "ws",
+          "audience": "student",
+          "status": "current",
+          "name": "Worksheet_v2.pdf",
+          "rel": "courses/Calc1/U1/Limits/Worksheet_v2.pdf",
+          "units": [1],
+          "lesson_id": "CALC1-L01",
+          "version": "v2",
+          "mtime": 1797686400,
+          "mtime_iso": "2026-12-19T12:00:00Z"
+        }
+      ],
+      "expected_group_count": 1,
+      "expected_groups": [
+        {
+          "latest_rel": "courses/Calc1/U1/Limits/Worksheet_v2.pdf",
+          "history_rels": [
+            "courses/Calc1/U1/Limits/Worksheet_v1.pdf"
+          ]
+        }
+      ],
+      "expected_keys": {
+        "v1": "CALC1:ws:student:worksheet|d:courses/calc1/u1/limits|u:1|l:calc1-l01",
+        "v2": "CALC1:ws:student:worksheet|d:courses/calc1/u1/limits|u:1|l:calc1-l01"
+      }
+    },
+    {
+      "id": "same_dir_different_lessons_stay_separate",
+      "docs": [
+        {
+          "id": "l1",
+          "course": "CALC1",
+          "kind": "ws",
+          "audience": "student",
+          "status": "current",
+          "name": "Practice_v1.pdf",
+          "rel": "courses/Calc1/U1/Practice_v1.pdf",
+          "units": [1],
+          "lesson_id": "CALC1-L01",
+          "version": "v1",
+          "mtime": 1797600000,
+          "mtime_iso": "2026-12-18T12:00:00Z"
+        },
+        {
+          "id": "l2",
+          "course": "CALC1",
+          "kind": "ws",
+          "audience": "student",
+          "status": "current",
+          "name": "Practice_v2.pdf",
+          "rel": "courses/Calc1/U1/Practice_v2.pdf",
+          "units": [1],
+          "lesson_id": "CALC1-L02",
+          "version": "v2",
+          "mtime": 1797686400,
+          "mtime_iso": "2026-12-19T12:00:00Z"
+        }
+      ],
+      "expected_group_count": 2,
+      "expected_groups": [
+        {
+          "latest_rel": "courses/Calc1/U1/Practice_v2.pdf",
+          "history_rels": []
+        },
+        {
+          "latest_rel": "courses/Calc1/U1/Practice_v1.pdf",
+          "history_rels": []
+        }
+      ],
+      "expected_keys": {
+        "l1": "CALC1:ws:student:practice|d:courses/calc1/u1|u:1|l:calc1-l01",
+        "l2": "CALC1:ws:student:practice|d:courses/calc1/u1|u:1|l:calc1-l02"
+      }
+    },
+    {
+      "id": "different_units_same_filename_stay_separate",
+      "docs": [
+        {
+          "id": "u1",
+          "course": "CALC1",
+          "kind": "ws",
+          "audience": "student",
+          "status": "current",
+          "name": "Review.pdf",
+          "rel": "courses/Calc1/worksheets/Review_U1.pdf",
+          "units": [1],
+          "lesson_id": null,
+          "version": "",
+          "mtime": 1797600000,
+          "mtime_iso": "2026-12-18T12:00:00Z"
+        },
+        {
+          "id": "u2",
+          "course": "CALC1",
+          "kind": "ws",
+          "audience": "student",
+          "status": "current",
+          "name": "Review.pdf",
+          "rel": "courses/Calc1/worksheets/Review_U2.pdf",
+          "units": [2],
+          "lesson_id": null,
+          "version": "",
+          "mtime": 1797686400,
+          "mtime_iso": "2026-12-19T12:00:00Z"
+        }
+      ],
+      "expected_group_count": 2,
+      "expected_groups": [
+        {
+          "latest_rel": "courses/Calc1/worksheets/Review_U2.pdf",
+          "history_rels": []
+        },
+        {
+          "latest_rel": "courses/Calc1/worksheets/Review_U1.pdf",
+          "history_rels": []
+        }
+      ],
+      "expected_keys": {
+        "u1": "CALC1:ws:student:review|d:courses/calc1/worksheets|u:1",
+        "u2": "CALC1:ws:student:review|d:courses/calc1/worksheets|u:2"
+      }
+    },
+    {
+      "id": "explicit_booklet_group_key_preserves_independent_cross_dir_rule",
+      "docs": [
+        {
+          "id": "b1",
+          "course": "CALC1",
+          "kind": "hw",
+          "audience": "student",
+          "status": "current",
+          "name": "Unit1_HW_Booklet_v1.pdf",
+          "rel": "courses/Calc1/hw/release_1/Unit1_HW_Booklet_v1.pdf",
+          "units": [1],
+          "lesson_id": null,
+          "version": "v1",
+          "booklet": {
+            "label": "Unit 1 HW Booklet",
+            "group_key": "CALC1:hw:unit 1 hw booklet"
+          },
+          "mtime": 1797600000,
+          "mtime_iso": "2026-12-18T12:00:00Z"
+        },
+        {
+          "id": "b2",
+          "course": "CALC1",
+          "kind": "hw",
+          "audience": "student",
+          "status": "current",
+          "name": "Unit1_HW_Booklet_v2.pdf",
+          "rel": "courses/Calc1/hw/release_2/Unit1_HW_Booklet_v2.pdf",
+          "units": [1],
+          "lesson_id": null,
+          "version": "v2",
+          "booklet": {
+            "label": "Unit 1 HW Booklet",
+            "group_key": "CALC1:hw:unit 1 hw booklet"
+          },
+          "mtime": 1797686400,
+          "mtime_iso": "2026-12-19T12:00:00Z"
+        }
+      ],
+      "expected_group_count": 1,
+      "expected_groups": [
+        {
+          "latest_rel": "courses/Calc1/hw/release_2/Unit1_HW_Booklet_v2.pdf",
+          "history_rels": [
+            "courses/Calc1/hw/release_1/Unit1_HW_Booklet_v1.pdf"
+          ]
+        }
+      ],
+      "expected_keys": {
+        "b1": "CALC1:hw:unit 1 hw booklet:student",
+        "b2": "CALC1:hw:unit 1 hw booklet:student"
+      }
+    }
+  ]
+}

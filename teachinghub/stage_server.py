@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from teachinghub.config import WorkspaceConfig
+from teachinghub.config import ConfigError, WorkspaceConfig, load_config
 from teachinghub.paths import PathSecurityError, resolve_workspace_path
 from teachinghub.scanner import TEACHER_SIGNAL_RE
 from teachinghub.snapshot import SnapshotIntegrityError, SnapshotStore
@@ -447,6 +447,8 @@ class ProjectionStageServer(ThreadingHTTPServer):
         self.hub_port = int(hub_port)
         self._deck_lock = threading.Lock()
         self._deck_cache: tuple[str | None, dict[str, RegisteredDeck]] = (None, {})
+        self._live_cfg_lock = threading.Lock()
+        self._live_cfg_cache: tuple[bytes, WorkspaceConfig | None] | None = None
         self.sessions = StageSessionRegistry()
         super().__init__(server_address, ProjectionStageHandler)
         self.bound_port = int(self.server_address[1])
@@ -462,6 +464,28 @@ class ProjectionStageServer(ThreadingHTTPServer):
     @property
     def config(self) -> WorkspaceConfig:
         return self._config_getter()
+
+    def live_config(self) -> WorkspaceConfig | None:
+        """Re-read workspace config bytes from disk (cached by exact bytes); fail closed on error."""
+        base_cfg = self.config
+        cfg_file = base_cfg.config_path
+        try:
+            st = os.lstat(cfg_file)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                return None
+            raw_bytes = cfg_file.read_bytes()
+        except OSError:
+            return None
+        with self._live_cfg_lock:
+            if self._live_cfg_cache is not None and self._live_cfg_cache[0] == raw_bytes:
+                return self._live_cfg_cache[1]
+        try:
+            fresh: WorkspaceConfig | None = load_config(base_cfg.workspace_root)
+        except (ConfigError, PathSecurityError, OSError):
+            fresh = None
+        with self._live_cfg_lock:
+            self._live_cfg_cache = (raw_bytes, fresh)
+        return fresh
 
     @property
     def allowed_hosts(self) -> set[str]:
@@ -535,9 +559,10 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
         hosts = self.headers.get_all("Host", [])
         return len(hosts) == 1 and hosts[0].strip().lower() in self.server.allowed_hosts
 
-    def _stage_csp(self) -> str:
+    def _stage_csp(self, cfg: WorkspaceConfig | None = None) -> str:
         ancestors = self.server.hub_frame_ancestors
-        if is_sandboxed_active_mode(self.server.config):
+        effective_cfg = cfg or self.server.config
+        if is_sandboxed_active_mode(effective_cfg):
             script_src = "script-src 'unsafe-inline' 'self'"
         else:
             script_src = "script-src 'none'"
@@ -552,7 +577,8 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
         if not self._host_ok():
             self._send_stage(403, b"forbidden\n", "text/plain; charset=utf-8")
             return
-        if not self.server.config.projection.enabled:
+        live_cfg = self.server.live_config()
+        if live_cfg is None or not live_cfg.projection.enabled:
             self._send_stage(403, b"projection disabled\n", "text/plain; charset=utf-8")
             return
 
@@ -627,7 +653,7 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
                 )
             self._send_stage(403, b"teacher-signal asset forbidden on stage\n", "text/plain; charset=utf-8")
             return
-        active_mode = is_sandboxed_active_mode(self.server.config)
+        active_mode = is_sandboxed_active_mode(live_cfg)
         if not active_mode and ext in {".js", ".mjs", ".cjs"}:
             if is_entry:
                 self.server.sessions.record_entry_delivery(
@@ -657,7 +683,7 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
                 200,
                 raw_bytes,
                 "text/html; charset=utf-8",
-                csp=self._stage_csp(),
+                csp=self._stage_csp(live_cfg),
                 timing_allow_origin=self.server.hub_timing_allow_origin if is_entry else None,
             )
             if is_entry and not sent:
@@ -670,7 +696,7 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
         ctype = guessed or "application/octet-stream"
         if ctype.startswith("text/"):
             ctype = f"{ctype}; charset=utf-8"
-        self._send_stage(200, raw_bytes, ctype, csp=self._stage_csp())
+        self._send_stage(200, raw_bytes, ctype, csp=self._stage_csp(live_cfg))
 
     def do_POST(self) -> None:
         self._send_stage(405, b"method not allowed\n", "text/plain; charset=utf-8")

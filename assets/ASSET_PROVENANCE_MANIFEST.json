@@ -225,6 +225,15 @@
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
       "bytes": 1649,
       "sha256": "a077b28b95dd4f9908a2c4b236ed006b2989d7940e0836fbe4c426f7b6da60ab"
+    },
+    {
+      "path": "tests/fixtures/recent_collapse_cases.json",
+      "asset_class": "other_asset",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "TeachingHub synthetic shared backend/frontend recent-collapse regression fixture",
+      "bytes": 7544,
+      "sha256": "e675032e92d03e3ae05e963381c806daffc83a6b5317541c7d4703a4cd4e8584"
     }
   ]
 }

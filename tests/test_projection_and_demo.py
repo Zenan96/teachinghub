@@ -2072,6 +2072,337 @@ class TestStageServerAndDemoCli(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_projection_startup_toggle_requires_restart_and_never_misleads_as_no_decks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = prepare_demo_runtime(repo_root=REPO_ROOT, runtime_parent=Path(tmp))
+            cfg_path = ws / "teachinghub.json"
+            cfg_obj = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg_obj["projection"]["enabled"] = False
+            cfg_path.write_text(json.dumps(cfg_obj, indent=2) + "\n", encoding="utf-8")
+
+            # 1. Start with projection.enabled=false -> stage_server is NOT created; all projection routes return 403.
+            server1 = create_server(ws, host="127.0.0.1", port=0, stage_port=0, auto_build=True)
+            t1 = threading.Thread(target=server1.serve_forever, daemon=True)
+            t1.start()
+            try:
+                self.assertIsNone(server1.stage_server)
+                p1 = server1.bound_port
+                same_origin = {
+                    "Host": f"127.0.0.1:{p1}",
+                    "Origin": f"http://127.0.0.1:{p1}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                for method, ep in (
+                    ("GET", "/projection"),
+                    ("GET", "/api/projection/catalog"),
+                    ("POST", "/api/projection/session/select"),
+                    ("POST", "/api/projection/session/status"),
+                ):
+                    code, _, _ = _http_request(
+                        p1,
+                        method,
+                        ep,
+                        headers=same_origin if method == "POST" else None,
+                        body=b"{}" if method == "POST" else None,
+                    )
+                    self.assertEqual(code, 403, f"expected 403 for {method} {ep} while disabled")
+
+                c_st0, _, r_st0 = _http_request(p1, "GET", "/api/stale")
+                self.assertEqual(c_st0, 200)
+                st0 = json.loads(r_st0)
+                self.assertFalse(st0["stale"])
+                self.assertFalse(st0["restart_required"])
+                self.assertEqual(st0["restart_reasons"], [])
+
+                # 2. Flip projection.enabled=true on disk -> stale + restart_required immediately reported.
+                cfg_obj["projection"]["enabled"] = True
+                cfg_path.write_text(json.dumps(cfg_obj, indent=2) + "\n", encoding="utf-8")
+                c_st1, _, r_st1 = _http_request(p1, "GET", "/api/stale")
+                self.assertEqual(c_st1, 200)
+                st1 = json.loads(r_st1)
+                self.assertTrue(st1["stale"])
+                self.assertTrue(st1["config_stale"])
+                self.assertTrue(st1["restart_required"])
+                self.assertIn("projection_stage_not_started", st1["restart_reasons"])
+
+                # 3. Rebuild succeeds (200) and clears index staleness, while explicitly flagging restart_required=True.
+                c_rb, _, r_rb = _http_request(p1, "POST", "/api/rebuild", headers=same_origin, body=b"{}")
+                self.assertEqual(c_rb, 200)
+                rb = json.loads(r_rb)
+                self.assertTrue(rb["restart_required"])
+                self.assertIn("projection_stage_not_started", rb["restart_reasons"])
+
+                c_st2, _, r_st2 = _http_request(p1, "GET", "/api/stale")
+                st2 = json.loads(r_st2)
+                self.assertFalse(st2["stale"])
+                self.assertTrue(st2["restart_required"])
+                self.assertIn("projection_stage_not_started", st2["restart_reasons"])
+
+                # /api/projection/catalog reports stage_available=False & restart_required=True; session endpoints return 409.
+                c_cat, _, r_cat = _http_request(p1, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat, 200)
+                cat = json.loads(r_cat)
+                self.assertFalse(cat["stage_available"])
+                self.assertTrue(cat["restart_required"])
+                self.assertIn("projection_stage_not_started", cat["restart_reasons"])
+                self.assertIsNone(cat["stage_origin"])
+
+                c_sel, _, r_sel = _http_request(
+                    p1, "POST", "/api/projection/session/select", headers=same_origin, body=b"{}"
+                )
+                self.assertEqual(c_sel, 409)
+                sel_err = json.loads(r_sel)
+                self.assertEqual(sel_err["reason_code"], "PROJECTION_STAGE_RESTART_REQUIRED")
+                self.assertTrue(sel_err["restart_required"])
+
+                # 4. Change server.port on disk -> server_port_changed also surfaced in restart_reasons.
+                orig_port = cfg_obj["server"]["port"]
+                cfg_obj["server"]["port"] = orig_port + 1
+                cfg_path.write_text(json.dumps(cfg_obj, indent=2) + "\n", encoding="utf-8")
+                _, _, r_st_port = _http_request(p1, "GET", "/api/stale")
+                st_port = json.loads(r_st_port)
+                self.assertIn("server_port_changed", st_port["restart_reasons"])
+                cfg_obj["server"]["port"] = orig_port
+
+                # 5. Flip projection.enabled back to false -> immediately returns 403 and clears restart_required after rebuild.
+                cfg_obj["projection"]["enabled"] = False
+                cfg_path.write_text(json.dumps(cfg_obj, indent=2) + "\n", encoding="utf-8")
+                for method, ep in (
+                    ("GET", "/projection"),
+                    ("GET", "/api/projection/catalog"),
+                    ("POST", "/api/projection/session/select"),
+                ):
+                    code, _, _ = _http_request(
+                        p1,
+                        method,
+                        ep,
+                        headers=same_origin if method == "POST" else None,
+                        body=b"{}" if method == "POST" else None,
+                    )
+                    self.assertEqual(code, 403, f"expected 403 after disabling {method} {ep}")
+                c_rb2, _, r_rb2 = _http_request(p1, "POST", "/api/rebuild", headers=same_origin, body=b"{}")
+                self.assertEqual(c_rb2, 200)
+                self.assertFalse(json.loads(r_rb2)["restart_required"])
+            finally:
+                server1.shutdown()
+                server1.server_close()
+
+            # 6. Enable projection and restart TeachingHub without modifying any decks -> decks appear and select returns 200!
+            cfg_obj["projection"]["enabled"] = True
+            cfg_path.write_text(json.dumps(cfg_obj, indent=2) + "\n", encoding="utf-8")
+            server2 = create_server(ws, host="127.0.0.1", port=0, stage_port=0, auto_build=True)
+            t2 = threading.Thread(target=server2.serve_forever, daemon=True)
+            t2.start()
+            try:
+                self.assertIsNotNone(server2.stage_server)
+                p2 = server2.bound_port
+                same_origin2 = {
+                    "Host": f"127.0.0.1:{p2}",
+                    "Origin": f"http://127.0.0.1:{p2}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                c_cat2, _, r_cat2 = _http_request(p2, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat2, 200)
+                cat2 = json.loads(r_cat2)
+                self.assertTrue(cat2["stage_available"])
+                self.assertFalse(cat2["restart_required"])
+                decks = [d for l in cat2["lessons"] for d in l.get("decks", [])]
+                self.assertGreaterEqual(len(decks), 2)
+
+                c_sel2, _, r_sel2 = _http_request(
+                    p2,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin2,
+                    body=json.dumps({"deck_id": decks[0]["deck_id"], "seq": 1}).encode("utf-8"),
+                )
+                self.assertEqual(c_sel2, 200)
+                sel2 = json.loads(r_sel2)
+                self.assertTrue(sel2["stage_url"].startswith(f"http://127.0.0.1:{server2.stage_port}/s/"))
+
+                parsed_stage = urllib.parse.urlparse(sel2["stage_url"])
+                c_deck_ok, _, _ = _http_request(server2.stage_port, "GET", parsed_stage.path)
+                self.assertEqual(c_deck_ok, 200)
+
+                # 7. Flipping projection.enabled from true -> false while running immediately blocks BOTH hub and stage with 403!
+                cfg_obj["projection"]["enabled"] = False
+                cfg_path.write_text(json.dumps(cfg_obj, indent=2) + "\n", encoding="utf-8")
+                c_proj_off, _, _ = _http_request(p2, "GET", "/projection")
+                c_cat_off, _, _ = _http_request(p2, "GET", "/api/projection/catalog")
+                c_sel_off, _, _ = _http_request(
+                    p2, "POST", "/api/projection/session/select", headers=same_origin2, body=b"{}"
+                )
+                c_stage_off, _, _ = _http_request(server2.stage_port, "GET", parsed_stage.path)
+                self.assertEqual(c_proj_off, 403)
+                self.assertEqual(c_cat_off, 403)
+                self.assertEqual(c_sel_off, 403)
+                self.assertEqual(c_stage_off, 403)
+
+                _, _, r_st_off = _http_request(p2, "GET", "/api/stale")
+                st_off = json.loads(r_st_off)
+                self.assertTrue(st_off["restart_required"])
+                self.assertIn("projection_stage_stop_requires_restart", st_off["restart_reasons"])
+            finally:
+                server2.shutdown()
+                server2.server_close()
+
+    def test_pointer_lesson_time_aware_p2_p10_afternoon_untimed_and_overlap(self) -> None:
+        today = "2026-12-19"
+        p2_p10 = [
+            {
+                "course_id": "C1",
+                "lesson_id": "L-P10",
+                "date": today,
+                "period": "P10",
+                "start_time": "14:00",
+                "end_time": "15:00",
+            },
+            {
+                "course_id": "C1",
+                "lesson_id": "L-P2",
+                "date": today,
+                "period": "P2",
+                "start_time": "08:30",
+                "end_time": "09:20",
+            },
+            {
+                "course_id": "C1",
+                "lesson_id": "L-NEXT",
+                "date": "2026-12-20",
+                "period": "P1",
+                "start_time": "08:30",
+                "end_time": "09:20",
+            },
+        ]
+        # Before morning class -> P2 (never P10).
+        self.assertEqual(
+            _select_pointer_lesson(p2_p10, today_iso=today, now_time="08:00"),
+            {"course_id": "C1", "lesson_id": "L-P2"},
+        )
+        # During morning class -> P2.
+        self.assertEqual(
+            _select_pointer_lesson(p2_p10, today_iso=today, now_time="08:50"),
+            {"course_id": "C1", "lesson_id": "L-P2"},
+        )
+        # Afternoon reopen after P2 ended -> P10 (never stale morning P2).
+        self.assertEqual(
+            _select_pointer_lesson(p2_p10, today_iso=today, now_time="13:30"),
+            {"course_id": "C1", "lesson_id": "L-P10"},
+        )
+        # During afternoon P10 -> P10.
+        self.assertEqual(
+            _select_pointer_lesson(p2_p10, today_iso=today, now_time="14:20"),
+            {"course_id": "C1", "lesson_id": "L-P10"},
+        )
+        # After all today's classes finished -> advances to next future day's first class.
+        self.assertEqual(
+            _select_pointer_lesson(p2_p10, today_iso=today, now_time="15:30"),
+            {"course_id": "C1", "lesson_id": "L-NEXT"},
+        )
+        # After all today's classes finished with NO future day -> None.
+        self.assertIsNone(
+            _select_pointer_lesson(p2_p10[:2], today_iso=today, now_time="16:00")
+        )
+
+        # Untimed lessons: natural period ordering picks P2 ahead of P10; tied/missing periods return None.
+        self.assertEqual(
+            _select_pointer_lesson(
+                [
+                    {"course_id": "C1", "lesson_id": "U-P10", "date": today, "period": "P10"},
+                    {"course_id": "C1", "lesson_id": "U-P2", "date": today, "period": "P2"},
+                ],
+                today_iso=today,
+                now_time="10:00",
+            ),
+            {"course_id": "C1", "lesson_id": "U-P2"},
+        )
+        self.assertIsNone(
+            _select_pointer_lesson(
+                [
+                    {"course_id": "C1", "lesson_id": "U-A", "date": today, "period": ""},
+                    {"course_id": "C2", "lesson_id": "U-B", "date": today, "period": ""},
+                ],
+                today_iso=today,
+                now_time="10:00",
+            )
+        )
+        self.assertIsNone(
+            _select_pointer_lesson(
+                [
+                    {"course_id": "C1", "lesson_id": "U-A", "date": today, "period": "P2"},
+                    {"course_id": "C2", "lesson_id": "U-B", "date": today, "period": "P2"},
+                ],
+                today_iso=today,
+                now_time="10:00",
+            )
+        )
+
+        # Overlapping schedules: during overlap OR equal start time -> None (stay on cover, never guess).
+        overlapping = [
+            {
+                "course_id": "C1",
+                "lesson_id": "OV-1",
+                "date": today,
+                "period": "P2",
+                "start_time": "09:00",
+                "end_time": "10:00",
+            },
+            {
+                "course_id": "C2",
+                "lesson_id": "OV-2",
+                "date": today,
+                "period": "P2",
+                "start_time": "09:30",
+                "end_time": "10:30",
+            },
+        ]
+        self.assertIsNone(_select_pointer_lesson(overlapping, today_iso=today, now_time="09:45"))
+        same_start = [
+            {
+                "course_id": "C1",
+                "lesson_id": "SS-1",
+                "date": today,
+                "period": "P1",
+                "start_time": "09:00",
+                "end_time": "09:50",
+            },
+            {
+                "course_id": "C2",
+                "lesson_id": "SS-2",
+                "date": today,
+                "period": "P1",
+                "start_time": "09:00",
+                "end_time": "10:00",
+            },
+        ]
+        self.assertIsNone(_select_pointer_lesson(same_start, today_iso=today, now_time="08:00"))
+        self.assertIsNone(_select_pointer_lesson(same_start, today_iso=today, now_time="09:15"))
+
+        # Live HTTP /api/projection/catalog lists P2 (08:30-09:20) strictly before P10 (14:00-15:00) on future date.
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = prepare_demo_runtime(repo_root=REPO_ROOT, runtime_parent=Path(tmp))
+            (ws / "schedules" / "calc1.csv").write_text(
+                "lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n"
+                "CALC1-P10,2099-09-07,P10,14:00,15:00,Afternoon Limits,lesson,1.1,\n"
+                "CALC1-P2,2099-09-07,P2,08:30,09:20,Morning Limits,lesson,1.1,\n",
+                encoding="utf-8",
+            )
+            server = create_server(ws, host="127.0.0.1", port=0, stage_port=0, auto_build=True)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                c_cat, _, r_cat = _http_request(server.bound_port, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat, 200)
+                cat = json.loads(r_cat)
+                calc_ids = [l["lesson_id"] for l in cat["lessons"] if l["course_id"] == "CALC1"]
+                self.assertEqual(calc_ids, ["CALC1-P2", "CALC1-P10"])
+                self.assertEqual(cat["pointer_lesson"], {"course_id": "CALC1", "lesson_id": "CALC1-P2"})
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

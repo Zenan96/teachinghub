@@ -43,6 +43,15 @@ class SnapshotIntegrityError(RuntimeError):
     """Raised when SNAPSHOT_HEAD and its paired index/search files fail verification."""
 
 
+class _SnapshotGenerationPrunedError(Exception):
+    """Internal signal that a generation vanished because SNAPSHOT_HEAD rotated concurrently."""
+
+    def __init__(self, generation_id: str, detail: str) -> None:
+        super().__init__(detail)
+        self.generation_id = generation_id
+        self.detail = detail
+
+
 class ReadWriteLock:
     """Fair readers-writer lock preventing writer starvation during snapshot switches."""
 
@@ -132,6 +141,20 @@ class SnapshotStore:
         except (PathSecurityError, OSError):
             return False
 
+    def _peek_head_generation_id(self) -> str | None:
+        try:
+            head_file = resolve_workspace_path(
+                self.workspace_root, HEAD_REL, allow_missing=False, forbid_symlinks=True
+            )
+            st = os.lstat(head_file)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                return None
+            head = json.loads(head_file.read_bytes().decode("utf-8"))
+            gen_id = head.get("generation_id") if isinstance(head, dict) else None
+            return gen_id if isinstance(gen_id, str) and gen_id else None
+        except Exception:
+            return None
+
     def _load_pair_unlocked(self) -> SnapshotPair:
         try:
             head_file = resolve_workspace_path(
@@ -158,6 +181,7 @@ class SnapshotStore:
             if not isinstance(head.get(req), str) or not head[req]:
                 raise SnapshotIntegrityError(f"SNAPSHOT_HEAD.json missing required field {req!r}")
 
+        attempted_gen = head["generation_id"]
         try:
             index_path = resolve_workspace_path(
                 self.workspace_root,
@@ -172,10 +196,21 @@ class SnapshotStore:
                 forbid_symlinks=True,
             )
         except PathSecurityError as exc:
+            latest_gen = self._peek_head_generation_id()
+            if latest_gen is not None and latest_gen != attempted_gen:
+                raise _SnapshotGenerationPrunedError(attempted_gen, str(exc)) from exc
             raise SnapshotIntegrityError(f"snapshot path invalid or missing: {exc}") from exc
 
-        index_raw = index_path.read_bytes()
-        search_raw = search_path.read_bytes()
+        try:
+            index_raw = index_path.read_bytes()
+            search_raw = search_path.read_bytes()
+        except FileNotFoundError as exc:
+            latest_gen = self._peek_head_generation_id()
+            if latest_gen is not None and latest_gen != attempted_gen:
+                raise _SnapshotGenerationPrunedError(attempted_gen, str(exc)) from exc
+            raise SnapshotIntegrityError(f"snapshot generation file missing: {exc}") from exc
+        except OSError as exc:
+            raise SnapshotIntegrityError(f"snapshot generation unreadable: {exc}") from exc
 
         if sha256_bytes(index_raw) != head["index_sha256"]:
             raise SnapshotIntegrityError("index.json SHA-256 mismatch against SNAPSHOT_HEAD")
@@ -204,9 +239,19 @@ class SnapshotStore:
             search_raw=search_raw,
         )
 
-    def read_pair(self) -> SnapshotPair:
-        with self.rw_lock.read_lock():
-            return self._load_pair_unlocked()
+    def read_pair(self, *, max_rotation_retries: int = 2) -> SnapshotPair:
+        attempts = max(0, int(max_rotation_retries)) + 1
+        last_pruned: _SnapshotGenerationPrunedError | None = None
+        for _ in range(attempts):
+            try:
+                with self.rw_lock.read_lock():
+                    return self._load_pair_unlocked()
+            except _SnapshotGenerationPrunedError as exc:
+                last_pruned = exc
+        assert last_pruned is not None
+        raise SnapshotIntegrityError(
+            f"snapshot generation {last_pruned.generation_id} was replaced during read; retry request"
+        ) from last_pruned
 
     def _inspect_tool_generation(self, gen_name: str) -> tuple[Path, list[Path]] | None:
         """Return `(gen_dir, verified_files)` ONLY if `gen_name` is a verified tool-owned generation."""

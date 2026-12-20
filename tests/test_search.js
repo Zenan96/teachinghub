@@ -2111,3 +2111,64 @@ test('loadLessonGrantIntoBox consumes course-level student_candidates_by_course 
   assert.ok(box.innerHTML.includes('L01_Student.pdf'));
   assert.ok(box.innerHTML.includes('btn-grant-handout'));
 });
+
+test('shared recent_collapse_cases.json fixture matches index.html recentCollapseKey and buildRecentGroups', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const fixturePath = path.join(__dirname, 'fixtures', 'recent_collapse_cases.json');
+  const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
+  assert.ok(Array.isArray(fixture.cases) && fixture.cases.length >= 5);
+
+  const { win } = loadPortedHomeInVm();
+  const home = win.TeachingHubHome;
+  assert.equal(typeof home.recentCollapseKey, 'function');
+  assert.equal(typeof home.buildRecentGroups, 'function');
+
+  for (const tc of fixture.cases) {
+    for (const doc of tc.docs) {
+      assert.equal(
+        home.recentCollapseKey(doc),
+        tc.expected_keys[doc.id],
+        `JS collapse key mismatch for ${tc.id}/${doc.id}`
+      );
+    }
+    const groups = home.buildRecentGroups(
+      tc.docs,
+      home.resolveRecentRange({ mode: 'range', start: '2026-12-01', end: '2026-12-31' }, '2026-12-20'),
+      { courses: new Set(['CALC1']), kinds: new Set(), aud: '', arch: false, src: false },
+      ''
+    );
+    assert.equal(groups.length, tc.expected_group_count, tc.id);
+    const actualGroups = Array.from(groups, (g) => ({
+      latest_rel: g.rel,
+      history_rels: Array.from(g.history || [], (h) => h.rel)
+    }));
+    assert.deepEqual(actualGroups, tc.expected_groups, tc.id);
+  }
+});
+
+test('projection_shell distinguishes restart-required stage from no-deck and honors explicit pointer_lesson=null', () => {
+  const win = loadProjectionShellInVm();
+  const api = win.TeachingHubProjectionShell;
+  assert.equal(typeof api.isStageRestartRequired, 'function');
+
+  // P2-1: unstarted stage -> restart_required (never unavailable/no-deck).
+  assert.equal(api.isStageRestartRequired({ stage_available: false, restart_reasons: ['projection_stage_not_started'] }), true);
+  assert.equal(api.isStageRestartRequired({ stage_available: true, restart_reasons: [] }), false);
+  assert.equal(api.resolveCoverStatus(null, { restartRequired: true }), 'restart_required');
+  assert.equal(api.resolveCoverStatus({ course_id: 'C1', lesson_id: 'L1', decks: [] }, { restartRequired: true }), 'restart_required');
+
+  // P2-2: when server explicitly sets pointer_lesson: null (e.g. overlap or all today's classes finished),
+  // stay on catalog cover instead of blindly auto-opening the first lesson on/after today.
+  const today = '2026-12-19';
+  const morningWithDeck = { course_id: 'C1', lesson_id: 'P2', date: today, decks: [{ deck_id: 'd_am' }] };
+  const afternoonWithDeck = { course_id: 'C1', lesson_id: 'P10', date: today, decks: [{ deck_id: 'd_pm' }] };
+  const overlapCatalog = {
+    pointer_lesson: null,
+    lessons: [morningWithDeck, afternoonWithDeck]
+  };
+  assert.equal(api.selectInitialProjectionLesson(overlapCatalog, today, null), null);
+  // Explicit teacher URL target still wins even when default pointer_lesson is null.
+  const explicit = api.selectInitialProjectionLesson(overlapCatalog, today, { course_id: 'C1', lesson_id: 'P10' });
+  assert.equal(explicit && explicit.lesson_id, 'P10');
+});

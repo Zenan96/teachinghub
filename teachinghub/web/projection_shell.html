@@ -293,6 +293,9 @@ html[data-resolved-theme="dark"] .lesson-item.active{border-color:var(--forest)}
 .status-badge[data-state="paused"]{background:var(--amber-bg);border-color:var(--amber-bd);color:var(--amber-tx)}
 .status-badge[data-state="paused"] .dot-wrap{background:rgba(196,106,16,.18)}
 .status-badge[data-state="paused"] .dot{background:var(--amber-dot)}
+.status-badge[data-state="restart_required"]{background:var(--amber-bg);border-color:var(--amber-bd);color:var(--amber-tx)}
+.status-badge[data-state="restart_required"] .dot-wrap{background:rgba(196,106,16,.18)}
+.status-badge[data-state="restart_required"] .dot{background:var(--amber-dot)}
 .status-badge[data-state="error"]{background:var(--err-bg);border-color:var(--err-bd);color:var(--err-tx)}
 .status-badge[data-state="error"] .dot-wrap{background:rgba(192,57,43,.18)}
 .status-badge[data-state="error"] .dot{background:var(--err-dot)}
@@ -553,6 +556,7 @@ body.stage-present .stage-hud{display:inline-flex}
       </span>
       <a class="ghost-util" href="/" id="btn-back">← 检索台</a>
       <span class="stale-pill" id="schedule-stale-badge" style="display:none">课表已变更 · 请重建索引</span>
+      <span class="stale-pill" id="stage-restart-badge" style="display:none">需重启服务以启动投屏舞台</span>
     </div>
     <div class="hdr-right">
       <nav class="course-track" id="course-track" aria-label="Course filter"></nav>
@@ -734,6 +738,9 @@ body.stage-present .stage-hud{display:inline-flex}
     next_tag: '下一节',
     paused_tag: 'PAUSED',
     no_deck: '无课件',
+    restart_required_option: '需重启服务后加载课件',
+    restart_badge: '需重启服务以启动投屏舞台',
+    status_restart_required: '需重启服务',
     deck_count: '{count} 份课件',
     screens_count: '{count} 页',
     starts_with: '起始页 {pool} ({clock})',
@@ -745,6 +752,9 @@ body.stage-present .stage-hud{display:inline-flex}
     handout_verified: '学生讲义已验证',
     empty_prompt: '请从左侧目录选择一节已就绪的课次开始投屏。',
     empty_no_deck: '当前课次尚未关联可投屏的离线课件。',
+    stage_restart_required: '课堂投屏是在服务启动后才启用的，隔离投屏舞台尚未创建。请直接重启 TeachingHub 以启动舞台并加载课件（无需修改文件）。',
+    rail_restart_required: '隔离投屏舞台尚未启动，请重启 TeachingHub 后加载已注册课件。',
+    scheduled_heading: '已排课次',
     requested_unavailable: '请求的课次（{label}）暂无可用投屏课件，请从左侧目录选择其他课次。',
     display_hint: '拖到投屏屏幕后按 F 全屏',
     fullscreen_btn: '全屏',
@@ -903,6 +913,9 @@ body.stage-present .stage-hud{display:inline-flex}
     }
     const refToday = todayIso || formatLocalIsoDate();
     let target = null;
+    const hasExplicitPointer = Boolean(
+      catalog && Object.prototype.hasOwnProperty.call(catalog, 'pointer_lesson')
+    );
     const ptr = catalog && catalog.pointer_lesson;
     if (ptr) {
       const matched = lessons.find(
@@ -911,8 +924,7 @@ body.stage-present .stage-hud{display:inline-flex}
       if (matched && String(matched.date || '') >= refToday) {
         target = matched;
       }
-    }
-    if (!target) {
+    } else if (!hasExplicitPointer) {
       target = lessons.find((l) => String(l.date || '') >= refToday) || null;
     }
     if (!target) return null;
@@ -956,8 +968,15 @@ body.stage-present .stage-hud{display:inline-flex}
     return { allReady, courses: list };
   }
 
+  function isStageRestartRequired(catalog) {
+    if (!catalog || typeof catalog !== 'object') return false;
+    if (catalog.stage_available === false) return true;
+    return Array.isArray(catalog.restart_reasons) && catalog.restart_reasons.includes('projection_stage_not_started');
+  }
+
   function resolveCoverStatus(item, opts) {
     const o = opts || {};
+    if (o.restartRequired) return 'restart_required';
     if (o.error) return 'error';
     if (!item) return 'idle';
     const hasDeck = Array.isArray(item.decks) && item.decks.length > 0;
@@ -1069,6 +1088,7 @@ body.stage-present .stage-hud{display:inline-flex}
     parseRequestedProjectionTarget,
     selectInitialProjectionLesson,
     computeCourseTabs,
+    isStageRestartRequired,
     resolveCoverStatus,
     isStageReadyForLesson,
     canonicalizeStageUrl,
@@ -1386,6 +1406,7 @@ body.stage-present .stage-hud{display:inline-flex}
     setText('shell-title', t('brand'));
     setText('shell-sub', '· ' + t('brand_sub'));
     setText('schedule-stale-badge', t('stale_badge'));
+    setText('stage-restart-badge', t('restart_badge'));
     setText('btn-lang', t('lang_toggle'));
     setText('handout-label', t('link_worksheet'));
     setText('stage-handout-label', t('link_worksheet'));
@@ -1468,10 +1489,15 @@ body.stage-present .stage-hud{display:inline-flex}
 
     const readyItems = lessons.filter((l) => Array.isArray(l.decks) && l.decks.length > 0);
     const plannedItems = lessons.filter((l) => !Array.isArray(l.decks) || l.decks.length === 0);
+    const stageRestartReq = isStageRestartRequired(state.catalog);
     const chunks = [];
 
     if (!readyItems.length) {
-      chunks.push('<div class="rail-empty">' + esc(t('empty_no_deck')) + '</div>');
+      if (stageRestartReq) {
+        chunks.push('<div class="rail-empty" data-restart-required="1">' + esc(t('rail_restart_required')) + '</div>');
+      } else {
+        chunks.push('<div class="rail-empty">' + esc(t('empty_no_deck')) + '</div>');
+      }
     } else {
       for (const item of readyItems) {
         const key = lessonKey(item.course_id, item.lesson_id);
@@ -1525,7 +1551,7 @@ body.stage-present .stage-hud{display:inline-flex}
     }
 
     if (plannedItems.length) {
-      chunks.push('<div class="planned-heading">' + esc(t('planned_heading')) + '</div>');
+      chunks.push('<div class="planned-heading">' + esc(stageRestartReq ? t('scheduled_heading') : t('planned_heading')) + '</div>');
       for (const item of plannedItems) {
         const key = lessonKey(item.course_id, item.lesson_id);
         const isSel = key === state.selectedKey;
@@ -1554,9 +1580,11 @@ body.stage-present .stage-hud{display:inline-flex}
     const item = selectedLessonItem();
     const deck = selectedDeckItem(item);
     const hasDeck = Boolean(item && deck);
-    const stageReady = isStageReadyForCurrentSelection();
+    const stageRestartReq = isStageRestartRequired(state.catalog);
+    const stageReady = !stageRestartReq && isStageReadyForCurrentSelection();
     const isPaused = Boolean(item && stageReady && state.pausedKeys.has(state.selectedKey));
     const status = resolveCoverStatus(item, {
+      restartRequired: stageRestartReq,
       paused: isPaused,
       loading: Boolean(hasDeck && state.stageLoading),
       error: Boolean(state.stageError)
@@ -1639,7 +1667,10 @@ body.stage-present .stage-hud{display:inline-flex}
     if (statusLine) {
       let tone = 'normal';
       let msg = '';
-      if (state.stageError) {
+      if (stageRestartReq) {
+        tone = 'paused';
+        msg = t('stage_restart_required');
+      } else if (state.stageError) {
         tone = 'error';
         msg = t('stage_failed') + state.stageError;
       } else if (hasDeck && state.stageLoading) {
@@ -1902,7 +1933,8 @@ body.stage-present .stage-hud{display:inline-flex}
         };
       } else {
         sel.disabled = true;
-        sel.innerHTML = '<option value="">' + esc(t('no_deck')) + '</option>';
+        const noDeckLabel = isStageRestartRequired(state.catalog) ? t('restart_required_option') : t('no_deck');
+        sel.innerHTML = '<option value="">' + esc(noDeckLabel) + '</option>';
         sel.onchange = null;
       }
     }
@@ -1925,6 +1957,15 @@ body.stage-present .stage-hud{display:inline-flex}
 
     const chosen = syncDeckSelect(item, '');
     renderDirectory();
+    if (isStageRestartRequired(state.catalog)) {
+      state.stageLoading = false;
+      state.mountedKey = '';
+      state.mountedDeckId = '';
+      state.stagePresent = false;
+      syncStagePresentUI();
+      renderHero();
+      return;
+    }
     mountStageIframe(chosen);
   }
 
@@ -1938,6 +1979,10 @@ body.stage-present .stage-hud{display:inline-flex}
     if (staleBadge && staleBadge.style) {
       staleBadge.style.display = catalog.schedule_stale ? 'inline-flex' : 'none';
     }
+    const restartBadge = document.getElementById('stage-restart-badge');
+    if (restartBadge && restartBadge.style) {
+      restartBadge.style.display = isStageRestartRequired(catalog) ? 'inline-flex' : 'none';
+    }
     const originLbl = document.getElementById('stage-origin-label');
     if (originLbl) originLbl.textContent = catalog.stage_origin || '—';
   }
@@ -1950,6 +1995,18 @@ body.stage-present .stage-hud{display:inline-flex}
       state.catalog = catalog;
       applyCatalogChrome(catalog);
       renderCourseTrack();
+      if (isStageRestartRequired(catalog)) {
+        state.stageLoading = false;
+        state.mountedKey = '';
+        state.mountedDeckId = '';
+        state.stagePresent = false;
+        syncDeckSelect(selectedLessonItem(), '');
+        syncStagePresentUI();
+        renderDirectory();
+        renderHero();
+        if (showToastOnOk) showToast(t('refreshed_toast'));
+        return;
+      }
       if (state.selectedKey) {
         const prevKey = state.selectedKey;
         const prevDeckId = state.selectedDeckId;
@@ -2136,8 +2193,7 @@ body.stage-present .stage-hud{display:inline-flex}
     } catch (_) {}
     const [, res] = await Promise.all([
       loadLocale(prefLang || 'zh-CN'),
-      fetch('/api/projection/catalog', { credentials: 'same-origin' }),
-      sessionController.ensureSession()
+      fetch('/api/projection/catalog', { credentials: 'same-origin' })
     ]);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const catalog = await res.json();
@@ -2147,6 +2203,13 @@ body.stage-present .stage-hud{display:inline-flex}
     renderCourseTrack();
     renderDirectory();
 
+    if (isStageRestartRequired(catalog)) {
+      syncDeckSelect(null, '');
+      renderHero();
+      return;
+    }
+
+    await sessionController.ensureSession();
     const requestedTarget = parseRequestedProjectionTarget();
     const initial = selectInitialProjectionLesson(catalog, undefined, requestedTarget);
     if (initial) {

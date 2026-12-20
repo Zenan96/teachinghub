@@ -24,12 +24,23 @@ def _collapse_key(doc: dict[str, Any]) -> str:
     booklet = doc.get("booklet")
     if isinstance(booklet, dict) and booklet.get("group_key"):
         return str(booklet["group_key"]) + ":" + str(doc.get("audience") or "unknown")
-    units = doc.get("units") or []
+    dir_scope = "d:" + posixpath.dirname(str(doc.get("rel") or "")).lower()
+    scope_parts = [dir_scope]
+    units = [u for u in (doc.get("units") or []) if u is not None and str(u) != ""]
     if units:
-        scope = "u:" + ",".join(str(u) for u in sorted(units))
-    else:
-        scope = "d:" + posixpath.dirname(str(doc.get("rel") or "")).lower()
-    return f"{doc.get('course')}:{doc.get('kind')}:{doc.get('audience')}:{_normalize_stem(doc.get('name', ''))}|{scope}"
+        sorted_units = sorted(
+            units,
+            key=lambda u: (0, int(u)) if str(u).isdigit() else (1, str(u)),
+        )
+        scope_parts.append("u:" + ",".join(str(u) for u in sorted_units))
+    lesson_id = str(doc.get("lesson_id") or "").strip().lower()
+    if lesson_id:
+        scope_parts.append("l:" + lesson_id)
+    scope = "|".join(scope_parts)
+    return (
+        f"{doc.get('course') or ''}:{doc.get('kind') or ''}:{doc.get('audience') or 'unknown'}:"
+        f"{_normalize_stem(doc.get('name', ''))}|{scope}"
+    )
 
 
 def build_recent_view(

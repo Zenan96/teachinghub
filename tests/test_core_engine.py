@@ -627,6 +627,104 @@ class TestCoreEngine(unittest.TestCase):
             )
             self.assertTrue(all(i["history_count"] == 0 for i in dir_recent["items"]))
 
+    def test_schedule_orders_by_valid_time_then_natural_period_p2_before_p10(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_sched_order")
+            (ws / "schedules" / "calc1.csv").write_text(
+                "lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n"
+                "CALC1-P10,2026-09-07,P10,14:00,15:00,Afternoon Class,lesson,1.1,\n"
+                "CALC1-P2,2026-09-07,P2,08:30,09:20,Morning Class,lesson,1.1,\n"
+                "CALC1-U10,2026-09-08,P10,,,Untimed P10,lesson,1.2,\n"
+                "CALC1-U2,2026-09-08,P2,,,Untimed P2,lesson,1.2,\n",
+                encoding="utf-8",
+            )
+            cfg = load_config(ws)
+            slots = [s for s in load_all_schedules(cfg) if s["course_id"] == "CALC1"]
+            day1 = [s["lesson_id"] for s in slots if s["date"] == "2026-09-07"]
+            day2 = [s["lesson_id"] for s in slots if s["date"] == "2026-09-08"]
+            self.assertEqual(day1, ["CALC1-P2", "CALC1-P10"])
+            self.assertEqual(day2, ["CALC1-U2", "CALC1-U10"])
+
+    def test_lesson_matching_prefers_explicit_id_then_single_date_then_unique_topic(self) -> None:
+        from teachinghub.scanner import _match_lesson_id
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_match_priority")
+            (ws / "schedules" / "calc1.csv").write_text(
+                "lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n"
+                "CALC1-L01,2026-09-07,P1,08:30,09:20,Limits Intro,lesson,1.1,\n"
+                "CALC1-L02,2026-09-09,P1,08:30,09:20,Limits Practice,lesson,1.1,\n"
+                "CALC1-L03,2026-09-11,P2,08:30,09:20,Derivatives AM,lesson,2.1,\n"
+                "CALC1-L04,2026-09-11,P10,14:00,15:00,Derivatives PM,lesson,2.1,\n"
+                "CALC1-L05,2026-09-14,P1,08:30,09:20,Unique Topic Lesson,lesson,2.2,\n",
+                encoding="utf-8",
+            )
+            calc_ws = ws / "courses" / "Calc1" / "worksheets"
+            (calc_ws / "2026-09-09_Topic_1.1_Student.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+            (calc_ws / "Topic_1.1_Shared_Notes_Student.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+            (calc_ws / "2026-09-11_P10_Topic_2.1_Student.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+            (calc_ws / "2026-09-11_Topic_2.1_NoPeriod_Student.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+            (calc_ws / "Topic_2.2_Unique_Student.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+            (calc_ws / "2026-09-25_Topic_2.2_UnscheduledDate_Student.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+
+            cfg = load_config(ws)
+            idx = build_index_payload(cfg)
+            by_name = {m["name"]: m["lesson_id"] for m in idx["materials"] if m["course"] == "CALC1"}
+
+            # Explicit single date beats shared topic 1.1 -> matches 9/9 (CALC1-L02), NOT 9/7!
+            self.assertEqual(by_name["2026-09-09_Topic_1.1_Student.pdf"], "CALC1-L02")
+            # Shared topic across 9/7 and 9/9 with no explicit date or ID -> course-level (None), no guess.
+            self.assertIsNone(by_name["Topic_1.1_Shared_Notes_Student.pdf"])
+            # Same-day multi-slot disambiguated by unique period P10 -> CALC1-L04.
+            self.assertEqual(by_name["2026-09-11_P10_Topic_2.1_Student.pdf"], "CALC1-L04")
+            # Same-day multi-slot without period -> course-level (None).
+            self.assertIsNone(by_name["2026-09-11_Topic_2.1_NoPeriod_Student.pdf"])
+            # Unique topic with no conflicting date -> matches CALC1-L05.
+            self.assertEqual(by_name["Topic_2.2_Unique_Student.pdf"], "CALC1-L05")
+            # Explicit date not on schedule -> stays course-level (None) instead of falling through to topic.
+            self.assertIsNone(by_name["2026-09-25_Topic_2.2_UnscheduledDate_Student.pdf"])
+
+        # Ambiguous multi-explicit-ID and substring-ID edge cases.
+        slots = [
+            {"lesson_id": "CALC1-L01", "lesson_id_source": "explicit", "date": "2026-09-07", "period": "P1", "topics": ["1.1"]},
+            {"lesson_id": "L01", "lesson_id_source": "explicit", "date": "2026-09-08", "period": "P1", "topics": []},
+            {"lesson_id": "L02", "lesson_id_source": "explicit", "date": "2026-09-09", "period": "P1", "topics": []},
+        ]
+        self.assertEqual(_match_lesson_id("courses/C/CALC1-L01_ws.pdf", "CALC1-L01_ws.pdf", [], slots), "CALC1-L01")
+        self.assertIsNone(_match_lesson_id("courses/C/L01_and_L02_review.pdf", "L01_and_L02_review.pdf", [], slots))
+        self.assertIsNone(
+            _match_lesson_id("courses/C/2026-09-07_to_2026-09-09_packet.pdf", "2026-09-07_to_2026-09-09_packet.pdf", ["1.1"], slots)
+        )
+
+    def test_recent_collapse_shared_fixture_matches_python_backend(self) -> None:
+        from teachinghub.recent import _collapse_key
+
+        fixture_path = Path(__file__).resolve().parent / "fixtures" / "recent_collapse_cases.json"
+        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(fixture["cases"]), 5)
+        for case in fixture["cases"]:
+            docs = case["docs"]
+            for doc in docs:
+                self.assertEqual(
+                    _collapse_key(doc),
+                    case["expected_keys"][doc["id"]],
+                    f"collapse key mismatch in case {case['id']} doc {doc['id']}",
+                )
+            view = build_recent_view(
+                {"materials": docs},
+                days=30,
+                now_ts=1797772800.0,
+            )
+            self.assertEqual(view["total"], case["expected_group_count"], case["id"])
+            actual_groups = [
+                {
+                    "latest_rel": item["rel"],
+                    "history_rels": [h["rel"] for h in item["history"]],
+                }
+                for item in view["items"]
+            ]
+            self.assertEqual(actual_groups, case["expected_groups"], case["id"])
+
 
 if __name__ == "__main__":
     unittest.main()

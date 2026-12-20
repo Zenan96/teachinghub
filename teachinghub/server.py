@@ -13,13 +13,19 @@ import sys
 import threading
 import urllib.parse
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 from teachinghub import __version__
-from teachinghub.adapters import ScheduleAdapterError, load_all_schedules
+from teachinghub.adapters import (
+    ScheduleAdapterError,
+    load_all_schedules,
+    natural_period_key,
+    parse_hhmm_minutes,
+    schedule_slot_sort_key,
+)
 from teachinghub.config import ConfigError, WorkspaceConfig, load_config, validate_loopback_host
 from teachinghub.operations import (
     OperationsConflictError,
@@ -163,19 +169,125 @@ def _load_live_projection_state(
         live_schedules = load_all_schedules(fresh_cfg)
         return fresh_cfg, live_schedules, None
     except (ConfigError, ScheduleAdapterError, PathSecurityError, OSError) as exc:
-        return None, None, str(exc)
+        return fresh_cfg, None, str(exc)
+
+
+def _slot_pointer_ref(slot: dict[str, Any]) -> dict[str, str]:
+    return {"course_id": slot["course_id"], "lesson_id": slot["lesson_id"]}
+
+
+def _pick_unambiguous_day_first(day_slots: list[dict[str, Any]]) -> dict[str, str] | None:
+    """Select the unambiguous earliest slot on a single day (valid time first, else natural period)."""
+    if not day_slots:
+        return None
+    timed: list[tuple[int, int | None, dict[str, Any]]] = []
+    untimed: list[dict[str, Any]] = []
+    for slot in day_slots:
+        start_min = parse_hhmm_minutes(slot.get("start_time"))
+        end_min = parse_hhmm_minutes(slot.get("end_time"))
+        if start_min is not None:
+            if end_min is not None and end_min <= start_min:
+                return None
+            timed.append((start_min, end_min, slot))
+        else:
+            untimed.append(slot)
+
+    if timed and untimed:
+        return None
+    if timed:
+        earliest_start = min(item[0] for item in timed)
+        earliest = [item[2] for item in timed if item[0] == earliest_start]
+        if len(earliest) != 1:
+            return None
+        return _slot_pointer_ref(earliest[0])
+
+    if len(untimed) == 1:
+        return _slot_pointer_ref(untimed[0])
+    by_period = sorted(untimed, key=lambda s: natural_period_key(s.get("period")))
+    first_key = natural_period_key(by_period[0].get("period"))
+    second_key = natural_period_key(by_period[1].get("period"))
+    if first_key[0] != 0 or first_key == second_key:
+        return None
+    return _slot_pointer_ref(by_period[0])
 
 
 def _select_pointer_lesson(
     schedules: list[dict[str, Any]],
     *,
     today_iso: str | None = None,
+    now_time: str | None = None,
 ) -> dict[str, str] | None:
-    """Return the first lesson on or after today, or None when all lessons are historical."""
-    ref_today = today_iso or date.today().isoformat()
-    for slot in schedules:
-        if str(slot.get("date") or "") >= ref_today:
-            return {"course_id": slot["course_id"], "lesson_id": slot["lesson_id"]}
+    """Return the active or next unambiguous lesson from local date/time, or None when historical/ambiguous."""
+    if not schedules:
+        return None
+    now_dt = datetime.now()
+    ref_today = today_iso or now_dt.date().isoformat()
+    ref_now = parse_hhmm_minutes(now_time) if now_time is not None else (now_dt.hour * 60 + now_dt.minute)
+    if ref_now is None:
+        ref_now = now_dt.hour * 60 + now_dt.minute
+
+    ordered = sorted(schedules, key=schedule_slot_sort_key)
+    today_slots = [s for s in ordered if str(s.get("date") or "") == ref_today]
+    future_slots = [s for s in ordered if str(s.get("date") or "") > ref_today]
+
+    if today_slots:
+        timed_valid: list[tuple[int, int, dict[str, Any]]] = []
+        timed_start_only: list[tuple[int, dict[str, Any]]] = []
+        untimed: list[dict[str, Any]] = []
+        for slot in today_slots:
+            start_min = parse_hhmm_minutes(slot.get("start_time"))
+            end_min = parse_hhmm_minutes(slot.get("end_time"))
+            if start_min is not None:
+                if end_min is not None:
+                    if end_min <= start_min:
+                        return None
+                    timed_valid.append((start_min, end_min, slot))
+                else:
+                    timed_start_only.append((start_min, slot))
+            else:
+                untimed.append(slot)
+
+        if not (timed_valid or timed_start_only):
+            return _pick_unambiguous_day_first(untimed)
+
+        in_progress = [
+            slot for start_min, end_min, slot in timed_valid if start_min <= ref_now < end_min
+        ]
+        started_unknown_end = [
+            slot for start_min, slot in timed_start_only if start_min <= ref_now
+        ]
+        if len(in_progress) > 1:
+            return None
+        if len(in_progress) == 1:
+            if started_unknown_end or untimed:
+                return None
+            return _slot_pointer_ref(in_progress[0])
+
+        if started_unknown_end:
+            return None
+
+        upcoming: list[tuple[int, dict[str, Any]]] = [
+            (start_min, slot) for start_min, _end_min, slot in timed_valid if start_min > ref_now
+        ]
+        upcoming.extend(
+            (start_min, slot) for start_min, slot in timed_start_only if start_min > ref_now
+        )
+        if upcoming:
+            if untimed:
+                return None
+            earliest_start = min(item[0] for item in upcoming)
+            earliest = [item[1] for item in upcoming if item[0] == earliest_start]
+            if len(earliest) != 1:
+                return None
+            return _slot_pointer_ref(earliest[0])
+
+        if untimed:
+            return None
+
+    if future_slots:
+        next_date = str(future_slots[0].get("date") or "")
+        next_day_slots = [s for s in future_slots if str(s.get("date") or "") == next_date]
+        return _pick_unambiguous_day_first(next_day_slots)
     return None
 
 
@@ -198,6 +310,9 @@ class TeachingHubServer(ThreadingHTTPServer):
     ) -> None:
         self.address_family = socket.AF_INET6 if bind_ipv6 else socket.AF_INET
         self.config = config
+        self.startup_config_server_host = config.server.host
+        self.startup_config_server_port = int(config.server.port)
+        self.startup_projection_enabled = bool(config.projection.enabled)
         self.snapshot_store = snapshot_store
         self.operations = operations
         self.rebuild_lock = threading.Lock()
@@ -206,6 +321,20 @@ class TeachingHubServer(ThreadingHTTPServer):
         self._stage_thread: threading.Thread | None = None
         super().__init__(server_address, TeachingHubHandler)
         self.bound_port = int(self.server_address[1])
+
+    def compute_restart_reasons(self, cfg: WorkspaceConfig | None = None) -> list[str]:
+        """Return startup-bound setting differences requiring a TeachingHub process restart."""
+        target = cfg or self.config
+        reasons: list[str] = []
+        if target.projection.enabled and self.stage_server is None:
+            reasons.append("projection_stage_not_started")
+        elif not target.projection.enabled and self.stage_server is not None:
+            reasons.append("projection_stage_stop_requires_restart")
+        if target.server.host != self.startup_config_server_host:
+            reasons.append("server_host_changed")
+        if int(target.server.port) != self.startup_config_server_port:
+            reasons.append("server_port_changed")
+        return reasons
 
     def server_bind(self) -> None:
         # Skip HTTPServer.server_bind()'s socket.getfqdn() reverse-DNS lookup, which can
@@ -419,16 +548,20 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
 
         live_cfg, config_error = _load_live_projection_config(self.server.config)
         if config_error is not None or live_cfg is None:
+            restart_reasons = self.server.compute_restart_reasons(self.server.config)
             return {
                 "stale": True,
                 "files_stale": snapshot_error is not None,
                 "config_stale": True,
                 "authority_stale": True,
                 "config_error": config_error or "unable to load live workspace configuration",
+                "restart_required": bool(restart_reasons),
+                "restart_reasons": restart_reasons,
                 "now": None,
                 "indexed": indexed_fp,
             }
 
+        restart_reasons = self.server.compute_restart_reasons(live_cfg)
         now_fp = compute_workspace_fingerprint(live_cfg)
         indexed_cfg_sha = indexed_fp.get("config_sha256") or self.server.config.config_sha256
         config_stale = live_cfg.config_sha256 != indexed_cfg_sha
@@ -452,6 +585,8 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             "config_stale": config_stale,
             "authority_stale": config_stale,
             "config_error": None,
+            "restart_required": bool(restart_reasons),
+            "restart_reasons": restart_reasons,
             "now": now_fp,
             "indexed": indexed_fp,
         }
@@ -475,7 +610,11 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             self._serve_web_file("adapter.js", "application/javascript; charset=utf-8")
             return
         if path in {"/projection", "/projection_shell.html"}:
-            if not self.server.config.projection.enabled:
+            live_cfg, _cfg_err = _load_live_projection_config(self.server.config)
+            if live_cfg is not None and not live_cfg.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            if live_cfg is None and not self.server.config.projection.enabled:
                 self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
                 return
             self._serve_web_file(
@@ -596,6 +735,8 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                     "stale": stale_info["stale"],
                     "config_stale": stale_info["config_stale"],
                     "config_error": stale_info["config_error"],
+                    "restart_required": stale_info["restart_required"],
+                    "restart_reasons": stale_info["restart_reasons"],
                 },
             )
             return
@@ -834,6 +975,8 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         "lesson_content_sha256": slot["lesson_content_sha256"],
                         "date": slot["date"],
                         "period": slot.get("period", ""),
+                        "start_time": slot.get("start_time", ""),
+                        "end_time": slot.get("end_time", ""),
                         "title": slot["title"],
                         "kind": slot["kind"],
                         "topics": list(slot.get("topics") or []),
@@ -842,12 +985,17 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         "handout_grant": verdict,
                     }
                 )
+            restart_reasons = self.server.compute_restart_reasons(active_cfg)
+            stage_available = bool(self.server.stage_server is not None and active_cfg.projection.enabled)
             self._send_json(
                 200,
                 {
                     "ok": True,
                     "mode": "sandboxed_active" if is_sandboxed_active_mode(active_cfg) else "static_only",
                     "stage_origin": stage_origin,
+                    "stage_available": stage_available,
+                    "restart_required": bool(restart_reasons),
+                    "restart_reasons": restart_reasons,
                     "pointer_lesson": pointer_lesson,
                     "schedule_stale": schedule_stale,
                     "schedule_error": schedule_error,
@@ -871,6 +1019,9 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
 
         if path == "/api/projection/handout":
             live_cfg, live_schedules, schedule_error = _load_live_projection_state(self.server.config)
+            if live_cfg is not None and not live_cfg.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
             if schedule_error is not None or live_cfg is None or live_schedules is None:
                 self._send_json(
                     403,
@@ -883,9 +1034,6 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         ),
                     },
                 )
-                return
-            if not live_cfg.projection.enabled:
-                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
                 return
             cid = (query.get("course_id") or [""])[0]
             lid = (query.get("lesson_id") or [""])[0]
@@ -988,6 +1136,7 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                             "snapshot.rebuild",
                             {"generation_id": pair.generation_id, "index_sha256": pair.index_sha256[:12]},
                         )
+                    restart_reasons = self.server.compute_restart_reasons(fresh_cfg)
                 self._send_json(
                     200,
                     {
@@ -995,6 +1144,8 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         "generation_id": pair.generation_id,
                         "index_sha256": pair.index_sha256,
                         "material_count": len(pair.index_payload.get("materials", [])),
+                        "restart_required": bool(restart_reasons),
+                        "restart_reasons": restart_reasons,
                     },
                 )
             except PathSecurityError as exc:
@@ -1295,8 +1446,38 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/projection/session/select":
-            if not self.server.config.projection.enabled or self.server.stage_server is None:
+            live_cfg, config_error = _load_live_projection_config(self.server.config)
+            if config_error is not None or live_cfg is None:
+                self._send_json(
+                    409,
+                    {
+                        "ok": False,
+                        "reason_code": "CONFIG_UNREADABLE_REBUILD_REQUIRED",
+                        "error": (
+                            f"Live workspace config unreadable ({config_error}); "
+                            "fix teachinghub.json before selecting a projection deck."
+                        ),
+                    },
+                )
+                return
+            if not live_cfg.projection.enabled:
                 self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            if self.server.stage_server is None:
+                restart_reasons = self.server.compute_restart_reasons(live_cfg)
+                self._send_json(
+                    409,
+                    {
+                        "ok": False,
+                        "reason_code": "PROJECTION_STAGE_RESTART_REQUIRED",
+                        "restart_required": True,
+                        "restart_reasons": restart_reasons,
+                        "error": (
+                            "Projection was enabled after server startup; restart TeachingHub "
+                            "to launch the isolated projection stage."
+                        ),
+                    },
+                )
                 return
             stage_origin = self._stage_origin_for_request()
             raw_sid = body.get("session_id")
@@ -1349,8 +1530,38 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/projection/session/status":
-            if not self.server.config.projection.enabled or self.server.stage_server is None:
+            live_cfg, config_error = _load_live_projection_config(self.server.config)
+            if config_error is not None or live_cfg is None:
+                self._send_json(
+                    409,
+                    {
+                        "ok": False,
+                        "reason_code": "CONFIG_UNREADABLE_REBUILD_REQUIRED",
+                        "error": (
+                            f"Live workspace config unreadable ({config_error}); "
+                            "fix teachinghub.json before checking stage status."
+                        ),
+                    },
+                )
+                return
+            if not live_cfg.projection.enabled:
                 self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            if self.server.stage_server is None:
+                restart_reasons = self.server.compute_restart_reasons(live_cfg)
+                self._send_json(
+                    409,
+                    {
+                        "ok": False,
+                        "reason_code": "PROJECTION_STAGE_RESTART_REQUIRED",
+                        "restart_required": True,
+                        "restart_reasons": restart_reasons,
+                        "error": (
+                            "Projection was enabled after server startup; restart TeachingHub "
+                            "to launch the isolated projection stage."
+                        ),
+                    },
+                )
                 return
             raw_sid = str(body.get("session_id") or "").strip()
             raw_tok = str(body.get("lease_token") or "").strip()
@@ -1374,6 +1585,9 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
 
         if path == "/api/projection/grant":
             live_cfg, live_schedules, schedule_error = _load_live_projection_state(self.server.config)
+            if live_cfg is not None and not live_cfg.projection.enabled:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
             if schedule_error is not None or live_cfg is None or live_schedules is None:
                 self._send_json(
                     409,
@@ -1386,9 +1600,6 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         ),
                     },
                 )
-                return
-            if not live_cfg.projection.enabled:
-                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
                 return
             try:
                 record = grant_student_handout(

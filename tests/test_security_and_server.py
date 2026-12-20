@@ -2343,6 +2343,144 @@ class TestSecurityAndServer(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_concurrent_cli_builds_pruning_active_read_recover_or_503_without_disconnect(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(repo_root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_prune_race")
+            server = create_server(ws, port=0, auto_build=True)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                port = server.bound_port
+                old_pair = server.snapshot_store.read_pair()
+                old_gen = old_pair.generation_id
+
+                # 1. Pause a live GET /api/index right after resolving old_gen's index.json,
+                #    run 3 real external CLI builds so old_gen is pruned on disk, then unblock!
+                reached_old_read = threading.Event()
+                release_old_read = threading.Event()
+                orig_read_bytes = Path.read_bytes
+
+                def _barrier_read_bytes(path_obj: Path) -> bytes:
+                    if path_obj.name == "index.json" and path_obj.parent.name == old_gen:
+                        reached_old_read.set()
+                        release_old_read.wait(timeout=10)
+                    return orig_read_bytes(path_obj)
+
+                result_box: dict[str, object] = {}
+
+                def _fetch_index() -> None:
+                    try:
+                        code, _, raw = _http_request(port, "GET", "/api/index")
+                        result_box["code"] = code
+                        result_box["body"] = json.loads(raw)
+                    except Exception as exc:
+                        result_box["exc"] = exc
+
+                from unittest.mock import patch
+
+                with patch.object(Path, "read_bytes", _barrier_read_bytes):
+                    req_t = threading.Thread(target=_fetch_index)
+                    req_t.start()
+                    self.assertTrue(reached_old_read.wait(timeout=5), "HTTP /api/index never reached old generation read")
+
+                    # Trigger 3 real external CLI builds so keep_generations=3 prunes old_gen!
+                    for _ in range(3):
+                        proc = subprocess.run(
+                            [sys.executable, "-B", "-m", "teachinghub", "build", "--workspace", str(ws)],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(proc.returncode, 0, f"CLI build failed: {proc.stderr}")
+
+                    old_gen_dir = ws / ".teachinghub" / "runtime" / "generations" / old_gen
+                    self.assertFalse(old_gen_dir.exists(), "expected old generation to be pruned after 3 CLI builds")
+
+                    release_old_read.set()
+                    req_t.join(timeout=10)
+
+                self.assertNotIn("exc", result_box, f"in-flight /api/index dropped connection: {result_box.get('exc')!r}")
+                self.assertEqual(result_box.get("code"), 200)
+                body = result_box["body"]
+                assert isinstance(body, dict)
+                latest_pair = server.snapshot_store.read_pair()
+                self.assertEqual(body["generation_id"], latest_pair.generation_id)
+                self.assertEqual(body["index_sha256"], latest_pair.index_sha256)
+                self.assertNotEqual(body["generation_id"], old_gen)
+
+                # 2. When retries are exhausted during rotation, server returns structured retryable 503 (never disconnect).
+                gen_before_503 = server.snapshot_store.read_pair().generation_id
+                reached_503 = threading.Event()
+                release_503 = threading.Event()
+                orig_read_pair = server.snapshot_store.read_pair
+
+                def _zero_retry_read_pair() -> object:
+                    return orig_read_pair(max_rotation_retries=0)
+
+                def _barrier_503(path_obj: Path) -> bytes:
+                    if path_obj.name == "index.json" and path_obj.parent.name == gen_before_503:
+                        reached_503.set()
+                        release_503.wait(timeout=10)
+                    return orig_read_bytes(path_obj)
+
+                res_503: dict[str, object] = {}
+
+                def _fetch_503() -> None:
+                    try:
+                        code, _, raw = _http_request(port, "GET", "/api/index")
+                        res_503["code"] = code
+                        res_503["body"] = json.loads(raw)
+                    except Exception as exc:
+                        res_503["exc"] = exc
+
+                with (
+                    patch.object(server.snapshot_store, "read_pair", _zero_retry_read_pair),
+                    patch.object(Path, "read_bytes", _barrier_503),
+                ):
+                    req2 = threading.Thread(target=_fetch_503)
+                    req2.start()
+                    self.assertTrue(reached_503.wait(timeout=5))
+                    for _ in range(3):
+                        proc = subprocess.run(
+                            [sys.executable, "-B", "-m", "teachinghub", "build", "--workspace", str(ws)],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(proc.returncode, 0, proc.stderr)
+                    release_503.set()
+                    req2.join(timeout=10)
+
+                self.assertNotIn("exc", res_503, f"exhausted retry dropped connection: {res_503.get('exc')!r}")
+                self.assertEqual(res_503.get("code"), 503)
+                b503 = res_503["body"]
+                assert isinstance(b503, dict)
+                self.assertFalse(b503["ok"])
+                self.assertTrue(b503["retryable"])
+
+                # 3. Genuine corruption (HEAD unchanged, file deleted OR SHA-256 tampered) fails immediately as 503.
+                cur_pair = server.snapshot_store.read_pair()
+                cur_idx = ws / ".teachinghub" / "runtime" / cur_pair.head["index_rel"]
+                saved_bytes = cur_idx.read_bytes()
+                cur_idx.write_bytes(saved_bytes + b" ")
+                c_tamper, _, r_tamper = _http_request(port, "GET", "/api/index")
+                self.assertEqual(c_tamper, 503)
+                self.assertIn("SHA-256 mismatch", r_tamper.decode("utf-8"))
+
+                cur_idx.unlink()
+                c_miss, _, r_miss = _http_request(port, "GET", "/api/index")
+                self.assertEqual(c_miss, 503)
+                self.assertEqual(json.loads(r_miss)["ok"], False)
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

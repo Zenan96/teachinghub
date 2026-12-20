@@ -10,6 +10,51 @@ from typing import Any
 ALLOWED_LESSON_KINDS = frozenset({"lesson", "quiz", "exam", "review", "holiday"})
 EXPLICIT_LESSON_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 TIME_RE = re.compile(r"^\d{1,2}:\d{2}(?::\d{2})?$")
+_PERIOD_TOKEN_RE = re.compile(r"(\d+|\D+)")
+
+
+def parse_hhmm_minutes(value: Any) -> int | None:
+    """Parse HH:MM[:SS] into minutes since midnight, or return None if empty/invalid."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or not TIME_RE.fullmatch(text):
+        return None
+    parts = text.split(":")
+    hh, mm = int(parts[0]), int(parts[1])
+    if hh < 0 or hh > 23 or mm < 0 or mm > 59:
+        return None
+    return hh * 60 + mm
+
+
+def natural_period_key(period: Any) -> tuple[int, tuple[tuple[int, int | str], ...]]:
+    """Natural-order sort key for period labels so P2 sorts before P10; empty sorts last."""
+    text = str(period or "").strip().lower()
+    if not text:
+        return (1, ())
+    tokens: list[tuple[int, int | str]] = []
+    for tok in _PERIOD_TOKEN_RE.findall(text):
+        if tok.isdigit():
+            tokens.append((0, int(tok)))
+        else:
+            tokens.append((1, tok))
+    return (0, tuple(tokens))
+
+
+def schedule_slot_sort_key(slot: dict[str, Any]) -> tuple[Any, ...]:
+    """Canonical schedule ordering: date -> valid start_time -> end_time -> natural period -> course -> lesson."""
+    start_min = parse_hhmm_minutes(slot.get("start_time"))
+    end_min = parse_hhmm_minutes(slot.get("end_time"))
+    has_start = 0 if start_min is not None else 1
+    return (
+        str(slot.get("date") or ""),
+        has_start,
+        start_min if start_min is not None else 10**6,
+        end_min if end_min is not None else 10**6,
+        natural_period_key(slot.get("period")),
+        str(slot.get("course_id") or ""),
+        str(slot.get("lesson_id") or ""),
+    )
 
 
 class ScheduleAdapterError(ValueError):
@@ -167,5 +212,5 @@ def normalize_schedule_rows(course_id: str, rows: list[dict[str, Any]]) -> list[
             }
         )
 
-    slots.sort(key=lambda item: (item["date"], item["period"], item["start_time"], item["lesson_id"]))
+    slots.sort(key=schedule_slot_sort_key)
     return slots
