@@ -142,12 +142,24 @@ def _find_indexed_slot(
     return None
 
 
+def _load_live_projection_config(
+    config: WorkspaceConfig,
+) -> tuple[WorkspaceConfig | None, str | None]:
+    """Re-read current workspace config on disk; fail closed on any error."""
+    try:
+        return load_config(config.workspace_root), None
+    except (ConfigError, PathSecurityError, OSError) as exc:
+        return None, str(exc)
+
+
 def _load_live_projection_state(
     config: WorkspaceConfig,
 ) -> tuple[WorkspaceConfig | None, list[dict[str, Any]] | None, str | None]:
     """Re-read current config and schedule files on disk; fail closed on any error."""
+    fresh_cfg, cfg_error = _load_live_projection_config(config)
+    if cfg_error is not None or fresh_cfg is None:
+        return None, None, cfg_error
     try:
-        fresh_cfg = load_config(config.workspace_root)
         live_schedules = load_all_schedules(fresh_cfg)
         return fresh_cfg, live_schedules, None
     except (ConfigError, ScheduleAdapterError, PathSecurityError, OSError) as exc:
@@ -1352,12 +1364,26 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/projection/revoke":
-            if not self.server.config.projection.enabled:
+            live_cfg, config_error = _load_live_projection_config(self.server.config)
+            if config_error is not None or live_cfg is None:
+                self._send_json(
+                    409,
+                    {
+                        "ok": False,
+                        "reason_code": "CONFIG_UNREADABLE_REBUILD_REQUIRED",
+                        "error": (
+                            f"Live workspace config unreadable ({config_error}); "
+                            "fix teachinghub.json before revoking grants."
+                        ),
+                    },
+                )
+                return
+            if not live_cfg.projection.enabled:
                 self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
                 return
             try:
                 record = revoke_student_handout(
-                    self.server.config,
+                    live_cfg,
                     course_id=str(body.get("course_id") or ""),
                     lesson_id=str(body.get("lesson_id") or ""),
                 )

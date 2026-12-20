@@ -25,8 +25,10 @@ from teachinghub.paths import PathSecurityError
 from teachinghub.projection_grants import (
     GrantCorruptError,
     GrantPolicyError,
+    _grants_lock_rel_path,
     evaluate_student_handout_grant,
     grant_student_handout,
+    load_grants_ledger,
     revoke_student_handout,
 )
 from teachinghub.server import _select_pointer_lesson, create_server
@@ -1563,6 +1565,343 @@ class TestStageServerAndDemoCli(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+    def test_revoke_uses_live_config_ledger_and_blocks_handout_display(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(
+                Path(tmp) / "ws_live_revoke",
+                extra_config={
+                    "projection": {
+                        "enabled": True,
+                        "static_only": True,
+                        "student_grants_file": ".teachinghub/grants_old.json",
+                    }
+                },
+            )
+            calc_rel = "courses/Calc1/worksheets/U1_1.1_Limits_Worksheet_Student_v2.pdf"
+            server = create_server(ws, port=0, stage_port=0, auto_build=True)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                same_origin = {
+                    "Origin": f"http://127.0.0.1:{server.bound_port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                # 1. Seed an active grant in the initial (old) ledger.
+                c_g1, _, raw_g1 = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/grant",
+                    headers=same_origin,
+                    body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01", "rel_path": calc_rel}).encode("utf-8"),
+                )
+                self.assertEqual(c_g1, 200, raw_g1)
+                self.assertTrue((ws / ".teachinghub" / "grants_old.json").is_file())
+
+                # 2. Switch teachinghub.json on disk to a new ledger WITHOUT calling /api/rebuild.
+                cfg_path = ws / "teachinghub.json"
+                cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+                cfg_data["projection"]["student_grants_file"] = ".teachinghub/grants_new.json"
+                cfg_path.write_text(json.dumps(cfg_data, indent=2), encoding="utf-8")
+
+                # 3. Grant through HTTP -> writes active grant to live grants_new.json and serves handout.
+                c_g2, _, raw_g2 = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/grant",
+                    headers=same_origin,
+                    body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01", "rel_path": calc_rel}).encode("utf-8"),
+                )
+                self.assertEqual(c_g2, 200, raw_g2)
+                c_ho_before, _, ho_bytes = _http_request(
+                    server.bound_port,
+                    "GET",
+                    "/api/projection/handout?course_id=CALC1&lesson_id=CALC1-L01",
+                )
+                self.assertEqual(c_ho_before, 200)
+                self.assertTrue(ho_bytes.startswith(b"%PDF-"))
+
+                # 4. Revoke through HTTP -> MUST revoke live grants_new.json so actual display endpoint rejects.
+                c_rev, _, raw_rev = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/revoke",
+                    headers=same_origin,
+                    body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01"}).encode("utf-8"),
+                )
+                self.assertEqual(c_rev, 200, raw_rev)
+                self.assertEqual(json.loads(raw_rev)["grant"]["status"], "revoked")
+
+                c_ho_after, _, ho_denied_raw = _http_request(
+                    server.bound_port,
+                    "GET",
+                    "/api/projection/handout?course_id=CALC1&lesson_id=CALC1-L01",
+                )
+                self.assertEqual(c_ho_after, 403, ho_denied_raw)
+                self.assertEqual(json.loads(ho_denied_raw)["reason_code"], "GRANT_INACTIVE")
+
+                c_cat, _, cat_raw = _http_request(server.bound_port, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat, 200)
+                calc_slot = next(
+                    l for l in json.loads(cat_raw)["lessons"]
+                    if l["course_id"] == "CALC1" and l["lesson_id"] == "CALC1-L01"
+                )
+                self.assertFalse(calc_slot["handout_grant"]["allowed"])
+                self.assertEqual(calc_slot["handout_grant"]["reason_code"], "GRANT_INACTIVE")
+
+                # Confirm grants_new.json was revoked while stale grants_old.json remained untouched.
+                new_ledger = json.loads((ws / ".teachinghub" / "grants_new.json").read_text(encoding="utf-8"))
+                old_ledger = json.loads((ws / ".teachinghub" / "grants_old.json").read_text(encoding="utf-8"))
+                self.assertEqual(new_ledger["grants"][0]["status"], "revoked")
+                self.assertEqual(old_ledger["grants"][0]["status"], "active")
+
+                # 5. Negative controls: unreadable live config fails closed (409), disabled projection returns 403.
+                cfg_backup = cfg_path.read_text(encoding="utf-8")
+                cfg_path.write_text("{corrupt json", encoding="utf-8")
+                c_corrupt, _, raw_corrupt = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/revoke",
+                    headers=same_origin,
+                    body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01"}).encode("utf-8"),
+                )
+                self.assertEqual(c_corrupt, 409, raw_corrupt)
+                self.assertEqual(json.loads(raw_corrupt)["reason_code"], "CONFIG_UNREADABLE_REBUILD_REQUIRED")
+
+                cfg_disabled = json.loads(cfg_backup)
+                cfg_disabled["projection"]["enabled"] = False
+                cfg_path.write_text(json.dumps(cfg_disabled, indent=2), encoding="utf-8")
+                c_dis, _, _ = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/revoke",
+                    headers=same_origin,
+                    body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01"}).encode("utf-8"),
+                )
+                self.assertEqual(c_dis, 403)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_cross_process_concurrent_cli_and_web_grant_revoke_preserve_both(self) -> None:
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(REPO_ROOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_concurrent_grants")
+            calc_rel = "courses/Calc1/worksheets/U1_1.1_Limits_Worksheet_Student_v2.pdf"
+            phys_rel = "courses/Phys1/worksheets/U1_Kinematics_Worksheet_Student.pdf"
+            _write_minimal_pdf(ws / phys_rel, "Synthetic Kinematics Student Handout")
+
+            server = create_server(ws, port=0, stage_port=0, auto_build=True)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                same_origin = {
+                    "Origin": f"http://127.0.0.1:{server.bound_port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                # Seed CALC1-L01 as active first.
+                c_seed, _, raw_seed = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/grant",
+                    headers=same_origin,
+                    body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01", "rel_path": calc_rel}).encode("utf-8"),
+                )
+                self.assertEqual(c_seed, 200, raw_seed)
+
+                # Part A: Deterministic cross-process serialization proof.
+                # Child process acquires the shared OS ledger lock, signals LOCKED, sleeps 0.25s,
+                # revokes CALC1-L01 via revoke_student_handout logic, and releases lock.
+                # Meanwhile parent Web server immediately issues POST /api/projection/grant for PHYS1-L01.
+                child_script = (
+                    "import json, sys, time\n"
+                    "from pathlib import Path\n"
+                    "from teachinghub.config import load_config\n"
+                    "from teachinghub.paths import atomic_write_json, resolve_safe_write_target\n"
+                    "from teachinghub.projection_grants import _grants_ledger_lock, load_grants_ledger\n"
+                    "cfg = load_config(Path(sys.argv[1]))\n"
+                    "with _grants_ledger_lock(cfg):\n"
+                    "    sys.stdout.write('LOCKED\\n')\n"
+                    "    sys.stdout.flush()\n"
+                    "    time.sleep(0.25)\n"
+                    "    ledger = load_grants_ledger(cfg)\n"
+                    "    for g in ledger['grants']:\n"
+                    "        if g['course_id'] == 'CALC1' and g['lesson_id'] == 'CALC1-L01':\n"
+                    "            g['status'] = 'revoked'\n"
+                    "            g['revoked_at'] = '2026-12-20T08:00:00Z'\n"
+                    "    target = resolve_safe_write_target(cfg.workspace_root, cfg.projection.student_grants_file)\n"
+                    "    atomic_write_json(target, ledger)\n"
+                )
+                proc_hold = subprocess.Popen(
+                    [sys.executable, "-B", "-c", child_script, str(ws)],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                try:
+                    assert proc_hold.stdout is not None
+                    ready_line = proc_hold.stdout.readline().strip()
+                    self.assertEqual(ready_line, "LOCKED")
+                    t0 = time.monotonic()
+                    c_web_grant, _, raw_wg = _http_request(
+                        server.bound_port,
+                        "POST",
+                        "/api/projection/grant",
+                        headers=same_origin,
+                        body=json.dumps({"course_id": "PHYS1", "lesson_id": "PHYS1-L01", "rel_path": phys_rel}).encode("utf-8"),
+                    )
+                    elapsed = time.monotonic() - t0
+                    out_h, err_h = proc_hold.communicate(timeout=10)
+                    self.assertEqual(proc_hold.returncode, 0, err_h)
+                finally:
+                    if proc_hold.poll() is None:
+                        proc_hold.kill()
+                        proc_hold.wait(timeout=5)
+
+                self.assertEqual(c_web_grant, 200, raw_wg)
+                self.assertGreaterEqual(elapsed, 0.20, f"Web grant did not block on cross-process lock ({elapsed:.3f}s)")
+
+                # Both cross-process updates MUST survive: CALC1 stays revoked AND PHYS1 is active.
+                c_calc_ho, _, raw_calc_ho = _http_request(
+                    server.bound_port,
+                    "GET",
+                    "/api/projection/handout?course_id=CALC1&lesson_id=CALC1-L01",
+                )
+                self.assertEqual(c_calc_ho, 403, raw_calc_ho)
+                self.assertEqual(json.loads(raw_calc_ho)["reason_code"], "GRANT_INACTIVE")
+                c_phys_ho, _, raw_phys_ho = _http_request(
+                    server.bound_port,
+                    "GET",
+                    "/api/projection/handout?course_id=PHYS1&lesson_id=PHYS1-L01",
+                )
+                self.assertEqual(c_phys_ho, 200)
+                self.assertTrue(raw_phys_ho.startswith(b"%PDF-"))
+
+                # Part B: Real parallel CLI subprocess vs Web HTTP across alternating rounds.
+                for round_idx in range(6):
+                    if round_idx % 2 == 0:
+                        # PHYS1 currently active, CALC1 currently revoked -> CLI revokes PHYS1 while Web grants CALC1.
+                        cli_proc = subprocess.Popen(
+                            [
+                                sys.executable, "-B", "-m", "teachinghub",
+                                "projection", "revoke",
+                                "--workspace", str(ws),
+                                "--course", "PHYS1",
+                                "--lesson", "PHYS1-L01",
+                            ],
+                            env=env,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                        )
+                        web_res: dict[str, object] = {}
+
+                        def _do_web_grant() -> None:
+                            code, _, raw = _http_request(
+                                server.bound_port,
+                                "POST",
+                                "/api/projection/grant",
+                                headers=same_origin,
+                                body=json.dumps({
+                                    "course_id": "CALC1",
+                                    "lesson_id": "CALC1-L01",
+                                    "rel_path": calc_rel,
+                                }).encode("utf-8"),
+                            )
+                            web_res["code"] = code
+                            web_res["raw"] = raw
+
+                        wt = threading.Thread(target=_do_web_grant)
+                        wt.start()
+                        cli_out, cli_err = cli_proc.communicate(timeout=15)
+                        wt.join(timeout=15)
+                        self.assertEqual(cli_proc.returncode, 0, f"round {round_idx} CLI revoke failed: {cli_err}")
+                        self.assertEqual(web_res.get("code"), 200, f"round {round_idx} Web grant failed: {web_res}")
+
+                        c_p, _, raw_p = _http_request(
+                            server.bound_port, "GET", "/api/projection/handout?course_id=PHYS1&lesson_id=PHYS1-L01"
+                        )
+                        c_c, _, raw_c = _http_request(
+                            server.bound_port, "GET", "/api/projection/handout?course_id=CALC1&lesson_id=CALC1-L01"
+                        )
+                        self.assertEqual(c_p, 403, f"round {round_idx}: CLI revoke overwritten! {raw_p!r}")
+                        self.assertEqual(json.loads(raw_p)["reason_code"], "GRANT_INACTIVE")
+                        self.assertEqual(c_c, 200, f"round {round_idx}: Web grant lost!")
+                        self.assertTrue(raw_c.startswith(b"%PDF-"))
+                    else:
+                        # CALC1 currently active, PHYS1 currently revoked -> Web revokes CALC1 while CLI grants PHYS1.
+                        cli_proc = subprocess.Popen(
+                            [
+                                sys.executable, "-B", "-m", "teachinghub",
+                                "projection", "grant",
+                                "--workspace", str(ws),
+                                "--course", "PHYS1",
+                                "--lesson", "PHYS1-L01",
+                                "--file", phys_rel,
+                            ],
+                            env=env,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                        )
+                        web_res = {}
+
+                        def _do_web_revoke() -> None:
+                            code, _, raw = _http_request(
+                                server.bound_port,
+                                "POST",
+                                "/api/projection/revoke",
+                                headers=same_origin,
+                                body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01"}).encode("utf-8"),
+                            )
+                            web_res["code"] = code
+                            web_res["raw"] = raw
+
+                        wt = threading.Thread(target=_do_web_revoke)
+                        wt.start()
+                        cli_out, cli_err = cli_proc.communicate(timeout=15)
+                        wt.join(timeout=15)
+                        self.assertEqual(cli_proc.returncode, 0, f"round {round_idx} CLI grant failed: {cli_err}")
+                        self.assertEqual(web_res.get("code"), 200, f"round {round_idx} Web revoke failed: {web_res}")
+
+                        c_c, _, raw_c = _http_request(
+                            server.bound_port, "GET", "/api/projection/handout?course_id=CALC1&lesson_id=CALC1-L01"
+                        )
+                        c_p, _, raw_p = _http_request(
+                            server.bound_port, "GET", "/api/projection/handout?course_id=PHYS1&lesson_id=PHYS1-L01"
+                        )
+                        self.assertEqual(c_c, 403, f"round {round_idx}: Web revoke overwritten! {raw_c!r}")
+                        self.assertEqual(json.loads(raw_c)["reason_code"], "GRANT_INACTIVE")
+                        self.assertEqual(c_p, 200, f"round {round_idx}: CLI grant lost!")
+                        self.assertTrue(raw_p.startswith(b"%PDF-"))
+
+                # Ledger remains strictly valid JSON with both records preserved.
+                final_ledger = load_grants_ledger(load_config(ws))
+                by_key = {(g["course_id"], g["lesson_id"]): g["status"] for g in final_ledger["grants"]}
+                self.assertEqual(by_key, {("CALC1", "CALC1-L01"): "revoked", ("PHYS1", "PHYS1-L01"): "active"})
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            # Part C: Symlink lock-file negative control (fail closed).
+            cfg = load_config(ws)
+            lock_path = ws / _grants_lock_rel_path(cfg)
+            if lock_path.exists():
+                lock_path.unlink()
+            outside = Path(tmp) / "outside_lock"
+            outside.write_text("x", encoding="utf-8")
+            try:
+                os.symlink(outside, lock_path)
+            except OSError:
+                return
+            with self.assertRaises(PathSecurityError):
+                revoke_student_handout(cfg, course_id="PHYS1", lesson_id="PHYS1-L01")
+            with self.assertRaises(PathSecurityError):
+                grant_student_handout(cfg, course_id="CALC1", lesson_id="CALC1-L01", rel_path=calc_rel)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import json
 import os
 import posixpath
 import stat
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -94,8 +95,11 @@ def ensure_safe_managed_dir(workspace_root: Path, rel_dir: str, *, mode: int = 0
         try:
             st = os.lstat(cursor)
         except FileNotFoundError:
-            os.mkdir(cursor, mode)
-            sync_directory(cursor.parent)
+            try:
+                os.mkdir(cursor, mode)
+                sync_directory(cursor.parent)
+            except FileExistsError:
+                pass
             st = os.lstat(cursor)
         if stat.S_ISLNK(st.st_mode):
             raise PathSecurityError(f"symlink forbidden in managed directory path: {norm}")
@@ -196,7 +200,14 @@ def atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o644) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp_path, path)
+        for attempt in range(10):
+            try:
+                os.replace(tmp_path, path)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 9:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
         sync_directory(path.parent)
     except BaseException:
         try:
