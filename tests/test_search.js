@@ -1511,20 +1511,53 @@ test('ported index.html Step 2: search filters, conservative audience, recent ra
   assert.equal(rRange.error, '');
   assert.ok(rRange.fetchDays >= 50);
 
-  const recentItems = [
+  const recentMaterials = [
+    {
+      id: 'v1',
+      course: 'CALC1',
+      kind: 'notes',
+      audience: 'student',
+      status: 'current',
+      version: '1',
+      name: 'U1_Limits_Notes_Student_v1.pdf',
+      rel: 'courses/CALC1/notes/U1_Limits_Notes_Student_v1.pdf',
+      mtime_iso: '2026-11-10T10:00:00Z',
+      units: [1]
+    },
+    {
+      id: 'v2',
+      course: 'CALC1',
+      kind: 'notes',
+      audience: 'student',
+      status: 'current',
+      version: '2',
+      name: 'U1_Limits_Notes_Student_v2.pdf',
+      rel: 'courses/CALC1/notes/U1_Limits_Notes_Student_v2.pdf',
+      mtime_iso: '2026-11-15T10:00:00Z',
+      units: [1]
+    },
+    {
+      id: 'v3',
+      course: 'CALC1',
+      kind: 'notes',
+      audience: 'student',
+      status: 'current',
+      version: '3',
+      name: 'U1_Limits_Notes_Student_v3.pdf',
+      rel: 'courses/CALC1/notes/U1_Limits_Notes_Student_v3.pdf',
+      mtime_iso: '2026-11-20T10:00:00Z',
+      units: [1]
+    },
     {
       id: 'r1',
       course: 'CALC1',
       kind: 'ws',
       audience: 'student',
       status: 'current',
-      name: 'U1_Review_Student.pdf',
-      rel: 'courses/CALC1/u1/U1_Review_Student.pdf',
-      mtime_iso: '2026-11-15T10:00:00Z',
-      units: [1],
-      group_key: 'CALC1:ws:student:u1 review student|u:1',
-      history_count: 0,
-      history: []
+      name: 'Review_Student.pdf',
+      rel: 'courses/CALC1/u1/Review_Student.pdf',
+      mtime_iso: '2026-11-25T10:00:00Z',
+      units: [1]
     },
     {
       id: 'r2',
@@ -1532,13 +1565,10 @@ test('ported index.html Step 2: search filters, conservative audience, recent ra
       kind: 'ws',
       audience: 'student',
       status: 'current',
-      name: 'U2_Review_Student.pdf',
-      rel: 'courses/CALC1/u2/U2_Review_Student.pdf',
-      mtime_iso: '2026-11-15T10:00:00Z',
-      units: [2],
-      group_key: 'CALC1:ws:student:u2 review student|u:2',
-      history_count: 0,
-      history: []
+      name: 'Review_Student.pdf',
+      rel: 'courses/CALC1/u2/Review_Student.pdf',
+      mtime_iso: '2026-11-25T10:00:00Z',
+      units: [2]
     },
     {
       id: 'r3',
@@ -1548,11 +1578,8 @@ test('ported index.html Step 2: search filters, conservative audience, recent ra
       status: 'current',
       name: 'U1_Unlabeled.pdf',
       rel: 'courses/CALC1/u1/U1_Unlabeled.pdf',
-      mtime_iso: '2026-11-15T10:00:00Z',
-      units: [1],
-      group_key: 'CALC1:ws:unknown:u1 unlabeled|u:1',
-      history_count: 0,
-      history: []
+      mtime_iso: '2026-11-25T10:00:00Z',
+      units: [1]
     },
     {
       id: 'r4',
@@ -1563,22 +1590,69 @@ test('ported index.html Step 2: search filters, conservative audience, recent ra
       name: 'Dec_Quiz_Student.pdf',
       rel: 'courses/CALC1/Dec_Quiz_Student.pdf',
       mtime_iso: '2026-12-18T10:00:00Z',
-      units: [3],
-      group_key: 'CALC1:quiz:student:dec quiz student|u:3',
-      history_count: 0,
-      history: []
+      units: [3]
     }
   ];
-  const filteredNovStu = home.filterRecentItems(
-    recentItems,
+  const calcStuFilter = { courses: new Set(['CALC1']), kinds: new Set(), aud: 'student', arch: false, src: false };
+
+  // Filter-before-collapse: query ONLY v2's day -> shows ONLY v2, count=1, no v1/v3 history!
+  const onlyV2 = home.buildRecentGroups(
+    recentMaterials,
+    home.resolveRecentRange({ mode: 'range', start: '2026-11-15', end: '2026-11-15' }, '2026-12-20'),
+    calcStuFilter,
+    ''
+  );
+  assert.equal(onlyV2.length, 1);
+  assert.equal(onlyV2[0].id, 'v2');
+  assert.equal(onlyV2[0].history_count, 0);
+  assert.deepEqual(Array.from(onlyV2[0].history), []);
+
+  // Query first two days (v1 + v2) -> shows v2 as representative with v1 in history, count=2, v3 excluded!
+  const firstTwoDays = home.buildRecentGroups(
+    recentMaterials,
+    home.resolveRecentRange({ mode: 'range', start: '2026-11-10', end: '2026-11-15' }, '2026-12-20'),
+    calcStuFilter,
+    ''
+  );
+  assert.equal(firstTwoDays.length, 1);
+  assert.equal(firstTwoDays[0].id, 'v2');
+  assert.equal(firstTwoDays[0].history_count, 1);
+  assert.deepEqual(Array.from(firstTwoDays[0].history, (h) => h.id), ['v1']);
+
+  // Query all three days (v1 + v2 + v3) -> collapses all 3 into 1 group (v3 + [v2, v1], count=3).
+  const allThreeDays = home.buildRecentGroups(
+    recentMaterials,
+    home.resolveRecentRange({ mode: 'range', start: '2026-11-10', end: '2026-11-20' }, '2026-12-20'),
+    calcStuFilter,
+    ''
+  );
+  assert.equal(allThreeDays.length, 1);
+  assert.equal(allThreeDays[0].id, 'v3');
+  assert.equal(allThreeDays[0].history_count, 2);
+  assert.deepEqual(Array.from(allThreeDays[0].history, (h) => h.id), ['v2', 'v1']);
+
+  // Query ONLY v3's day -> shows ONLY v3, count=1, out-of-range v1/v2 MUST NOT leak into history!
+  const onlyV3 = home.buildRecentGroups(
+    recentMaterials,
+    home.resolveRecentRange({ mode: 'range', start: '2026-11-20', end: '2026-11-20' }, '2026-12-20'),
+    calcStuFilter,
+    ''
+  );
+  assert.equal(onlyV3.length, 1);
+  assert.equal(onlyV3[0].id, 'v3');
+  assert.equal(onlyV3[0].history_count, 0);
+
+  // Different units with identical filename stay independent groups; unknown & Dec item excluded.
+  const filteredNovStu = home.buildRecentGroups(
+    recentMaterials,
     rRange,
-    { courses: new Set(['CALC1']), kinds: new Set(), aud: 'student', arch: false, src: false },
+    calcStuFilter,
     'review'
   );
   assert.deepEqual(
-    Array.from(filteredNovStu, (x) => x.id),
+    Array.from(filteredNovStu, (x) => x.id).sort(),
     ['r1', 'r2'],
-    'Inclusive range + student filter + review category must keep distinct U1/U2 items and exclude unknown & Dec item'
+    'Inclusive range + student filter + review category must keep distinct U1/U2 same-name files independent and exclude unknown & Dec item'
   );
 
   // 5. Booklets: dynamic courses & non-ws/hw kinds, strict student column isolation, version folding.

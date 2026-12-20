@@ -1265,8 +1265,14 @@ test('Real Chrome E2E (Step 2): bilingual search + conservative filters, recent 
       return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     };
     const day2Sec = nowSec - 2 * 86400;
+    const day8Sec = nowSec - 8 * 86400;
+    const day10Sec = nowSec - 10 * 86400;
+    const day12Sec = nowSec - 12 * 86400;
     const day20Sec = nowSec - 20 * 86400;
     const day55Sec = nowSec - 55 * 86400;
+    const day8Iso = localIsoFromSec(day8Sec);
+    const day10Iso = localIsoFromSec(day10Sec);
+    const day12Iso = localIsoFromSec(day12Sec);
     const day55Iso = localIsoFromSec(day55Sec);
     const day57Iso = localIsoFromSec(day55Sec - 2 * 86400);
     const day53Iso = localIsoFromSec(day55Sec + 2 * 86400);
@@ -1275,6 +1281,7 @@ test('Real Chrome E2E (Step 2): bilingual search + conservative filters, recent 
     fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'worksheets', 'u1'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'worksheets', 'u2'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'notes'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'booklets'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'courses', 'Physics_I', 'notes'), { recursive: true });
 
@@ -1349,6 +1356,12 @@ test('Real Chrome E2E (Step 2): bilingual search + conservative filters, recent 
     writeTimed('courses/Calculus_I/worksheets/u1/CALC1-L01_Limits_Student.pdf', minimalPdf('Limits student sheet'), day2Sec);
     writeTimed('courses/Calculus_I/worksheets/u1/CALC1-L01_Limits_Teacher_Key.pdf', minimalPdf('Limits teacher answer key'), day2Sec);
     writeTimed('courses/Calculus_I/worksheets/u1/U1_Limits_Unlabeled_Practice.pdf', minimalPdf('Limits unlabeled sheet'), day2Sec);
+
+    // Same material published as v1, v2, v3 on three distinct days (12d, 10d, 8d ago)
+    // for filter-before-collapse R2 acceptance verification!
+    writeTimed('courses/Calculus_I/notes/U1_Series_Guide_Student_v1.pdf', minimalPdf('Series guide v1'), day12Sec);
+    writeTimed('courses/Calculus_I/notes/U1_Series_Guide_Student_v2.pdf', minimalPdf('Series guide v2'), day10Sec);
+    writeTimed('courses/Calculus_I/notes/U1_Series_Guide_Student_v3.pdf', minimalPdf('Series guide v3'), day8Sec);
 
     // Cross-unit same-stem files (20 days ago -> outside 14d, inside 30d; MUST NOT collapse per 0374fc1).
     writeTimed('courses/Calculus_I/worksheets/u1/Review_Practice_Student.pdf', minimalPdf('Unit 1 review'), day20Sec);
@@ -1516,6 +1529,99 @@ test('Real Chrome E2E (Step 2): bilingual search + conservative filters, recent 
       return { html };
     })()`);
     assert.equal(rangeHit.html.includes('CALC1-L01_Limits_Student.pdf'), false, '2-day-old file must be outside custom 55d range');
+
+    // Step 2 R2 P1 acceptance: v1 (day12), v2 (day10), v3 (day8) filter-before-collapse!
+    // (a) Query ONLY v2's day -> shows ONLY v2, count=1 file, no v1/v3, no history fold.
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('recent-start').value = ${JSON.stringify(day10Iso)};
+      document.getElementById('recent-end').value = ${JSON.stringify(day10Iso)};
+      document.querySelector('.recent-bar button[type="submit"]')?.click();
+    })()`);
+    const onlyV2Dom = await waitUntil(`(() => {
+      const cnt = document.querySelector('.recent-right .count')?.textContent || '';
+      if (!cnt.includes(${JSON.stringify(day10Iso)} + ' 至 ' + ${JSON.stringify(day10Iso)})) return null;
+      return {
+        summary: cnt,
+        html: document.getElementById('view').innerHTML,
+        groups: document.querySelectorAll('#view .search-group').length,
+        folds: document.querySelectorAll('#view .search-group details.fold').length
+      };
+    })()`);
+    assert.equal(onlyV2Dom.groups, 1);
+    assert.equal(onlyV2Dom.folds, 0, 'Single-day v2 query must not expose out-of-range history');
+    assert.ok(onlyV2Dom.summary.includes('1 组资料 · 1 份文件'), `Expected 1 group / 1 file, got: ${onlyV2Dom.summary}`);
+    assert.ok(onlyV2Dom.html.includes('U1_Series_Guide_Student_v2.pdf'));
+    assert.equal(onlyV2Dom.html.includes('U1_Series_Guide_Student_v1.pdf'), false);
+    assert.equal(onlyV2Dom.html.includes('U1_Series_Guide_Student_v3.pdf'), false);
+
+    // (b) Query first two days [day12, day10] -> shows v2 + history v1 (2 files), excludes v3!
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('recent-start').value = ${JSON.stringify(day12Iso)};
+      document.getElementById('recent-end').value = ${JSON.stringify(day10Iso)};
+      document.querySelector('.recent-bar button[type="submit"]')?.click();
+    })()`);
+    const twoDaysDom = await waitUntil(`(() => {
+      const cnt = document.querySelector('.recent-right .count')?.textContent || '';
+      if (!cnt.includes(${JSON.stringify(day12Iso)} + ' 至 ' + ${JSON.stringify(day10Iso)})) return null;
+      return {
+        summary: cnt,
+        html: document.getElementById('view').innerHTML,
+        groups: document.querySelectorAll('#view .search-group').length,
+        folds: document.querySelectorAll('#view .search-group details.fold').length
+      };
+    })()`);
+    assert.equal(twoDaysDom.groups, 1);
+    assert.equal(twoDaysDom.folds, 1);
+    assert.ok(twoDaysDom.summary.includes('1 组资料 · 2 份文件'), `Expected 1 group / 2 files, got: ${twoDaysDom.summary}`);
+    assert.ok(twoDaysDom.html.includes('U1_Series_Guide_Student_v2.pdf'));
+    assert.ok(twoDaysDom.html.includes('U1_Series_Guide_Student_v1.pdf'));
+    assert.ok(twoDaysDom.html.includes('+1 旧版'));
+    assert.equal(twoDaysDom.html.includes('U1_Series_Guide_Student_v3.pdf'), false);
+
+    // (c) Query all three days [day12, day8] -> collapses v3 + [v2, v1] into 1 group (3 files)!
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('recent-start').value = ${JSON.stringify(day12Iso)};
+      document.getElementById('recent-end').value = ${JSON.stringify(day8Iso)};
+      document.querySelector('.recent-bar button[type="submit"]')?.click();
+    })()`);
+    const threeDaysDom = await waitUntil(`(() => {
+      const cnt = document.querySelector('.recent-right .count')?.textContent || '';
+      if (!cnt.includes(${JSON.stringify(day12Iso)} + ' 至 ' + ${JSON.stringify(day8Iso)})) return null;
+      return {
+        summary: cnt,
+        html: document.getElementById('view').innerHTML,
+        groups: document.querySelectorAll('#view .search-group').length
+      };
+    })()`);
+    assert.equal(threeDaysDom.groups, 1);
+    assert.ok(threeDaysDom.summary.includes('1 组资料 · 3 份文件'), `Expected 1 group / 3 files, got: ${threeDaysDom.summary}`);
+    assert.ok(threeDaysDom.html.includes('U1_Series_Guide_Student_v3.pdf'));
+    assert.ok(threeDaysDom.html.includes('U1_Series_Guide_Student_v2.pdf'));
+    assert.ok(threeDaysDom.html.includes('U1_Series_Guide_Student_v1.pdf'));
+    assert.ok(threeDaysDom.html.includes('+2 旧版'));
+
+    // (d) Query ONLY v3's day [day8, day8] -> shows ONLY v3, count=1 file, no out-of-range v1/v2!
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('recent-start').value = ${JSON.stringify(day8Iso)};
+      document.getElementById('recent-end').value = ${JSON.stringify(day8Iso)};
+      document.querySelector('.recent-bar button[type="submit"]')?.click();
+    })()`);
+    const onlyV3Dom = await waitUntil(`(() => {
+      const cnt = document.querySelector('.recent-right .count')?.textContent || '';
+      if (!cnt.includes(${JSON.stringify(day8Iso)} + ' 至 ' + ${JSON.stringify(day8Iso)})) return null;
+      return {
+        summary: cnt,
+        html: document.getElementById('view').innerHTML,
+        groups: document.querySelectorAll('#view .search-group').length,
+        folds: document.querySelectorAll('#view .search-group details.fold').length
+      };
+    })()`);
+    assert.equal(onlyV3Dom.groups, 1);
+    assert.equal(onlyV3Dom.folds, 0, 'Single-day v3 query must not expose out-of-range v1/v2 history');
+    assert.ok(onlyV3Dom.summary.includes('1 组资料 · 1 份文件'), `Expected 1 group / 1 file, got: ${onlyV3Dom.summary}`);
+    assert.ok(onlyV3Dom.html.includes('U1_Series_Guide_Student_v3.pdf'));
+    assert.equal(onlyV3Dom.html.includes('U1_Series_Guide_Student_v2.pdf'), false);
+    assert.equal(onlyV3Dom.html.includes('U1_Series_Guide_Student_v1.pdf'), false);
 
     // Category pill filter & Reset 30d.
     await chrome.client.evaluate(`(() => {

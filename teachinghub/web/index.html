@@ -1450,12 +1450,11 @@ let SEARCH_DATA=null, SEARCH_PREPARED=null, SEARCH_INDEX_ERROR='', SEARCH_GROUPS
 const RECENT_DEFAULT_DAYS=30;
 let RECENT_OPTIONS={mode:'days',days:RECENT_DEFAULT_DAYS,start:'',end:'',choice:'30'};
 let RECENT_DRAFT_OPTIONS=null, RECENT_CAT='', RECENT_CUSTOM_OPEN=false;
-let RECENT_DATA=null, RECENT_QUERY_KEY='', RECENT_LOADING=false, RECENT_RELOAD_ERROR='', recentReqSeq=0;
+let RECENT_LOADING=false, RECENT_RELOAD_ERROR='', recentReqSeq=0;
 
 function invalidateSearchAndRecentCaches(){
   SEARCH_PREPARED=null;
   SEARCH_GROUPS=[];
-  RECENT_QUERY_KEY='';
 }
 
 function searchVariantLabel(m){
@@ -1600,64 +1599,78 @@ function resolveRecentRange(options,todayIsoStr){
   const start=calendarCivilDate(td,-(n-1));
   return {mode:'days',days:n,start,end:td,fetchDays:n,error:''};
 }
-function filterRecentItems(items,range,filters,cat){
+function itemSortTimestamp(m){
+  if(m&&typeof m.mtime==='number'&&Number.isFinite(m.mtime))return m.mtime;
+  const iso=String((m&&m.mtime_iso)||'');
+  const parsed=Date.parse(iso);
+  return Number.isFinite(parsed)?parsed/1000:0;
+}
+function recentNormalizeStem(name){
+  let stem=String(name||'').replace(/\.[A-Za-z0-9]+$/,'');
+  stem=stem.replace(/[_\s-]*v\d+(?:[.-]\d+)*/ig,'');
+  return stem.replace(/[_\s-]+/g,' ').trim().toLowerCase();
+}
+function recentPosixDirname(rel){
+  const s=String(rel||'');
+  const idx=s.lastIndexOf('/');
+  return idx<0?'':s.slice(0,idx);
+}
+function recentCollapseKey(doc){
+  const booklet=doc&&doc.booklet;
+  if(booklet&&typeof booklet==='object'&&booklet.group_key){
+    return String(booklet.group_key)+':'+String(doc.audience||'unknown');
+  }
+  const units=Array.isArray(doc&&doc.units)?doc.units.filter(u=>u!==null&&u!==undefined&&u!==''):[];
+  let scope;
+  if(units.length){
+    scope='u:'+units.slice().sort((a,b)=>Number(a)-Number(b)||String(a).localeCompare(String(b))).join(',');
+  }else{
+    scope='d:'+recentPosixDirname(doc&&doc.rel).toLowerCase();
+  }
+  return `${doc.course||''}:${doc.kind||''}:${doc.audience||'unknown'}:${recentNormalizeStem(doc.name)}|${scope}`;
+}
+function recentGroupMatchesCat(item,cat){
+  if(!cat)return true;
+  if(fuzzyDocCategories(item).has(cat))return true;
+  return Array.isArray(item&&item.history)&&item.history.some(h=>fuzzyDocCategories(h).has(cat));
+}
+function buildRecentGroups(materials,range,filters,cat){
   const f=filters||F;
   const cSet=new Set(toIdList(f.courses));
   const kSet=new Set(toIdList(f.kinds));
-  const out=[];
-  for(const item of (items||[])){
-    if(!item)continue;
-    if(!cSet.has(item.course))continue;
-    if(!f.arch&&item.status==='archive')continue;
-    if(!f.src&&(item.ext==='tex'||item.status==='source'))continue;
-    if(!kindOK(item,kSet))continue;
-    if(!audOK(item,f.aud||''))continue;
-    const dt=itemLocalDate(item);
-    if(range&&range.mode==='range'){
+  const grouped=new Map();
+  for(const doc of (materials||[])){
+    if(!doc)continue;
+    if(!cSet.has(doc.course))continue;
+    if(!f.arch&&doc.status==='archive')continue;
+    if(!f.src&&(doc.ext==='tex'||doc.status==='source'))continue;
+    if(!kindOK(doc,kSet))continue;
+    if(!audOK(doc,f.aud||''))continue;
+    const dt=itemLocalDate(doc);
+    if(range&&range.start&&range.end){
       if(!dt||dt<range.start||dt>range.end)continue;
     }
-    if(cat&&!fuzzyDocCategories(item).has(cat))continue;
-    out.push({...item,_local_date:dt});
+    const key=recentCollapseKey(doc);
+    let bucket=grouped.get(key);
+    if(!bucket){bucket=[];grouped.set(key,bucket);}
+    bucket.push({...doc,_local_date:dt});
   }
+  const out=[];
+  for(const [key,versions] of grouped.entries()){
+    versions.sort((a,b)=>compareVersionDesc(a.version,b.version)||itemSortTimestamp(b)-itemSortTimestamp(a)||String(b.rel||'').localeCompare(String(a.rel||'')));
+    const latest=versions[0];
+    const history=versions.slice(1);
+    const entry={
+      ...latest,
+      group_key:key,
+      history_count:history.length,
+      history
+    };
+    if(cat&&!recentGroupMatchesCat(entry,cat))continue;
+    out.push(entry);
+  }
+  out.sort((a,b)=>itemSortTimestamp(b)-itemSortTimestamp(a)||String(b.rel||'').localeCompare(String(a.rel||'')));
   return out;
-}
-function recentQueryKeyFor(range,includeArchive){
-  return `${range.fetchDays}|${includeArchive?'1':'0'}`;
-}
-async function ensureRecentData(force){
-  const range=resolveRecentRange(RECENT_OPTIONS,todayISO());
-  if(range.error)return false;
-  const qk=recentQueryKeyFor(range,Boolean(F.arch));
-  if(!force&&RECENT_DATA&&RECENT_QUERY_KEY===qk)return true;
-  if(!force&&!F.arch&&range.fetchDays===30&&D&&D.recent&&Array.isArray(D.recent.items)){
-    RECENT_DATA=D.recent;
-    RECENT_QUERY_KEY=qk;
-    RECENT_RELOAD_ERROR='';
-    return true;
-  }
-  const seq=++recentReqSeq;
-  RECENT_LOADING=true;
-  RECENT_RELOAD_ERROR='';
-  if(mode==='recent'&&D)render();
-  try{
-    const url=`/api/recent?days=${encodeURIComponent(String(range.fetchDays))}&include_archive=${F.arch?'1':'0'}`;
-    const r=await fetch(url,{cache:'no-store',credentials:'same-origin'});
-    const data=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
-    if(seq!==recentReqSeq)return false;
-    if(!r.ok||data.ok===false||!Array.isArray(data.items))throw new Error(data.error||('HTTP '+r.status));
-    RECENT_DATA=data;
-    RECENT_QUERY_KEY=qk;
-    RECENT_LOADING=false;
-    RECENT_RELOAD_ERROR='';
-    if(D)render();
-    return true;
-  }catch(err){
-    if(seq!==recentReqSeq)return false;
-    RECENT_LOADING=false;
-    RECENT_RELOAD_ERROR=t('recent_refresh_fail')+err.message;
-    if(D)render();
-    return false;
-  }
 }
 function setRecentCat(cat){RECENT_CAT=RECENT_CAT===cat&&cat!==''?'':cat;sel=-1;SEARCH_LIMIT=60;render();}
 function recentRangeFields(options){
@@ -1670,7 +1683,6 @@ function quickRecentDays(days){
   RECENT_OPTIONS={mode:'days',days,start:'',end:'',choice:String(days)};
   RECENT_DRAFT_OPTIONS=null;
   sel=-1;SEARCH_LIMIT=60;
-  ensureRecentData(false);
   render();
 }
 function setRecentPreset(value){
@@ -1691,7 +1703,6 @@ function resetRecentRange(){
   RECENT_OPTIONS={mode:'days',days:RECENT_DEFAULT_DAYS,start:'',end:'',choice:'30'};
   RECENT_DRAFT_OPTIONS=null;
   sel=-1;SEARCH_LIMIT=60;
-  ensureRecentData(false);
   render();
 }
 function applyRecentRange(event){
@@ -1703,12 +1714,29 @@ function applyRecentRange(event){
   next.choice=next.mode==='range'?'range':[14,30,90].includes(Number(next.days))?String(next.days):'custom';
   RECENT_CUSTOM_OPEN=next.choice==='custom'||next.choice==='range';
   RECENT_OPTIONS=next;RECENT_DRAFT_OPTIONS=null;sel=-1;SEARCH_LIMIT=60;
-  ensureRecentData(false);
   render();
 }
 async function reloadRecentView(){
-  const ok=await ensureRecentData(true);
-  if(ok)toast(t('recent_refreshed'));
+  const seq=++recentReqSeq;
+  RECENT_LOADING=true;
+  RECENT_RELOAD_ERROR='';
+  if(D)render();
+  try{
+    const {raw,searchData}=await loadIndexAndSearchPair();
+    if(seq!==recentReqSeq)return false;
+    applyRawIndex(raw,searchData);
+    RECENT_LOADING=false;
+    RECENT_RELOAD_ERROR='';
+    render();
+    toast(t('recent_refreshed'));
+    return true;
+  }catch(err){
+    if(seq!==recentReqSeq)return false;
+    RECENT_LOADING=false;
+    RECENT_RELOAD_ERROR=t('recent_refresh_fail')+err.message;
+    if(D)render();
+    return false;
+  }
 }
 function renderRecentCard(item,idx){
   const gkey=item.group_key||item.rel||item.id;
@@ -1722,7 +1750,7 @@ function renderRecentCard(item,idx){
   const hist=Array.isArray(item.history)?item.history:[];
   const countText=hist.length?t('recent_plus_older',{count:hist.length}):t('recent_latest');
   const histHtml=hist.length
-    ?`<details class="fold"><summary>${esc(t('recent_older_versions',{count:hist.length}))}</summary>${hist.map(h=>renderSearchFileRow({...h,course:item.course,kind:item.kind,audience:item.audience,status:item.status})).join('')}</details>`
+    ?`<details class="fold"><summary>${esc(t('recent_older_versions',{count:hist.length}))}</summary>${hist.map(h=>renderSearchFileRow({course:item.course,kind:item.kind,audience:item.audience,status:item.status,...h})).join('')}</details>`
     :'';
   const metaParts=[kindLabel(item.kind)];
   if(Array.isArray(item.units)&&item.units.length)metaParts.push(item.units.map(u=>'U'+u).join('/'));
@@ -1738,17 +1766,14 @@ function renderRecent(){
   let baseItems=[], filtered=[], totalGroups=0, totalFiles=0, bodyHtml='';
 
   if(!range.error){
-    const expectedKey=recentQueryKeyFor(range,Boolean(F.arch));
-    const isStaleWindow=RECENT_LOADING&&RECENT_QUERY_KEY!==expectedKey;
-    const rawItems=isStaleWindow?[]:((RECENT_DATA&&Array.isArray(RECENT_DATA.items)&&RECENT_QUERY_KEY===expectedKey)?RECENT_DATA.items:((!F.arch&&range.fetchDays===30&&D?.recent?.items)||[]));
-    baseItems=filterRecentItems(rawItems,range,F,'');
+    baseItems=buildRecentGroups(D?.materials||[],range,F,'');
     catCounts['']=baseItems.length;
-    for(const [cid] of cats){if(cid)catCounts[cid]=baseItems.filter(it=>fuzzyDocCategories(it).has(cid)).length;}
-    filtered=RECENT_CAT?baseItems.filter(it=>fuzzyDocCategories(it).has(RECENT_CAT)):baseItems;
+    for(const [cid] of cats){if(cid)catCounts[cid]=baseItems.filter(it=>recentGroupMatchesCat(it,cid)).length;}
+    filtered=RECENT_CAT?baseItems.filter(it=>recentGroupMatchesCat(it,RECENT_CAT)):baseItems;
     results=filtered.map(it=>({key:it.group_key||it.rel||it.id,item:it}));
     totalGroups=filtered.length;
     totalFiles=filtered.reduce((n,it)=>n+1+(Array.isArray(it.history)?it.history.length:0),0);
-    if(isStaleWindow||(RECENT_LOADING&&!filtered.length)){
+    if(RECENT_LOADING&&!filtered.length){
       bodyHtml=`<div class="empty" data-recent-loading="1">${esc(t('recent_loading'))}</div>`;
     }else if(!F.courses.size){
       bodyHtml=`<div class="empty">${esc(t('select_course'))}</div>`;
@@ -2014,10 +2039,8 @@ function renderActiveFilterStrip(){
   return tags.length?`<div class="active-filter-strip"><span>${esc(t('filter_prefix')+tags.join(' · '))}</span><button type="button" onclick="resetFilters()">${esc(t('filter_clear'))}</button></div>`:'';
 }
 function resetFilters(){
-  const archChanged=F.arch!==false;
   F=DEFAULT_F();
   SEARCH_LIMIT=60;
-  if(archChanged&&view==='recent')ensureRecentData(false);
   render();
 }
 
@@ -2044,7 +2067,6 @@ function setView(next){
   $('#q-clear')?.classList.remove('show');
   sel=view==='recent'?-1:0;
   SEARCH_LIMIT=60;
-  if(view==='recent')ensureRecentData(false);
   render();
   if(view==='cal'){calFocus=calendarFocusDate();if(!locateCalendar(true))scrollTo(0,0);}
   else scrollTo(0,0);
@@ -2054,7 +2076,7 @@ function tg(kind,v){
   if(kind==='c')F.courses.has(v)?F.courses.delete(v):F.courses.add(v);
   else if(kind==='k')F.kinds.has(v)?F.kinds.delete(v):F.kinds.add(v);
   else if(kind==='a')F.aud=F.aud===v?'':v;
-  else if(kind==='x'){F.arch=!F.arch;if(view==='recent')ensureRecentData(false);}
+  else if(kind==='x')F.arch=!F.arch;
   else if(kind==='s')F.src=!F.src;
   SEARCH_LIMIT=60;
   render();
@@ -2121,10 +2143,6 @@ function applyRawIndex(raw,searchData){
     SEARCH_DATA=searchData;
     SEARCH_INDEX_ERROR='';
   }
-  if(!F.arch&&d.recent&&Array.isArray(d.recent.items)){
-    RECENT_DATA=d.recent;
-    RECENT_QUERY_KEY='30|0';
-  }
   PROJ=d.preview_projections||{};
 }
 async function loadIndexAndSearchPair(retries=1){
@@ -2185,7 +2203,6 @@ async function triggerRebuild(){
       loadOperations()
     ]);
     applyRawIndex(raw,searchData);
-    if(view==='recent')await ensureRecentData(true);
     rebuildBusy=false;staleAt=Date.now();setStatus('fresh');$('#stale').innerHTML='';
     render();
     toast(t('rebuild_done'));
@@ -2219,7 +2236,8 @@ window.TeachingHubHome={
   parseHomeInitialParams,
   runHomeSearch,
   resolveRecentRange,
-  filterRecentItems,
+  recentCollapseKey,
+  buildRecentGroups,
   fuzzyDocCategories,
   buildBookletSections,
   renderSearch,
@@ -2245,7 +2263,6 @@ window.TeachingHubHome={
     await loadUiLocale(initLang);
     applyRawIndex(raw,searchData);
     cur=todayISO();calFocus=calendarFocusDate();sel=view==='recent'?-1:0;render();
-    if(view==='recent')ensureRecentData(false);
     if(mode==='cal')requestAnimationFrame(()=>locateCalendar(true));
     checkStale(true);
   }catch(e){
