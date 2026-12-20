@@ -1450,6 +1450,253 @@ class TestSecurityAndServer(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_feedback_status_update_enforces_slot_fingerprint_on_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp))
+            sched_path = ws / "schedules" / "calc1.csv"
+            sched_path.write_text(
+                "lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n"
+                ",2026-09-09,P1,08:30,09:20,Limits Review,quiz,1.1,Original slot\n",
+                encoding="utf-8",
+            )
+            server = create_server(ws, port=0)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = server.bound_port
+                same_origin = {
+                    "Host": f"127.0.0.1:{port}",
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                _, _, raw_idx1 = _http_request(port, "GET", "/api/index")
+                slot_a = next(s for s in json.loads(raw_idx1)["schedules"] if s["course_id"] == "CALC1")
+                sha_a = slot_a["lesson_content_sha256"]
+                lid = slot_a["lesson_id"]
+
+                # Create 2 lesson entries on Limits (one open, one addressed with evidence) + 1 course entry.
+                c1, _, r1 = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": lid,
+                            "lesson_content_sha256": sha_a,
+                            "note": "Limits open feedback",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c1, 200, r1)
+                fb_open_id = json.loads(r1)["entry"]["id"]
+
+                c2, _, r2 = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": lid,
+                            "lesson_content_sha256": sha_a,
+                            "note": "Limits already addressed feedback",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c2, 200, r2)
+                fb_addr_id = json.loads(r2)["entry"]["id"]
+                c2u, _, r2u = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "id": fb_addr_id,
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": lid,
+                            "status": "addressed",
+                            "addressed_by": "orig_limits_ev.pdf",
+                            "lesson_content_sha256": sha_a,
+                            "expected_lesson_id_source": "slot_derived",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c2u, 200, r2u)
+
+                c3, _, r3 = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "course",
+                            "note": "Course-level rule",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c3, 200, r3)
+                fb_course_id = json.loads(r3)["entry"]["id"]
+
+                # Reschedule same slot from Limits -> Continuity and rebuild.
+                sched_path.write_text(
+                    "lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n"
+                    ",2026-09-09,P1,08:30,09:20,Continuity Review,quiz,1.2,Updated slot\n",
+                    encoding="utf-8",
+                )
+                c_rb, _, r_rb = _http_request(port, "POST", "/api/rebuild", headers=same_origin, body=b"{}")
+                self.assertEqual(c_rb, 200, r_rb)
+                _, _, raw_idx2 = _http_request(port, "GET", "/api/index")
+                slot_b = next(s for s in json.loads(raw_idx2)["schedules"] if s["course_id"] == "CALC1")
+                sha_b = slot_b["lesson_content_sha256"]
+                self.assertNotEqual(sha_a, sha_b)
+
+                # Stale modal updates (declined, addressed+evidence, reopen) with sha_a, null sha, or even sha_b against old entry -> 409!
+                stale_attempts = [
+                    {
+                        "id": fb_open_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "declined",
+                        "lesson_content_sha256": sha_a,
+                        "expected_lesson_id_source": "slot_derived",
+                    },
+                    {
+                        "id": fb_open_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "addressed",
+                        "addressed_by": "bad_stale_ev.pdf",
+                        "lesson_content_sha256": sha_a,
+                        "expected_lesson_id_source": "slot_derived",
+                    },
+                    {
+                        "id": fb_open_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "declined",
+                        "lesson_content_sha256": None,
+                        "expected_lesson_id_source": "slot_derived",
+                    },
+                    {
+                        "id": fb_open_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "declined",
+                        "lesson_content_sha256": sha_b,
+                        "expected_lesson_id_source": "slot_derived",
+                    },
+                    {
+                        "id": fb_addr_id,
+                        "course_id": "CALC1",
+                        "scope": "lesson",
+                        "lesson_id": lid,
+                        "status": "open",
+                        "lesson_content_sha256": sha_a,
+                        "expected_lesson_id_source": "slot_derived",
+                    },
+                ]
+                for payload in stale_attempts:
+                    c_st, _, raw_st = _http_request(
+                        port, "POST", "/api/feedback", headers=same_origin, body=json.dumps(payload).encode("utf-8")
+                    )
+                    self.assertEqual(c_st, 409, f"Expected 409 for {payload}, got {c_st}: {raw_st}")
+                    self.assertIn("STALE_SLOT_CONTENT_DRIFT", raw_st.decode("utf-8"))
+
+                # Scope mismatch bypass attempt rejected 400.
+                c_scope, _, _ = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {"id": fb_open_id, "course_id": "CALC1", "scope": "course", "status": "declined"}
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_scope, 400)
+
+                # Verify historical entries remained completely untouched (status & addressed_by).
+                _, _, raw_ops = _http_request(port, "GET", "/api/operations")
+                entries_by_id = {e["id"]: e for e in json.loads(raw_ops)["operations"]["feedback"]}
+                self.assertEqual(entries_by_id[fb_open_id]["status"], "open")
+                self.assertNotIn("addressed_by", entries_by_id[fb_open_id])
+                self.assertEqual(entries_by_id[fb_addr_id]["status"], "addressed")
+                self.assertEqual(entries_by_id[fb_addr_id]["addressed_by"], "orig_limits_ev.pdf")
+
+                # New Continuity lesson feedback & course-level feedback update normally.
+                c_new, _, r_new = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": lid,
+                            "lesson_content_sha256": sha_b,
+                            "note": "Continuity feedback",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_new, 200, r_new)
+                fb_new_id = json.loads(r_new)["entry"]["id"]
+
+                c_new_u, _, r_new_u = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "id": fb_new_id,
+                            "course_id": "CALC1",
+                            "scope": "lesson",
+                            "lesson_id": lid,
+                            "status": "addressed",
+                            "addressed_by": "continuity_v2.pdf",
+                            "lesson_content_sha256": sha_b,
+                            "expected_lesson_id_source": "slot_derived",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_new_u, 200, r_new_u)
+                self.assertEqual(json.loads(r_new_u)["entry"]["addressed_by"], "continuity_v2.pdf")
+
+                c_course_u, _, r_course_u = _http_request(
+                    port,
+                    "POST",
+                    "/api/feedback",
+                    headers=same_origin,
+                    body=json.dumps(
+                        {
+                            "id": fb_course_id,
+                            "course_id": "CALC1",
+                            "scope": "course",
+                            "status": "addressed",
+                            "addressed_by": "course_rule_updated",
+                        }
+                    ).encode("utf-8"),
+                )
+                self.assertEqual(c_course_u, 200, r_course_u)
+                self.assertEqual(json.loads(r_course_u)["entry"]["status"], "addressed")
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

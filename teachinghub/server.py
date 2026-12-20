@@ -21,7 +21,12 @@ from typing import Any
 from teachinghub import __version__
 from teachinghub.adapters import ScheduleAdapterError, load_all_schedules
 from teachinghub.config import ConfigError, WorkspaceConfig, load_config, validate_loopback_host
-from teachinghub.operations import OperationsCorruptError, OperationsError, OperationsStore
+from teachinghub.operations import (
+    OperationsConflictError,
+    OperationsCorruptError,
+    OperationsError,
+    OperationsStore,
+)
 from teachinghub.paths import PathSecurityError, resolve_workspace_path, sha256_bytes
 from teachinghub.projection_grants import (
     GrantCorruptError,
@@ -925,7 +930,12 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 raw_lesson_id = body.get("lesson_id")
                 entry_id = body.get("id")
                 bound_sha: str | None = None
-                if scope == "lesson" and not entry_id:
+                check_slot_binding = scope == "lesson" and (
+                    not entry_id
+                    or "lesson_content_sha256" in body
+                    or "expected_lesson_id_source" in body
+                )
+                if check_slot_binding:
                     clean_course = course_id.strip()
                     clean_lesson = str(raw_lesson_id).strip() if raw_lesson_id is not None else ""
                     if clean_course and clean_lesson:
@@ -947,6 +957,19 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                                 },
                             )
                             return
+                        expected_src = body.get("expected_lesson_id_source")
+                        if expected_src is not None and slot.get("lesson_id_source") != expected_src:
+                            self._send_json(
+                                409,
+                                {
+                                    "ok": False,
+                                    "error": (
+                                        "STALE_SLOT_CONTENT_DRIFT: lesson_id_source changed in indexed schedule; "
+                                        "reopen the lesson or rebuild the index."
+                                    ),
+                                },
+                            )
+                            return
                         if slot.get("lesson_id_source") == "slot_derived":
                             expected_sha = slot.get("lesson_content_sha256")
                             provided_sha = body.get("lesson_content_sha256")
@@ -964,6 +987,22 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                                 )
                                 return
                             bound_sha = expected_sha
+                        elif (
+                            entry_id
+                            and "lesson_content_sha256" in body
+                            and body.get("lesson_content_sha256") is not None
+                        ):
+                            self._send_json(
+                                409,
+                                {
+                                    "ok": False,
+                                    "error": (
+                                        "STALE_SLOT_CONTENT_DRIFT: lesson slot source changed from slot_derived "
+                                        "to explicit; reopen the lesson or rebuild the index."
+                                    ),
+                                },
+                            )
+                            return
                 entry = self.server.operations.upsert_feedback(
                     course_id=course_id,
                     scope=scope,
@@ -980,7 +1019,7 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                     lesson_content_sha256=bound_sha,
                 )
                 self._send_json(200, {"ok": True, "entry": entry})
-            except OperationsCorruptError as exc:
+            except (OperationsCorruptError, OperationsConflictError) as exc:
                 self._send_json(409, {"ok": False, "error": str(exc)})
             except PathSecurityError as exc:
                 self._send_json(403, {"ok": False, "error": str(exc)})

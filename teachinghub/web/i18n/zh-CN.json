@@ -417,6 +417,13 @@
     "fi_local_opened": "已本机打开 ",
     "fi_local_revealed": "已在文件管理器中定位",
     "fi_local_disabled": "本机文件操作默认关闭（需在 teachinghub.json 中显式开启）",
-    "fi_local_fail": "本机操作失败："
+    "fi_local_fail": "本机操作失败：",
+    "fb_drift_changed": "该课位在重建后已变更为「{date}{period} · {title}」，当前弹窗仍对应原课次。已锁定保存、备印与讲义授权；您可先复制下方草稿，再关闭并重新打开新课次。",
+    "fb_drift_removed": "该课位在重建后已从课表移除，当前弹窗已锁定保存、备印与讲义授权；请先复制下方草稿后再关闭弹窗。",
+    "fb_drift_stale": "该课位已在其他窗口变更或重建，当前弹窗已锁定写入；请先复制下方草稿，关闭后重新打开最新课次。",
+    "fb_copy_draft": "复制草稿",
+    "fb_draft_copied": "草稿已复制到剪贴板",
+    "fb_draft_empty_copy": "当前没有可复制的草稿内容",
+    "fb_drifted_locked_toast": "当前弹窗对应旧课次，已锁定写入；请复制草稿后关闭并重新打开新课次"
   }
 }

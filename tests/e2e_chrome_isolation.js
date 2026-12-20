@@ -2109,6 +2109,354 @@ test('Real Chrome E2E (Step 3): native Ops/QA, print reset confirm, #fbmodal/#gf
     assert.deepEqual(unexpectedErrors, [], `Expected 0 unexpected console/page errors in Step 3 UI E2E, got: ${unexpectedErrors.join('; ')}`);
   });
 });
+
+test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without silent rebind (P1-1) & stale modal cannot mutate prior feedback status/evidence (P1-2)', async () => {
+  await withCleanup(async (register) => {
+    const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-step3-r2-e2e-'));
+    register(() => fs.rmSync(wsDir, { recursive: true, force: true }));
+
+    const now = new Date();
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const localTodayIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const addCivilDays = (iso, delta) => {
+      const d = new Date(`${iso}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + delta);
+      return d.toISOString().slice(0, 10);
+    };
+    const slotDate = addCivilDays(localTodayIso, 2);
+    const derivedLessonId = `CALC1@${slotDate}@P1`;
+
+    fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'quizzes'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'worksheets'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, '.teachinghub'), { recursive: true });
+
+    const writeSchedule = (title, topic) => {
+      fs.writeFileSync(
+        path.join(wsDir, 'schedules', 'calc1.csv'),
+        'lesson_id,date,period,start_time,end_time,title,kind,topics,notes\n' +
+          `,${slotDate},P1,08:30,09:20,${title},quiz,${topic},Slot lesson\n`,
+        'utf8'
+      );
+    };
+    const writePdf = (relPath, text) => {
+      fs.writeFileSync(
+        path.join(wsDir, relPath),
+        Buffer.from(
+          `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n` +
+          `2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n` +
+          `3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R >> endobj\n` +
+          `4 0 obj << /Length ${text.length + 12} >> stream\nBT (${text}) Tj ET\nendstream endobj\n%%EOF\n`,
+          'ascii'
+        )
+      );
+    };
+
+    writeSchedule('Limits', '1.1');
+    writePdf(`courses/Calculus_I/quizzes/${slotDate}_1.1_Limits_Student.pdf`, 'Limits Quiz Student');
+    writePdf('courses/Calculus_I/worksheets/1.2_Continuity_Student.pdf', 'Continuity Worksheet Student');
+
+    fs.writeFileSync(
+      path.join(wsDir, 'teachinghub.json'),
+      JSON.stringify({
+        schema_version: 'teachinghub-config-1',
+        workspace_name: 'Step 3 R2 Drift Workspace',
+        locale: 'zh-CN',
+        server: { host: '127.0.0.1', port: 0 },
+        courses: [
+          {
+            id: 'CALC1',
+            name: 'Calculus I',
+            short: 'Calc I',
+            color: '#2C5D82',
+            root: 'courses/Calculus_I',
+            schedule: { format: 'csv', path: 'schedules/calc1.csv' },
+            topics: { '1.1': 'Limits', '1.2': 'Continuity', '2.1': 'Derivatives' }
+          }
+        ],
+        projection: {
+          enabled: true,
+          static_only: true,
+          allow_sandboxed_active_decks: false,
+          decks_glob: 'courses/**/projection/**/BUILD.json',
+          student_grants_file: '.teachinghub/student_projection_grants.json'
+        }
+      }, null, 2) + '\n',
+      'utf8'
+    );
+
+    const hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+    register(() => hub.stop());
+    const chrome = await launchChrome();
+    register(() => chrome.stop());
+    const pageErrors = [];
+    chrome.client.on('Runtime.exceptionThrown', (p) => pageErrors.push(JSON.stringify(p)));
+    chrome.client.on('Log.entryAdded', (p) => {
+      if (p.entry && p.entry.level === 'error') pageErrors.push(JSON.stringify(p.entry));
+    });
+
+    const baseUrl = `http://127.0.0.1:${hub.hubPort}`;
+    const sameOrigin = {
+      Origin: baseUrl,
+      'Sec-Fetch-Site': 'same-origin',
+      'Content-Type': 'application/json'
+    };
+    const waitUntil = async (expr, timeoutMs = 6000) => {
+      const deadline = Date.now() + timeoutMs;
+      let last;
+      while (Date.now() < deadline) {
+        try {
+          last = await chrome.client.evaluate(expr);
+          if (last) return last;
+        } catch (_) {}
+        await sleep(100);
+      }
+      throw new Error(`Timed out waiting for condition: ${expr} (last=${JSON.stringify(last)})`);
+    };
+
+    // === P1-1a: Open Limits modal, enter draft, change slot to Continuity on disk, press Cmd+Shift+R ===
+    await navigateAndWait(chrome.client, `${baseUrl}/?view=ops`);
+    await waitUntil(`Boolean(document.querySelector('.opcard[data-lesson-id="${derivedLessonId}"]'))`);
+    await chrome.client.evaluate(`(() => {
+      const btns = Array.from(document.querySelectorAll('.opcard[data-lesson-id="${derivedLessonId}"] .opact button'));
+      btns[btns.length - 1]?.click();
+    })()`);
+    await waitUntil(`document.getElementById('fbmodal')?.classList.contains('show') && Boolean(document.getElementById('btn-grant-handout'))`);
+
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('fbactual').value = 'Limits draft must NOT write to Continuity';
+    })()`);
+
+    // Change same slot on disk from Limits -> Continuity, then trigger shortcut Cmd+Shift+R in current page.
+    writeSchedule('Continuity', '1.2');
+    await chrome.client.evaluate(`(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    })()`);
+
+    const lockedState = await waitUntil(`(() => {
+      const banner = document.getElementById('fb-drift-banner');
+      if (!banner || banner.hidden) return null;
+      return {
+        sub: document.getElementById('fbsub')?.textContent || '',
+        bannerText: banner.textContent || '',
+        draftValue: document.getElementById('fbactual')?.value || '',
+        draftReadOnly: Boolean(document.getElementById('fbactual')?.readOnly),
+        saveDisabled: Boolean(document.getElementById('fbsave')?.disabled),
+        readyDisabled: Boolean(document.getElementById('fb-chk-ready')?.disabled),
+        printedDisabled: Boolean(document.getElementById('fb-chk-printed')?.disabled),
+        hasGrantBtn: Boolean(document.getElementById('btn-grant-handout')),
+        hasRevokeBtn: Boolean(document.getElementById('btn-revoke-handout')),
+        hasCopyDraftBtn: Boolean(document.getElementById('fb-copy-draft-btn'))
+      };
+    })()`);
+    assert.ok(lockedState.sub.includes('Limits'), 'Stale modal title must stay on Limits');
+    assert.ok(lockedState.bannerText.includes('Continuity'), 'Drift banner must explain new slot Continuity');
+    assert.equal(lockedState.draftValue, 'Limits draft must NOT write to Continuity', 'Draft text must remain retrievable');
+    assert.equal(lockedState.draftReadOnly, true);
+    assert.equal(lockedState.saveDisabled, true, 'Save must be disabled on drifted modal');
+    assert.equal(lockedState.readyDisabled, true, 'Ready toggle must be disabled on drifted modal');
+    assert.equal(lockedState.printedDisabled, true, 'Printed toggle must be disabled on drifted modal');
+    assert.equal(lockedState.hasGrantBtn, false, 'Handout grant button must be removed on drifted modal');
+    assert.equal(lockedState.hasRevokeBtn, false);
+    assert.equal(lockedState.hasCopyDraftBtn, true);
+
+    // Programmatic save & print calls from drifted modal must fail closed with zero writes to Continuity.
+    const blockedCalls = await chrome.client.evaluate(`(async () => {
+      const sOk = await saveFeedback();
+      const pOk = await setLessonPrintState('CALC1', ${JSON.stringify(derivedLessonId)}, { printed: true }, { fromModal: true });
+      return { sOk, pOk };
+    })()`);
+    assert.equal(blockedCalls.sOk, false);
+    assert.equal(blockedCalls.pOk, false);
+    const opsAfterBlocked = await (await fetch(`${baseUrl}/api/operations`)).json();
+    assert.equal(opsAfterBlocked.operations.feedback.length, 0, 'Drifted modal must write 0 feedback entries');
+    assert.deepEqual(opsAfterBlocked.operations.print_state, {}, 'Drifted modal must write 0 print records');
+
+    // Explicit discard closes drifted modal; reopening Continuity shows Continuity title, materials & saves to Continuity!
+    await chrome.client.evaluate(`document.getElementById('fbcancel')?.click()`);
+    await waitUntil(`document.getElementById('feedbackaction')?.classList.contains('show')`);
+    await chrome.client.evaluate(`document.getElementById('feedbackactionconfirm')?.click()`);
+    await waitUntil(`!document.getElementById('fbmodal')?.classList.contains('show')`);
+
+    await chrome.client.evaluate(`(() => {
+      const btns = Array.from(document.querySelectorAll('.opcard[data-lesson-id="${derivedLessonId}"] .opact button'));
+      btns[btns.length - 1]?.click();
+    })()`);
+    const contModal = await waitUntil(`(() => {
+      const m = document.getElementById('fbmodal');
+      if (!m || !m.classList.contains('show')) return null;
+      return {
+        sub: document.getElementById('fbsub')?.textContent || '',
+        mats: document.getElementById('fb-materials')?.textContent || '',
+        saveDisabled: Boolean(document.getElementById('fbsave')?.disabled),
+        bannerHidden: Boolean(document.getElementById('fb-drift-banner')?.hidden)
+      };
+    })()`);
+    assert.ok(contModal.sub.includes('Continuity'));
+    assert.ok(contModal.mats.includes('1.2_Continuity_Student.pdf'));
+    assert.equal(contModal.saveDisabled, false);
+    assert.equal(contModal.bannerHidden, true);
+
+    // === P1-1b: Same-fingerprint normal rebuild keeps modal unlocked & draft saveable! ===
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('fbactual').value = 'Continuity draft across same-fingerprint rebuild';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    })()`);
+    await waitUntil(`(document.getElementById('toast')?.textContent || '').includes('索引已重建完成')`);
+    const sameShaState = await chrome.client.evaluate(`({
+      bannerHidden: Boolean(document.getElementById('fb-drift-banner')?.hidden),
+      saveDisabled: Boolean(document.getElementById('fbsave')?.disabled),
+      draftValue: document.getElementById('fbactual')?.value || ''
+    })`);
+    assert.equal(sameShaState.bannerHidden, true, 'Same-fingerprint rebuild must NOT lock modal');
+    assert.equal(sameShaState.saveDisabled, false);
+    assert.equal(sameShaState.draftValue, 'Continuity draft across same-fingerprint rebuild');
+
+    await chrome.client.evaluate(`document.getElementById('fbsave')?.click()`);
+    await waitUntil(`(document.getElementById('fbcurrent')?.textContent || '').includes('Continuity draft across same-fingerprint rebuild')`);
+
+    // Add a second Continuity entry & mark it addressed with evidence (for P1-2 reopen test), plus a course-level entry.
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('fbactual').value = 'Continuity addressed entry';
+      document.getElementById('fbsave')?.click();
+    })()`);
+    await waitUntil(`document.querySelectorAll('#fbcurrent .fb-entry').length === 2`);
+    await chrome.client.evaluate(`document.querySelector('#fbcurrent .fb-entry button.soft')?.click()`);
+    await waitUntil(`document.getElementById('feedbackaction')?.classList.contains('show') && !document.getElementById('feedbackactionfield')?.hidden`);
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('feedbackactionvalue').value = 'orig_continuity_evidence.pdf';
+      document.getElementById('feedbackactionconfirm')?.click();
+    })()`);
+    await waitUntil(`(document.getElementById('fbcurrent')?.textContent || '').includes('orig_continuity_evidence.pdf')`);
+
+    const courseFbRes = await fetch(`${baseUrl}/api/feedback`, {
+      method: 'POST',
+      headers: sameOrigin,
+      body: JSON.stringify({ course_id: 'CALC1', scope: 'course', status: 'open', note: 'Course rule still editable' })
+    });
+    assert.equal(courseFbRes.status, 200);
+    const courseFbId = (await courseFbRes.json()).entry.id;
+
+    // Capture the 2 Continuity entry IDs (one open, one addressed with orig_continuity_evidence.pdf).
+    const opsBeforeP12 = await (await fetch(`${baseUrl}/api/operations`)).json();
+    const contOpenFb = opsBeforeP12.operations.feedback.find((e) => e.scope === 'lesson' && e.status === 'open');
+    const contAddrFb = opsBeforeP12.operations.feedback.find((e) => e.scope === 'lesson' && e.status === 'addressed');
+    assert.ok(contOpenFb && contAddrFb);
+
+    // === P1-2: Another window reschedules Continuity -> Derivatives and rebuilds; stale modal tries Decline, Address+Evidence, and Reopen! ===
+    // Test 1 (in live open stale modal): click Decline on open entry -> 409 STALE_SLOT_CONTENT_DRIFT, modal locks, history untouched!
+    writeSchedule('Derivatives', '2.1');
+    const rbOtherWin = await fetch(`${baseUrl}/api/rebuild`, { method: 'POST', headers: sameOrigin, body: '{}' });
+    assert.equal(rbOtherWin.status, 200);
+
+    await chrome.client.evaluate(`(() => {
+      const openCard = document.querySelector('#fbcurrent .fb-entry[data-fb-status="open"]');
+      openCard?.querySelector('.fb-entry-acts button')?.click();
+    })()`);
+    await waitUntil(`!document.getElementById('fb-drift-banner')?.hidden`);
+
+    // Verify stale modal is now locked; also verify stale-fingerprint Address+Evidence and Reopen against server both fail 409 and preserve status/evidence!
+    const opsAfterDecline = await (await fetch(`${baseUrl}/api/operations`)).json();
+    const byId1 = Object.fromEntries(opsAfterDecline.operations.feedback.map((e) => [e.id, e]));
+    assert.equal(byId1[contOpenFb.id].status, 'open', 'Stale modal Decline must NOT change historical entry status');
+    assert.equal(byId1[contOpenFb.id].addressed_by, undefined);
+    assert.equal(byId1[contAddrFb.id].status, 'addressed');
+    assert.equal(byId1[contAddrFb.id].addressed_by, 'orig_continuity_evidence.pdf');
+
+    // Test 2 & 3 (simulate stale second window clicking Address+Evidence on open entry and Reopen on addressed entry):
+    for (const staleReq of [
+      {
+        id: contOpenFb.id,
+        course_id: 'CALC1',
+        scope: 'lesson',
+        lesson_id: derivedLessonId,
+        status: 'addressed',
+        addressed_by: 'stale_bad_evidence.pdf',
+        lesson_content_sha256: contOpenFb.lesson_content_sha256,
+        expected_lesson_id_source: 'slot_derived'
+      },
+      {
+        id: contAddrFb.id,
+        course_id: 'CALC1',
+        scope: 'lesson',
+        lesson_id: derivedLessonId,
+        status: 'open',
+        addressed_by: null,
+        lesson_content_sha256: contAddrFb.lesson_content_sha256,
+        expected_lesson_id_source: 'slot_derived'
+      }
+    ]) {
+      const r = await fetch(`${baseUrl}/api/feedback`, {
+        method: 'POST',
+        headers: sameOrigin,
+        body: JSON.stringify(staleReq)
+      });
+      assert.equal(r.status, 409);
+    }
+    const opsAfterAllStale = await (await fetch(`${baseUrl}/api/operations`)).json();
+    const byId2 = Object.fromEntries(opsAfterAllStale.operations.feedback.map((e) => [e.id, e]));
+    assert.equal(byId2[contOpenFb.id].status, 'open');
+    assert.equal(byId2[contOpenFb.id].addressed_by, undefined);
+    assert.equal(byId2[contAddrFb.id].status, 'addressed');
+    assert.equal(byId2[contAddrFb.id].addressed_by, 'orig_continuity_evidence.pdf');
+
+    // Close locked modal, reload -> new Derivatives lesson & course-level feedback still update cleanly!
+    await chrome.client.evaluate(`document.getElementById('fbcancel')?.click()`);
+    await waitUntil(`!document.getElementById('fbmodal')?.classList.contains('show')`);
+    await navigateAndWait(chrome.client, `${baseUrl}/?view=ops`);
+    await waitUntil(`(document.querySelector('.opcard[data-lesson-id="${derivedLessonId}"]')?.textContent || '').includes('Derivatives')`);
+    await chrome.client.evaluate(`(() => {
+      const btns = Array.from(document.querySelectorAll('.opcard[data-lesson-id="${derivedLessonId}"] .opact button'));
+      btns[btns.length - 1]?.click();
+    })()`);
+    await waitUntil(`document.getElementById('fbmodal')?.classList.contains('show')`);
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('fbactual').value = 'Derivatives current feedback';
+      document.getElementById('fbsave')?.click();
+    })()`);
+    await waitUntil(`(document.getElementById('fbcurrent')?.textContent || '').includes('Derivatives current feedback')`);
+    await chrome.client.evaluate(`document.querySelector('#fbcurrent .fb-entry button.soft')?.click()`);
+    await waitUntil(`document.getElementById('feedbackaction')?.classList.contains('show')`);
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('feedbackactionvalue').value = 'deriv_v2.pdf';
+      document.getElementById('feedbackactionconfirm')?.click();
+    })()`);
+    await waitUntil(`(document.getElementById('fbcurrent')?.textContent || '').includes('deriv_v2.pdf')`);
+    await chrome.client.evaluate(`document.getElementById('fbcancel')?.click()`);
+    await waitUntil(`!document.getElementById('fbmodal')?.classList.contains('show')`);
+
+    // Course-level feedback updates cleanly via #gfmodal!
+    await chrome.client.evaluate(`document.getElementById('gf-menu-trigger')?.click()`);
+    await waitUntil(`Boolean(document.querySelector('.popover [data-gf-course="CALC1"]'))`);
+    await chrome.client.evaluate(`document.querySelector('.popover [data-gf-course="CALC1"]')?.click()`);
+    await waitUntil(`document.getElementById('gfmodal')?.classList.contains('show') && Boolean(document.querySelector('#gfexisting .gfitem[data-gf-id="${courseFbId}"] button.soft'))`);
+    await chrome.client.evaluate(`document.querySelector('#gfexisting .gfitem[data-gf-id="${courseFbId}"] button.soft')?.click()`);
+    await waitUntil(`document.getElementById('feedbackaction')?.classList.contains('show')`);
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('feedbackactionvalue').value = 'course_rule_ev';
+      document.getElementById('feedbackactionconfirm')?.click();
+    })()`);
+    await waitUntil(`(document.getElementById('gfexisting')?.textContent || '').includes('course_rule_ev')`);
+
+    const unexpectedErrors = pageErrors.filter((raw) => {
+      try {
+        const parsed = JSON.parse(raw);
+        return !(
+          parsed &&
+          parsed.source === 'network' &&
+          typeof parsed.text === 'string' &&
+          parsed.text.includes('409') &&
+          typeof parsed.url === 'string' &&
+          parsed.url.endsWith('/api/feedback')
+        );
+      } catch (_) {
+        return true;
+      }
+    });
+    assert.equal(pageErrors.length - unexpectedErrors.length, 1, 'Expected exactly 1 intentional 409 Conflict network log from stale modal Decline test');
+    assert.deepEqual(unexpectedErrors, [], `Expected 0 unexpected errors in Step 3 R2 E2E, got: ${unexpectedErrors.join('; ')}`);
+  });
+});
 }
 
 module.exports = { withCleanup, stopProcess };

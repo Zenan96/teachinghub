@@ -50,6 +50,10 @@ class OperationsCorruptError(OperationsError):
     """Raised fail-closed when an existing operations ledger is corrupt or invalid."""
 
 
+class OperationsConflictError(OperationsError):
+    """Raised when a write conflicts with current slot content fingerprint (HTTP 409)."""
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -331,8 +335,16 @@ class OperationsStore:
                     raise OperationsError(f"feedback entry not found: {entry_id}")
                 if target_entry.get("course_id") != clean_course:
                     raise OperationsError("feedback entry course_id mismatch")
+                if target_entry.get("scope") != scope:
+                    raise OperationsError("feedback entry scope mismatch")
                 if target_entry.get("scope") == "lesson" and clean_lesson and target_entry.get("lesson_id") != clean_lesson:
                     raise OperationsError("feedback entry lesson_id mismatch")
+                if target_entry.get("scope") == "lesson" and lesson_content_sha256 is not None:
+                    if target_entry.get("lesson_content_sha256") != lesson_content_sha256:
+                        raise OperationsConflictError(
+                            "STALE_SLOT_CONTENT_DRIFT: feedback entry belongs to a prior slot version "
+                            "and cannot be updated as current lesson feedback."
+                        )
                 target_entry["status"] = status
                 if misconception:
                     target_entry["misconception"] = misconception.strip()

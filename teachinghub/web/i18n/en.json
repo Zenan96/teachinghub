@@ -417,6 +417,13 @@
     "fi_local_opened": "Opened locally: ",
     "fi_local_revealed": "Revealed in file manager",
     "fi_local_disabled": "Local file actions are disabled by default (opt in via teachinghub.json)",
-    "fi_local_fail": "Local action failed: "
+    "fi_local_fail": "Local action failed: ",
+    "fb_drift_changed": "This slot changed after rebuild to \"{date}{period} · {title}\". This modal still targets the prior lesson; saving, print state, and handout grants are locked. Copy your draft below, then close and reopen the updated lesson.",
+    "fb_drift_removed": "This slot was removed from the schedule after rebuild. Saving, print state, and handout grants are locked; copy your draft below before closing.",
+    "fb_drift_stale": "This slot changed in another window or after rebuild. Writes are locked in this modal; copy your draft below, then close and reopen the current lesson.",
+    "fb_copy_draft": "Copy Draft",
+    "fb_draft_copied": "Draft copied to clipboard",
+    "fb_draft_empty_copy": "No draft text to copy",
+    "fb_drifted_locked_toast": "This modal targets a prior lesson version and is locked; copy your draft, close, and reopen the new lesson"
   }
 }

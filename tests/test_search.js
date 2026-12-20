@@ -1905,4 +1905,14 @@ test('ported index.html Step 3: Ops/QA, eae592c lesson scoping & modal concurren
   }, false);
   assert.ok(qaHtml.includes('scripts/evil.sh'));
   assert.ok(qaHtml.includes('config.schema'));
+
+  // 7. P1-1 drift detection distinguishes same-fingerprint rebuild from title/sha change and locks modal cleanly.
+  assert.equal(modalApi.isLessonEntryDriftedFromSlot(derivedSlot, { ...derivedSlot }), false);
+  assert.equal(
+    modalApi.isLessonEntryDriftedFromSlot(derivedSlot, { ...derivedSlot, title: 'Continuity Quiz', lesson_content_sha256: shaOld }),
+    true
+  );
+  assert.equal(home.isFeedbackModalDrifted(), false);
+  home.lockDriftedFeedbackModal({ ...derivedSlot, title: 'Continuity Quiz' }, 'changed');
+  assert.equal(home.isFeedbackModalDrifted(), true);
 });

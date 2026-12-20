@@ -636,6 +636,9 @@ table.res tr:hover{background:var(--hover)}
 #fbactual{min-height:92px}#fbissues{min-height:80px}#fbnote{min-height:60px}
 #fbmodal .modal{width:min(680px,100%)}
 .modal .id-meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin:-8px 0 11px;word-break:break-all}
+.fb-drift-banner{padding:10px 12px;border-radius:9px;background:var(--err-soft);border:1px solid var(--err-bd);color:var(--err-tx);font-size:12.5px;line-height:1.5;margin-bottom:10px;display:grid;gap:7px}
+.fb-drift-banner[hidden]{display:none}
+.fb-drift-acts{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .fb-print-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .fb-chk{display:inline-flex;align-items:center;gap:6px;padding:4.5px 10px;border-radius:999px;border:1px solid var(--line-strong);background:var(--subtle);font-size:12.5px;font-weight:600;cursor:pointer;user-select:none}
 .fb-chk input{margin:0;cursor:pointer}
@@ -758,6 +761,7 @@ html[data-resolved-theme="dark"] #toast{background:#efeae0;color:#1f1d1a}
     </div>
     <div class="sub" id="fbsub"></div>
     <div class="id-meta" id="fb-id-meta"></div>
+    <div id="fb-drift-banner" class="fb-drift-banner" hidden></div>
     <div id="fb-print-row" class="fb-print-bar"></div>
     <div id="lesson-grant-box" class="grant-card"></div>
     <details id="fb-mats-fold" class="fold">
@@ -961,7 +965,12 @@ const FALLBACK_ZH_UI={
   fi_aria:'文件安全预览', fi_badge_safe:'安全预览', fi_badge_local:'安全预览 · 已启用本机操作',
   fi_preview_btn:'在浏览器中预览', fi_copy_path:'复制路径', fi_copied:'已复制相对路径', fi_copy_fail:'无法访问剪贴板',
   fi_local_open:'本机打开', fi_local_reveal:'定位文件', fi_local_opened:'已本机打开 ', fi_local_revealed:'已在文件管理器中定位',
-  fi_local_disabled:'本机文件操作默认关闭（需在 teachinghub.json 中显式开启）', fi_local_fail:'本机操作失败：'
+  fi_local_disabled:'本机文件操作默认关闭（需在 teachinghub.json 中显式开启）', fi_local_fail:'本机操作失败：',
+  fb_drift_changed:'该课位在重建后已变更为「{date}{period} · {title}」，当前弹窗仍对应原课次。已锁定保存、备印与讲义授权；您可先复制下方草稿，再关闭并重新打开新课次。',
+  fb_drift_removed:'该课位在重建后已从课表移除，当前弹窗已锁定保存、备印与讲义授权；请先复制下方草稿后再关闭弹窗。',
+  fb_drift_stale:'该课位已在其他窗口变更或重建，当前弹窗已锁定写入；请先复制下方草稿，关闭后重新打开最新课次。',
+  fb_copy_draft:'复制草稿', fb_draft_copied:'草稿已复制到剪贴板', fb_draft_empty_copy:'当前没有可复制的草稿内容',
+  fb_drifted_locked_toast:'当前弹窗对应旧课次，已锁定写入；请复制草稿后关闭并重新打开新课次'
 };
 
 function t(key, vars){
@@ -1052,7 +1061,13 @@ async function toggleLang(){
   const next = locale === 'zh-CN' ? 'en' : 'zh-CN';
   await loadUiLocale(next);
   if (D) render();
-  if (fbModalSlot && $('#fbmodal')?.classList.contains('show')) renderFeedbackModalDynamic(fbModalSlot);
+  if (fbModalSlot && $('#fbmodal')?.classList.contains('show')) {
+    renderFeedbackModalDynamic(fbModalSlot);
+    if (fbModalDrifted) {
+      renderFeedbackDriftBanner();
+      renderLockedGrantBox(fbModalDriftedLiveSlot);
+    }
+  }
   if (INSPECTOR_REL && $('#file-inspector')?.classList.contains('show')) showFileInspector(INSPECTOR_REL);
 }
 
@@ -2624,9 +2639,11 @@ function renderOpsFeedbackSection(){
       if(e.misconception)lines.push(`${t('fb_journal_actual')}：${e.misconception}`);
       if(e.material_action)lines.push(`${t('fb_journal_issues')}：${e.material_action}`);
       if(e.note)lines.push(`${t('fb_journal_note')}：${e.note}`);
+      const slotForEntry=e.scope==='lesson'?findLessonSlot(D?.schedule,e.course_id,e.lesson_id):null;
+      const expectedSha=(!prior&&slotForEntry&&slotForEntry.lesson_id_source==='slot_derived')?(slotForEntry.lesson_content_sha256||''):'';
       const acts=st==='open'
-        ?`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'declined')">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'addressed')">${esc(t('fb_mark_addressed'))}</button>`
-        :`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'open')">${esc(t('fb_reopen'))}</button>`;
+        ?`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'declined',null,${js(expectedSha)})">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'addressed',null,${js(expectedSha)})">${esc(t('fb_mark_addressed'))}</button>`
+        :`<button type="button" onclick="setOpsFeedbackStatus(${js(e.id)},${js(e.course_id)},${js(e.scope)},${js(e.lesson_id||'')},'open',null,${js(expectedSha)})">${esc(t('fb_reopen'))}</button>`;
       return `<div class="fb-entry" data-fb-id="${esc(e.id)}" data-fb-status="${esc(st)}">
         <div class="fb-entry-top">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -2764,7 +2781,7 @@ function feedbackActionKeys(e){
 function showFeedbackAction(owner,kind,onConfirm){
   const lesson=owner==='lesson', general=owner==='general', ev=kind==='evidence';
   const ctx=lesson?fbModalToken:general?GENERAL_FEEDBACK_CONTEXT:{owner:'ops'};
-  const current=()=>lesson?lessonModalCtrl.isCurrent(ctx)&&$('#fbmodal')?.classList.contains('show')&&!FEEDBACK_SAVING
+  const current=()=>lesson?lessonModalCtrl.isCurrent(ctx)&&$('#fbmodal')?.classList.contains('show')&&!FEEDBACK_SAVING&&(!ev||!fbModalDrifted)
     :general?generalFeedbackCurrent(ctx)&&!GENERAL_FEEDBACK_SAVING
     :true;
   return showHubAction({
@@ -2797,13 +2814,18 @@ function showPrintReset(slot,opts){
     message:t('print_reset_msg',{item:label}),
     confirmText:t('print_reset_confirm'),
     cancelText:t('print_reset_cancel'),
-    current:()=>!PRINT_PENDING.has(pKey),
+    current:()=>!PRINT_PENDING.has(pKey)&&!(opts&&opts.fromModal&&fbModalDrifted),
     onCancel:()=>opts&&typeof opts.onCancel==='function'&&opts.onCancel(),
-    onConfirm:()=>setLessonPrintState(cid,lid,{printed:false},{...opts,resetConfirmed:true})
+    onConfirm:()=>setLessonPrintState(cid,lid,{printed:false},{...opts,slotOverride:slot,resetConfirmed:true})
   });
 }
 async function setLessonPrintState(courseId,lessonId,patch,opts){
-  const slot=findLessonSlot(D?.schedule,courseId,lessonId);
+  if(opts&&opts.fromModal&&fbModalDrifted){
+    if(typeof opts.onCancel==='function')opts.onCancel();
+    toast(t('fb_drifted_locked_toast'));
+    return false;
+  }
+  const slot=(opts&&opts.slotOverride)||findLessonSlot(D?.schedule,courseId,lessonId);
   if(!slot)return false;
   const pKey=lessonPrintKey(slot);
   if(!pKey)return false;
@@ -2822,7 +2844,7 @@ async function setLessonPrintState(courseId,lessonId,patch,opts){
   try{
     await apiPost('/api/print-state',payload);
     await loadOperations();
-    if(fbModalSlot&&(fbModalSlot.course_id||fbModalSlot.course)===courseId&&fbModalSlot.lesson_id===lessonId){
+    if(fbModalSlot&&!fbModalDrifted&&(fbModalSlot.course_id||fbModalSlot.course)===courseId&&fbModalSlot.lesson_id===lessonId){
       renderFeedbackModalDynamic(fbModalSlot);
     }
     toast(t('print_saved'));
@@ -2830,7 +2852,9 @@ async function setLessonPrintState(courseId,lessonId,patch,opts){
   }catch(err){
     if(opts&&typeof opts.onCancel==='function')opts.onCancel();
     const msg=String(err&&err.message||err);
-    toast(msg.includes('STALE_SLOT_CONTENT_DRIFT')?t('print_drift_err'):msg);
+    const isDrift=msg.includes('STALE_SLOT_CONTENT_DRIFT')||msg.includes('UNKNOWN_LESSON');
+    if(isDrift&&opts&&opts.fromModal)lockDriftedFeedbackModal(null,'stale');
+    toast(isDrift?t('print_drift_err'):msg);
     return false;
   }finally{
     PRINT_PENDING.delete(pKey);
@@ -2839,7 +2863,7 @@ async function setLessonPrintState(courseId,lessonId,patch,opts){
 }
 
 /* ---- Lesson Feedback Modal (#fbmodal) ---- */
-let fbModalToken=null, fbModalSlot=null, FEEDBACK_INITIAL='', FEEDBACK_SAVING=false;
+let fbModalToken=null, fbModalSlot=null, fbModalDrifted=false, fbModalDriftedLiveSlot=null, fbModalDriftedReason='changed', fbGrantReqSeq=0, FEEDBACK_INITIAL='', FEEDBACK_SAVING=false;
 function feedbackDraft(){
   return JSON.stringify({
     misconception:String($('#fbactual')?.value||''),
@@ -2847,14 +2871,95 @@ function feedbackDraft(){
     note:String($('#fbnote')?.value||'')
   });
 }
+function feedbackDraftPlainText(){
+  const parts=[];
+  const a=String($('#fbactual')?.value||'').trim();
+  const b=String($('#fbissues')?.value||'').trim();
+  const c=String($('#fbnote')?.value||'').trim();
+  if(a)parts.push(`${t('fb_journal_actual')}：${a}`);
+  if(b)parts.push(`${t('fb_journal_issues')}：${b}`);
+  if(c)parts.push(`${t('fb_journal_note')}：${c}`);
+  return parts.join('\n');
+}
+async function copyFeedbackDraft(){
+  const txt=feedbackDraftPlainText();
+  if(!txt){toast(t('fb_draft_empty_copy'));return false;}
+  try{
+    if(navigator?.clipboard?.writeText){await navigator.clipboard.writeText(txt);toast(t('fb_draft_copied'));return true;}
+  }catch(_){}
+  toast(t('fi_copy_fail'));
+  return false;
+}
 function feedbackHasUnsaved(){
   return Boolean($('#fbmodal')?.classList.contains('show')&&FEEDBACK_INITIAL!==feedbackDraft());
 }
 function setFeedbackSaving(saving){
   FEEDBACK_SAVING=saving;
-  for(const id of ['fbactual','fbissues','fbnote']){const el=$('#'+id);if(el)el.readOnly=saving;}
-  const saveBtn=$('#fbsave');if(saveBtn)saveBtn.disabled=saving;
-  for(const b of ($('#fbcurrent')?.querySelectorAll?.('button')||[]))b.disabled=saving;
+  const locked=saving||fbModalDrifted;
+  for(const id of ['fbactual','fbissues','fbnote']){const el=$('#'+id);if(el)el.readOnly=locked;}
+  const saveBtn=$('#fbsave');if(saveBtn)saveBtn.disabled=locked;
+  for(const b of ($('#fbcurrent')?.querySelectorAll?.('button')||[]))b.disabled=locked;
+}
+function renderFeedbackDriftBanner(){
+  const banner=$('#fb-drift-banner');
+  if(!banner)return;
+  if(!fbModalDrifted){
+    banner.hidden=true;
+    banner.innerHTML='';
+    return;
+  }
+  const live=fbModalDriftedLiveSlot;
+  let msg='';
+  if(live){
+    msg=t('fb_drift_changed',{
+      date:live.date||'',
+      period:live.period?' · '+live.period:'',
+      title:live.title||live.focus||live.lesson_id||''
+    });
+  }else if(fbModalDriftedReason==='removed'){
+    msg=t('fb_drift_removed');
+  }else{
+    msg=t('fb_drift_stale');
+  }
+  banner.hidden=false;
+  banner.innerHTML=`<div>${esc(msg)}</div><div class="fb-drift-acts"><button type="button" id="fb-copy-draft-btn" class="soft" onclick="copyFeedbackDraft()">${esc(t('fb_copy_draft'))}</button></div>`;
+}
+function renderLockedGrantBox(liveSlot){
+  const grantBox=$('#lesson-grant-box');
+  if(!grantBox)return;
+  const diffHtml=liveSlot
+    ?`<div class="grant-note" id="grant-live-slot-diff">${esc(t('grant_live_diff',{date:liveSlot.date||'',period:liveSlot.period?' · '+liveSlot.period:'',title:liveSlot.title||liveSlot.focus||''}))}</div>`
+    :'';
+  grantBox.innerHTML=`<div class="grant-warn">${esc(t('grant_stale_hint'))}</div>`
+    +`<div class="grant-head"><strong>${esc(t('grant_title'))}</strong><span class="opbadge warning">SCHEDULE_CHANGED_REBUILD_REQUIRED</span></div>`
+    +`<div class="grant-note">${esc(t('fb_drifted_locked_toast'))}</div>${diffHtml}`;
+}
+function lockDriftedFeedbackModal(liveSlot,reason='changed'){
+  fbModalDrifted=true;
+  fbModalDriftedLiveSlot=liveSlot||null;
+  fbModalDriftedReason=reason||'changed';
+  fbGrantReqSeq+=1;
+  if(FEEDBACK_ACTION&&(FEEDBACK_ACTION.owner==='print-reset'||(FEEDBACK_ACTION.owner==='lesson'&&FEEDBACK_ACTION.kind==='evidence'))){
+    cancelFeedbackAction(true);
+  }
+  const modal=$('#fbmodal');
+  if(modal)modal.dataset.drifted='1';
+  renderFeedbackDriftBanner();
+  renderLockedGrantBox(fbModalDriftedLiveSlot);
+  setFeedbackSaving(false);
+  if(fbModalSlot)renderFeedbackModalDynamic(fbModalSlot);
+}
+function renderFeedbackMaterials(slot){
+  if(!slot)return;
+  const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
+  const linked=filterLessonMaterials(D?.materials,cid,lid);
+  const mSum=$('#fb-mats-summary'), mBox=$('#fb-materials');
+  if(mSum)mSum.textContent=t('fb_materials_fold',{count:linked.length});
+  if(mBox){
+    mBox.innerHTML=linked.length
+      ?linked.map(m=>`<div class="fb-mat-row"><div class="fb-mat-copy"><span class="fb-mat-name">${esc(m.name)}</span><span class="fb-mat-rel">${esc(m.rel)}</span></div>${audPillHtml(m.audience,true)}<button type="button" class="soft" onclick="openFile(${js(m.rel)})">${esc(t('open_btn'))}</button></div>`).join('')
+      :`<div class="hint" style="margin:0">${esc(t('fb_materials_empty'))}</div>`;
+  }
 }
 function renderFeedbackModalDynamic(slot){
   if(!slot)return;
@@ -2864,24 +2969,25 @@ function renderFeedbackModalDynamic(slot){
   const printRow=$('#fb-print-row');
   if(printRow){
     const busy=PRINT_PENDING.has(part.printKey);
-    const dis=busy?' disabled':'';
+    const dis=(busy||fbModalDrifted)?' disabled':'';
     printRow.innerHTML=`<label class="fb-chk"><input type="checkbox" id="fb-chk-ready"${pState.ready?' checked':''}${dis}> ${esc(t('ops_ready'))}</label>`
       +`<label class="fb-chk"><input type="checkbox" id="fb-chk-printed"${pState.printed?' checked':''}${dis}> ${esc(t('ops_printed'))}</label>`;
     const rChk=printRow.querySelector('#fb-chk-ready');
     if(rChk)rChk.onchange=e=>{
       const checked=e.target.checked;
-      setLessonPrintState(cid,lid,{ready:checked},{onCancel:()=>{e.target.checked=!checked;}});
+      setLessonPrintState(cid,lid,{ready:checked},{fromModal:true,slotOverride:slot,onCancel:()=>{e.target.checked=!checked;}});
     };
     const pChk=printRow.querySelector('#fb-chk-printed');
     if(pChk)pChk.onchange=e=>{
       const checked=e.target.checked;
-      setLessonPrintState(cid,lid,checked?{printed:true,ready:true}:{printed:false},{onCancel:()=>{e.target.checked=!checked;}});
+      setLessonPrintState(cid,lid,checked?{printed:true,ready:true}:{printed:false},{fromModal:true,slotOverride:slot,onCancel:()=>{e.target.checked=!checked;}});
     };
   }
   const curLabel=$('#fb-current-label');
   if(curLabel)curLabel.textContent=t('fb_current_heading',{count:part.currentFeedback.length});
   const curBox=$('#fbcurrent');
   if(curBox){
+    const actDis=(FEEDBACK_SAVING||fbModalDrifted)?' disabled':'';
     if(!part.currentFeedback.length){
       curBox.innerHTML=`<div class="hint" style="margin:0">${esc(t('fb_current_empty'))}</div>`;
     }else{
@@ -2892,8 +2998,8 @@ function renderFeedbackModalDynamic(slot){
         if(e.material_action)lines.push(`${t('fb_journal_issues')}：${e.material_action}`);
         if(e.note)lines.push(`${t('fb_journal_note')}：${e.note}`);
         const acts=st==='open'
-          ?`<button type="button" onclick="setLessonFeedbackEntryStatus(${js(e.id)},'declined')">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft" onclick="setLessonFeedbackEntryStatus(${js(e.id)},'addressed')">${esc(t('fb_mark_addressed'))}</button>`
-          :`<button type="button" onclick="setLessonFeedbackEntryStatus(${js(e.id)},'open')">${esc(t('fb_reopen'))}</button>`;
+          ?`<button type="button"${actDis} onclick="setLessonFeedbackEntryStatus(${js(e.id)},'declined')">${esc(t('fb_mark_declined'))}</button><button type="button" class="soft"${actDis} onclick="setLessonFeedbackEntryStatus(${js(e.id)},'addressed')">${esc(t('fb_mark_addressed'))}</button>`
+          :`<button type="button"${actDis} onclick="setLessonFeedbackEntryStatus(${js(e.id)},'open')">${esc(t('fb_reopen'))}</button>`;
         return `<div class="fb-entry" data-fb-id="${esc(e.id)}" data-fb-status="${esc(st)}">
           <div class="fb-entry-top"><span class="opbadge ${feedbackStatusBadgeCls(st)}">${esc(feedbackStatusLabel(st))}</span><span>${esc(String(e.updated_at||e.created_at||'').replace('T',' ').slice(0,16))}</span></div>
           <div class="fb-entry-body">${esc(lines.join('\n'))}</div>
@@ -2921,17 +3027,21 @@ function renderFeedbackModalDynamic(slot){
 }
 function loadFeedbackGrantBox(slot,token){
   const grantBox=$('#lesson-grant-box');
-  if(!grantBox||!slot||!token)return;
+  if(!grantBox||!slot||!token||fbModalDrifted)return;
+  const grantSeq=++fbGrantReqSeq;
+  const guardedCtrl={
+    isCurrent:tok=>lessonModalCtrl.isCurrent(tok)&&!fbModalDrifted&&grantSeq===fbGrantReqSeq
+  };
   grantBox.innerHTML=`<div class="hint" style="margin:0">${esc(t('grant_title'))}: ${esc(t('grant_loading'))}</div>`;
   loadLessonGrantIntoBox({
-    modalCtrl:lessonModalCtrl,
+    modalCtrl:guardedCtrl,
     token,
     box:grantBox,
     slot,
     loadCatalog:()=>apiGet('/api/projection/catalog'),
     postGrant:payload=>apiPost('/api/projection/grant',payload),
     postRevoke:payload=>apiPost('/api/projection/revoke',payload),
-    onReload:()=>{if(lessonModalCtrl.isCurrent(token))loadFeedbackGrantBox(slot,token);},
+    onReload:()=>{if(guardedCtrl.isCurrent(token))loadFeedbackGrantBox(slot,token);},
     onToast:toast,
     translate:t
   });
@@ -2944,18 +3054,17 @@ function openFeedback(courseId,lessonId){
   const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
   fbModalToken=lessonModalCtrl.open(cid,lid);
   fbModalSlot=slot;
+  fbModalDrifted=false;
+  fbModalDriftedLiveSlot=null;
+  fbModalDriftedReason='changed';
+  fbGrantReqSeq+=1;
+  renderFeedbackDriftBanner();
   const subEl=$('#fbsub'), metaEl=$('#fb-id-meta');
   if(subEl)subEl.textContent=`${slot.date} · ${cid}${slot.period?' '+slot.period:''} · ${slot.focus||slot.title||''}`;
   if(metaEl)metaEl.textContent=`course_id=${cid} · lesson_id=${lid} (${slot.lesson_id_source||'explicit'})`;
-  const linked=filterLessonMaterials(D?.materials,cid,lid);
-  const mSum=$('#fb-mats-summary'), mBox=$('#fb-materials'), mFold=$('#fb-mats-fold');
-  if(mSum)mSum.textContent=t('fb_materials_fold',{count:linked.length});
+  const mFold=$('#fb-mats-fold');
   if(mFold)mFold.open=false;
-  if(mBox){
-    mBox.innerHTML=linked.length
-      ?linked.map(m=>`<div class="fb-mat-row"><div class="fb-mat-copy"><span class="fb-mat-name">${esc(m.name)}</span><span class="fb-mat-rel">${esc(m.rel)}</span></div>${audPillHtml(m.audience,true)}<button type="button" class="soft" onclick="openFile(${js(m.rel)})">${esc(t('open_btn'))}</button></div>`).join('')
-      :`<div class="hint" style="margin:0">${esc(t('fb_materials_empty'))}</div>`;
-  }
+  renderFeedbackMaterials(slot);
   for(const id of ['fbactual','fbissues','fbnote']){const el=$('#'+id);if(el)el.value='';}
   FEEDBACK_INITIAL=feedbackDraft();
   setFeedbackSaving(false);
@@ -2966,6 +3075,7 @@ function openFeedback(courseId,lessonId){
     modal.dataset.modalSeq=String(fbModalToken.seq);
     modal.dataset.courseId=cid;
     modal.dataset.lessonId=lid;
+    delete modal.dataset.drifted;
     modal.classList.add('show');
   }
   loadFeedbackGrantBox(slot,fbModalToken);
@@ -2980,28 +3090,46 @@ function closeFeedback(saved=false){
   lessonModalCtrl.close();
   fbModalToken=null;
   fbModalSlot=null;
+  fbModalDrifted=false;
+  fbModalDriftedLiveSlot=null;
+  fbGrantReqSeq+=1;
+  renderFeedbackDriftBanner();
   cancelFeedbackActionFor('lesson');
   cancelFeedbackActionFor('print-reset');
-  $('#fbmodal')?.classList.remove('show');
+  const modal=$('#fbmodal');
+  if(modal){
+    delete modal.dataset.drifted;
+    modal.classList.remove('show');
+  }
   return true;
 }
 async function saveFeedback(){
   if(FEEDBACK_SAVING||!fbModalSlot||!fbModalToken)return false;
+  if(fbModalDrifted){toast(t('fb_drifted_locked_toast'));return false;}
   const misconception=String($('#fbactual')?.value||'').trim();
   const material_action=String($('#fbissues')?.value||'').trim();
   const note=String($('#fbnote')?.value||'').trim();
   if(!misconception&&!material_action&&!note){toast(t('fb_need_one'));return false;}
   const slot=fbModalSlot, token=fbModalToken;
   const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
-  const payload={course_id:cid,scope:'lesson',lesson_id:lid,status:'open',misconception,material_action,note};
-  if(slot.lesson_id_source==='slot_derived'&&slot.lesson_content_sha256){
-    payload.lesson_content_sha256=slot.lesson_content_sha256;
+  const payload={
+    course_id:cid,
+    scope:'lesson',
+    lesson_id:lid,
+    status:'open',
+    misconception,
+    material_action,
+    note,
+    expected_lesson_id_source:slot.lesson_id_source||'explicit'
+  };
+  if(slot.lesson_id_source==='slot_derived'){
+    payload.lesson_content_sha256=slot.lesson_content_sha256||null;
   }
   setFeedbackSaving(true);
   try{
     await apiPost('/api/feedback',payload);
     await loadOperations();
-    if(lessonModalCtrl.isCurrent(token)){
+    if(lessonModalCtrl.isCurrent(token)&&!fbModalDrifted){
       for(const id of ['fbactual','fbissues','fbnote']){const el=$('#'+id);if(el)el.value='';}
       FEEDBACK_INITIAL=feedbackDraft();
       renderFeedbackModalDynamic(slot);
@@ -3011,7 +3139,9 @@ async function saveFeedback(){
     return true;
   }catch(err){
     const msg=String(err&&err.message||err);
-    toast(msg.includes('STALE_SLOT_CONTENT_DRIFT')?t('print_drift_err'):msg);
+    const isDrift=msg.includes('STALE_SLOT_CONTENT_DRIFT')||msg.includes('UNKNOWN_LESSON');
+    if(isDrift&&lessonModalCtrl.isCurrent(token))lockDriftedFeedbackModal(null,'stale');
+    toast(isDrift?t('print_drift_err'):msg);
     return false;
   }finally{
     setFeedbackSaving(false);
@@ -3019,6 +3149,7 @@ async function saveFeedback(){
 }
 async function setLessonFeedbackEntryStatus(entryId,status,evidencePath=null){
   if(FEEDBACK_SAVING||!fbModalSlot||!fbModalToken)return false;
+  if(fbModalDrifted){toast(t('fb_drifted_locked_toast'));return false;}
   if(feedbackHasUnsaved()){toast(t('fb_save_draft_first'));return false;}
   if(status==='addressed'&&evidencePath===null){
     showFeedbackAction('lesson','evidence',val=>setLessonFeedbackEntryStatus(entryId,status,val));
@@ -3026,34 +3157,54 @@ async function setLessonFeedbackEntryStatus(entryId,status,evidencePath=null){
   }
   const slot=fbModalSlot, token=fbModalToken;
   const cid=slot.course_id||slot.course||'', lid=slot.lesson_id||'';
+  const payload={
+    id:entryId,
+    course_id:cid,
+    scope:'lesson',
+    lesson_id:lid,
+    status,
+    addressed_by:evidencePath,
+    expected_lesson_id_source:slot.lesson_id_source||'explicit'
+  };
+  if(slot.lesson_id_source==='slot_derived'){
+    payload.lesson_content_sha256=slot.lesson_content_sha256||null;
+  }
   setFeedbackSaving(true);
   try{
-    await apiPost('/api/feedback',{id:entryId,course_id:cid,scope:'lesson',lesson_id:lid,status,addressed_by:evidencePath});
+    await apiPost('/api/feedback',payload);
     await loadOperations();
-    if(lessonModalCtrl.isCurrent(token))renderFeedbackModalDynamic(slot);
+    if(lessonModalCtrl.isCurrent(token)&&!fbModalDrifted)renderFeedbackModalDynamic(slot);
     toast(t('fb_status_updated'));
     render();
     return true;
   }catch(err){
-    toast(err.message);
+    const msg=String(err&&err.message||err);
+    const isDrift=msg.includes('STALE_SLOT_CONTENT_DRIFT')||msg.includes('UNKNOWN_LESSON');
+    if(isDrift&&lessonModalCtrl.isCurrent(token))lockDriftedFeedbackModal(null,'stale');
+    toast(isDrift?t('print_drift_err'):msg);
     return false;
   }finally{
     setFeedbackSaving(false);
   }
 }
-async function setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,evidencePath=null){
+async function setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,evidencePath=null,expectedSha=''){
   if(status==='addressed'&&evidencePath===null){
-    showFeedbackAction('ops','evidence',val=>setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,val));
+    showFeedbackAction('ops','evidence',val=>setOpsFeedbackStatus(entryId,courseId,scope,lessonId,status,val,expectedSha));
     return false;
   }
+  const payload={id:entryId,course_id:courseId,scope:scope||'lesson',lesson_id:lessonId||null,status,addressed_by:evidencePath};
+  if((scope||'lesson')==='lesson'&&expectedSha){
+    payload.lesson_content_sha256=expectedSha;
+  }
   try{
-    await apiPost('/api/feedback',{id:entryId,course_id:courseId,scope:scope||'lesson',lesson_id:lessonId||null,status,addressed_by:evidencePath});
+    await apiPost('/api/feedback',payload);
     await loadOperations();
     toast(t('fb_status_updated'));
     render();
     return true;
   }catch(err){
-    toast(err.message);
+    const msg=String(err&&err.message||err);
+    toast(msg.includes('STALE_SLOT_CONTENT_DRIFT')?t('print_drift_err'):msg);
     return false;
   }
 }
@@ -3505,7 +3656,14 @@ async function triggerRebuild(){
     applyRawIndex(raw,searchData);
     if(fbModalSlot&&$('#fbmodal')?.classList.contains('show')){
       const fresh=findLessonSlot(D?.schedule,fbModalSlot.course_id||fbModalSlot.course,fbModalSlot.lesson_id);
-      if(fresh){fbModalSlot=fresh;renderFeedbackModalDynamic(fresh);loadFeedbackGrantBox(fresh,fbModalToken);}
+      if(fresh&&!isLessonEntryDriftedFromSlot(fbModalSlot,fresh)){
+        fbModalSlot=fresh;
+        renderFeedbackMaterials(fresh);
+        renderFeedbackModalDynamic(fresh);
+        loadFeedbackGrantBox(fresh,fbModalToken);
+      }else{
+        lockDriftedFeedbackModal(fresh||null,fresh?'changed':'removed');
+      }
     }
     rebuildBusy=false;staleAt=Date.now();setStatus('fresh');$('#stale').innerHTML='';
     render();
@@ -3564,6 +3722,8 @@ window.TeachingHubHome={
   closeFileInspector,
   openFeedback,
   closeFeedback,
+  lockDriftedFeedbackModal,
+  isFeedbackModalDrifted:()=>fbModalDrifted,
   openGeneralFeedback,
   closeGeneralFeedback,
   audOK
