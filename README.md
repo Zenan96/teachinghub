@@ -60,10 +60,11 @@ The cross-platform `v0.1.0` browser shell intentionally degrades OS-only AppKit 
 ## CLI Workflow
 
 ```bash
-# 1. Initialize a clean workspace
+# 1. Initialize a clean workspace (creates courses/COURSE1/worksheets/ and schedules/course1.csv)
 python3 -m teachinghub init --workspace ./my-workspace --name "My Courses" --locale en
 
-# 2. Build an atomic index + search snapshot
+# 2. Place your first student handout PDF into the initialized course folder, then build an atomic snapshot
+cp ./L01_Student.pdf ./my-workspace/courses/COURSE1/worksheets/L01_Student.pdf
 python3 -m teachinghub build --workspace ./my-workspace
 
 # 3. Start strict loopback web console + isolated projection stage
@@ -77,7 +78,7 @@ python3 -m teachinghub projection grant \
   --workspace ./my-workspace \
   --course COURSE1 \
   --lesson COURSE1-L01 \
-  --file courses/Course_1/worksheets/L01_Student.pdf
+  --file courses/COURSE1/worksheets/L01_Student.pdf
 python3 -m teachinghub projection check --workspace ./my-workspace
 python3 -m teachinghub projection revoke \
   --workspace ./my-workspace --course COURSE1 --lesson COURSE1-L01

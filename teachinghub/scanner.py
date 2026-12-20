@@ -276,6 +276,7 @@ def _safe_walk_course(
 def compute_workspace_fingerprint(config: WorkspaceConfig) -> dict[str, Any]:
     """Compute deterministic fingerprint over config, schedules, holidays, and course files."""
     h = hashlib.sha256()
+    files_h = hashlib.sha256()
     h.update(f"config:{config.config_sha256}\n".encode("utf-8"))
     file_count = 0
     ignore_dirs = set(config.taxonomy.ignore_dirs)
@@ -295,7 +296,9 @@ def compute_workspace_fingerprint(config: WorkspaceConfig) -> dict[str, Any]:
             continue
         if p.is_file():
             st = os.lstat(p)
-            h.update(f"meta:{rel}:{st.st_size}:{st.st_mtime_ns}\n".encode("utf-8"))
+            meta_row = f"meta:{rel}:{st.st_size}:{st.st_mtime_ns}\n".encode("utf-8")
+            h.update(meta_row)
+            files_h.update(meta_row)
 
     def _is_safe_dir(path: Path) -> bool:
         try:
@@ -336,9 +339,16 @@ def compute_workspace_fingerprint(config: WorkspaceConfig) -> dict[str, Any]:
                 file_count += 1
 
     for row in sorted(rows):
-        h.update(row.encode("utf-8"))
+        encoded = row.encode("utf-8")
+        h.update(encoded)
+        files_h.update(encoded)
 
-    return {"hash": h.hexdigest(), "file_count": file_count}
+    return {
+        "hash": h.hexdigest(),
+        "file_count": file_count,
+        "config_sha256": config.config_sha256,
+        "files_hash": files_h.hexdigest(),
+    }
 
 
 def build_index_payload(config: WorkspaceConfig) -> dict[str, Any]:

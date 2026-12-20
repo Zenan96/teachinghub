@@ -17,6 +17,7 @@ from teachinghub.paths import (
     resolve_safe_write_target,
     resolve_workspace_path,
     safe_append_text_line,
+    workspace_file_lock,
 )
 
 ALLOWED_FEEDBACK_STATUSES = frozenset({"open", "addressed", "declined"})
@@ -232,7 +233,7 @@ class OperationsStore:
             return target
 
     def append_audit(self, action: str, details: dict[str, Any]) -> None:
-        with self._lock:
+        with workspace_file_lock(self.workspace_root, AUDIT_LOG_REL):
             record = {
                 "timestamp_utc": _utc_now(),
                 "action": action,
@@ -321,8 +322,8 @@ class OperationsStore:
         if not any(str(v or "").strip() for v in (misconception, material_action, note, clean_title)) and not entry_id:
             raise OperationsError("at least one of misconception, material_action, title, or note is required")
 
-        now = _utc_now()
-        with self._lock:
+        with workspace_file_lock(self.workspace_root, FEEDBACK_REL):
+            now = _utc_now()
             data = self._load_feedback_ledger()
             entries = data["entries"]
             target_entry: dict[str, Any] | None = None
@@ -432,8 +433,8 @@ class OperationsStore:
         ):
             raise OperationsError("lesson_content_sha256 must be a 64-char lowercase hex string")
 
-        now = _utc_now()
-        with self._lock:
+        with workspace_file_lock(self.workspace_root, PRINT_STATE_REL):
+            now = _utc_now()
             data = self._load_print_state_ledger()
             items = data["items"]
             current = dict(items.get(item_key) or {})

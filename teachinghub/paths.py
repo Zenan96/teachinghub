@@ -1,15 +1,34 @@
 """Workspace path containment, symlink defense, and atomic local I/O."""
 from __future__ import annotations
 
+import contextlib
+import errno
 import hashlib
 import json
 import os
 import posixpath
 import stat
+import threading
 import time
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None  # type: ignore[assignment]
+
+
+_INPROC_LOCKS_GUARD = threading.Lock()
+_INPROC_FILE_LOCKS: dict[Path, threading.RLock] = {}
+_INPROC_LOCK_DEPTH: dict[tuple[Path, int], int] = {}
 
 
 class PathSecurityError(ValueError):
@@ -241,3 +260,100 @@ def safe_append_text_line(
         fh.flush()
         os.fsync(fh.fileno())
     return target
+
+
+def companion_lock_rel_path(workspace_root: Path, rel_path: str) -> str:
+    """Resolve a dot-prefixed companion lock path beside `rel_path` inside `workspace_root`."""
+    root_real = workspace_root.resolve()
+    resolved_target = resolve_workspace_path(
+        root_real,
+        rel_path,
+        allow_missing=True,
+        forbid_symlinks=True,
+    )
+    norm_rel = resolved_target.relative_to(root_real).as_posix()
+    parent_rel, _, filename = norm_rel.rpartition("/")
+    lock_name = f"{filename}.lock" if filename.startswith(".") else f".{filename}.lock"
+    return f"{parent_rel}/{lock_name}" if parent_rel else lock_name
+
+
+def _get_inproc_file_lock(lock_path: Path) -> threading.RLock:
+    with _INPROC_LOCKS_GUARD:
+        lock = _INPROC_FILE_LOCKS.get(lock_path)
+        if lock is None:
+            lock = threading.RLock()
+            _INPROC_FILE_LOCKS[lock_path] = lock
+        return lock
+
+
+@contextlib.contextmanager
+def workspace_file_lock(workspace_root: Path, rel_path: str) -> Iterator[Path]:
+    """Serialize read-modify-write transactions for one ledger across threads and OS processes."""
+    lock_rel = companion_lock_rel_path(workspace_root, rel_path)
+    lock_path = resolve_safe_write_target(workspace_root, lock_rel, create_parents=True)
+    inproc_lock = _get_inproc_file_lock(lock_path)
+    with inproc_lock:
+        depth_key = (lock_path, threading.get_ident())
+        if _INPROC_LOCK_DEPTH.get(depth_key, 0) > 0:
+            _INPROC_LOCK_DEPTH[depth_key] += 1
+            try:
+                yield lock_path
+            finally:
+                _INPROC_LOCK_DEPTH[depth_key] -= 1
+            return
+        # Re-validate target right before open in case lock_path changed while waiting.
+        lock_path = resolve_safe_write_target(workspace_root, lock_rel, create_parents=True)
+        flags = os.O_RDWR | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        try:
+            fd = os.open(str(lock_path), flags, 0o600)
+        except OSError as exc:
+            if exc.errno in {errno.ELOOP, errno.EACCES, errno.EROFS, errno.EPERM}:
+                raise PathSecurityError(f"lock target is not safely writable ({lock_rel}): {exc}") from exc
+            raise
+        locked = False
+        try:
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode):
+                raise PathSecurityError(f"lock target is not a regular file: {lock_rel}")
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                locked = True
+            elif msvcrt is not None:  # pragma: no cover - Windows
+                if fst.st_size == 0:
+                    try:
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        os.write(fd, b"\0")
+                    except OSError:
+                        pass
+                deadline = time.monotonic() + 30.0
+                while True:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    try:
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                        locked = True
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError(f"timed out waiting for workspace file lock: {lock_rel}")
+                        time.sleep(0.01)
+            else:  # pragma: no cover
+                raise RuntimeError("no cross-process file locking backend available")
+            _INPROC_LOCK_DEPTH[depth_key] = 1
+            try:
+                yield lock_path
+            finally:
+                _INPROC_LOCK_DEPTH.pop(depth_key, None)
+        finally:
+            try:
+                if locked:
+                    if fcntl is not None:
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                    elif msvcrt is not None:  # pragma: no cover - Windows
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            finally:
+                os.close(fd)

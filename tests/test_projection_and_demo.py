@@ -1903,6 +1903,175 @@ class TestStageServerAndDemoCli(unittest.TestCase):
             with self.assertRaises(PathSecurityError):
                 grant_student_handout(cfg, course_id="CALC1", lesson_id="CALC1-L01", rel_path=calc_rel)
 
+    def test_bilingual_readme_first_grant_workflow_succeeds_from_empty_dir(self) -> None:
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(REPO_ROOT)
+        extracted: dict[str, tuple[str, str, str]] = {}
+        for doc_name in ("README.md", "README.zh-CN.md"):
+            text = (REPO_ROOT / doc_name).read_text(encoding="utf-8")
+            self.assertNotIn("courses/Course_1/", text, f"{doc_name} still contains stale Course_1 path")
+            m = re.search(
+                r"projection grant\s*\\\s*\n"
+                r"\s*--workspace\s+\./my-workspace\s*\\\s*\n"
+                r"\s*--course\s+(\S+)\s*\\\s*\n"
+                r"\s*--lesson\s+(\S+)\s*\\\s*\n"
+                r"\s*--file\s+(\S+)",
+                text,
+            )
+            self.assertIsNotNone(m, f"{doc_name} missing expected projection grant CLI example")
+            assert m is not None
+            extracted[doc_name] = (m.group(1), m.group(2), m.group(3))
+            # Verify the documented pre-build handout placement matches the grant target path.
+            self.assertIn(f"./my-workspace/{m.group(3)}", text, f"{doc_name} must document placing {m.group(3)} before build")
+        self.assertEqual(extracted["README.md"], extracted["README.zh-CN.md"])
+        course_id, lesson_id, file_rel = extracted["README.md"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "my-workspace"
+            p_init = subprocess.run(
+                [sys.executable, "-B", "-m", "teachinghub", "init", "--workspace", str(ws), "--name", "My Courses", "--locale", "en"],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p_init.returncode, 0, p_init.stderr)
+            # Parent directory referenced by README MUST already exist immediately after `init`.
+            target_pdf = ws / file_rel
+            self.assertTrue(target_pdf.parent.is_dir(), f"init did not create {target_pdf.parent}")
+            _write_minimal_pdf(target_pdf, "First Student Handout Practice")
+
+            p_build = subprocess.run(
+                [sys.executable, "-B", "-m", "teachinghub", "build", "--workspace", str(ws)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p_build.returncode, 0, p_build.stderr)
+
+            p_grant = subprocess.run(
+                [
+                    sys.executable, "-B", "-m", "teachinghub", "projection", "grant",
+                    "--workspace", str(ws),
+                    "--course", course_id,
+                    "--lesson", lesson_id,
+                    "--file", file_rel,
+                ],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p_grant.returncode, 0, p_grant.stderr)
+
+            p_check = subprocess.run(
+                [sys.executable, "-B", "-m", "teachinghub", "projection", "check", "--workspace", str(ws)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p_check.returncode, 0, p_check.stderr)
+            payload = json.loads(p_check.stdout)
+            matched = next(r for r in payload["results"] if r["course_id"] == course_id and r["lesson_id"] == lesson_id)
+            self.assertTrue(matched["allowed"])
+            self.assertEqual(matched["file_rel"], file_rel)
+
+    def test_projection_catalog_deduplicates_student_candidates_per_course_100x100(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "ws_bulk_catalog"
+            (ws / "schedules").mkdir(parents=True)
+            ws_dir = ws / "courses" / "Bulk1" / "worksheets"
+            ws_dir.mkdir(parents=True)
+
+            csv_lines = ["lesson_id,date,period,start_time,end_time,title,kind,topics,notes"]
+            for idx in range(1, 101):
+                day_offset = idx - 1
+                month = 9 + (day_offset // 28)
+                day = (day_offset % 28) + 1
+                lid = f"BULK1-L{idx:03d}"
+                csv_lines.append(f"{lid},2026-{month:02d}-{day:02d},P1,08:30,09:20,Lesson {idx},lesson,1.1,Note {idx}")
+                _write_minimal_pdf(ws_dir / f"U1_L{idx:03d}_Student.pdf", f"Synthetic student worksheet {idx}")
+            (ws / "schedules" / "bulk1.csv").write_text("\n".join(csv_lines) + "\n", encoding="utf-8")
+            (ws / "teachinghub.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": "teachinghub-config-1",
+                        "workspace_name": "Bulk Catalog Perf Workspace",
+                        "locale": "en",
+                        "server": {"host": "127.0.0.1", "port": 8787},
+                        "courses": [
+                            {
+                                "id": "BULK1",
+                                "name": "Bulk Course",
+                                "short": "Bulk",
+                                "color": "#2C5D82",
+                                "root": "courses/Bulk1",
+                                "schedule": {"format": "csv", "path": "schedules/bulk1.csv"},
+                                "topics": {"1.1": "Topic 1"},
+                            }
+                        ],
+                        "projection": {"enabled": True, "static_only": True},
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            cfg = load_config(ws)
+            grant_student_handout(
+                cfg,
+                course_id="BULK1",
+                lesson_id="BULK1-L001",
+                rel_path="courses/Bulk1/worksheets/U1_L001_Student.pdf",
+            )
+            grant_student_handout(
+                cfg,
+                course_id="BULK1",
+                lesson_id="BULK1-L002",
+                rel_path="courses/Bulk1/worksheets/U1_L002_Student.pdf",
+            )
+            revoke_student_handout(cfg, course_id="BULK1", lesson_id="BULK1-L002")
+
+            server = create_server(ws, port=0, stage_port=0, auto_build=True)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                code, _, raw = _http_request(server.bound_port, "GET", "/api/projection/catalog")
+                self.assertEqual(code, 200)
+                self.assertLess(len(raw), 180_000, f"catalog payload unexpectedly large: {len(raw)} bytes")
+                cat = json.loads(raw)
+                self.assertEqual(len(cat["lessons"]), 100)
+                cands_by_course = cat.get("student_candidates_by_course") or {}
+                self.assertEqual(len(cands_by_course.get("BULK1") or []), 100)
+                self.assertEqual(len({c["rel"] for c in cands_by_course["BULK1"]}), 100)
+                for lesson in cat["lessons"]:
+                    self.assertNotIn("student_candidates", lesson)
+
+                by_lid = {l["lesson_id"]: l["handout_grant"] for l in cat["lessons"]}
+                self.assertTrue(by_lid["BULK1-L001"]["allowed"])
+                self.assertEqual(by_lid["BULK1-L001"]["file_rel"], "courses/Bulk1/worksheets/U1_L001_Student.pdf")
+                self.assertFalse(by_lid["BULK1-L002"]["allowed"])
+                self.assertEqual(by_lid["BULK1-L002"]["reason_code"], "GRANT_INACTIVE")
+                for idx in range(3, 101):
+                    g = by_lid[f"BULK1-L{idx:03d}"]
+                    self.assertFalse(g["allowed"])
+                    self.assertEqual(g["reason_code"], "GRANT_MISSING")
+
+                # Real handout delivery endpoint still obeys per-lesson grants strictly.
+                c1, _, pdf1 = _http_request(server.bound_port, "GET", "/api/projection/handout?course_id=BULK1&lesson_id=BULK1-L001")
+                c2, _, _ = _http_request(server.bound_port, "GET", "/api/projection/handout?course_id=BULK1&lesson_id=BULK1-L002")
+                self.assertEqual(c1, 200)
+                self.assertTrue(pdf1.startswith(b"%PDF-"))
+                self.assertEqual(c2, 403)
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

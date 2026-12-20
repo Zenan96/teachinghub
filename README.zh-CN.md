@@ -60,10 +60,11 @@ pip install ".[pdf]"
 ## 常用 CLI 工作流
 
 ```bash
-# 1. 初始化全新空白工作区
+# 1. 初始化全新空白工作区（自动创建 courses/COURSE1/worksheets/ 与 schedules/course1.csv）
 python3 -m teachinghub init --workspace ./my-workspace --name "我的教学工作区" --locale zh-CN
 
-# 2. 构建同代原子索引与全文检索快照
+# 2. 将第一份学生版讲义放入初始化生成的课程目录，再构建同代原子索引与全文检索快照
+cp ./L01_Student.pdf ./my-workspace/courses/COURSE1/worksheets/L01_Student.pdf
 python3 -m teachinghub build --workspace ./my-workspace
 
 # 3. 启动严格回环 Web 控制台与隔离投屏舞台
@@ -77,7 +78,7 @@ python3 -m teachinghub projection grant \
   --workspace ./my-workspace \
   --course COURSE1 \
   --lesson COURSE1-L01 \
-  --file courses/Course_1/worksheets/L01_Student.pdf
+  --file courses/COURSE1/worksheets/L01_Student.pdf
 python3 -m teachinghub projection check --workspace ./my-workspace
 python3 -m teachinghub projection revoke \
   --workspace ./my-workspace --course COURSE1 --lesson COURSE1-L01

@@ -4,16 +4,20 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
 from tests.test_core_engine import build_synthetic_workspace
 from teachinghub.config import ConfigError, load_config
-from teachinghub.operations import OperationsStore
-from teachinghub.paths import PathSecurityError, resolve_workspace_path, sha256_file
+from teachinghub.operations import FEEDBACK_REL, PRINT_STATE_REL, OperationsStore
+from teachinghub.paths import PathSecurityError, resolve_workspace_path, sha256_file, workspace_file_lock
 from teachinghub.qa import AuthorizedHook, QAHookSecurityError, run_qa
 from teachinghub.server import LoopbackBindingError, create_server
 from teachinghub.snapshot import SnapshotIntegrityError, SnapshotStore
@@ -1817,6 +1821,318 @@ class TestSecurityAndServer(unittest.TestCase):
                 )
                 self.assertEqual(c_course_u, 200, r_course_u)
                 self.assertEqual(json.loads(r_course_u)["entry"]["status"], "addressed")
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_two_server_processes_concurrent_feedback_and_print_preserve_all_records(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(repo_root)
+
+        def _start_serve_proc(ws_dir: Path) -> tuple[subprocess.Popen[str], int]:
+            proc = subprocess.Popen(
+                [sys.executable, "-B", "-m", "teachinghub", "serve", "--workspace", str(ws_dir), "--port", "0"],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            assert proc.stdout is not None
+            banner = proc.stdout.readline()
+            m = re.search(r"http://127\.0\.0\.1:(\d+)/", banner)
+            if not m:
+                err = proc.stderr.read() if proc.stderr else ""
+                proc.kill()
+                proc.wait(timeout=5)
+                raise AssertionError(f"failed to parse serve banner {banner!r} stderr={err!r}")
+            return proc, int(m.group(1))
+
+        def _stop_proc(proc: subprocess.Popen[str]) -> None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_dual_servers")
+            proc_a, port_a = _start_serve_proc(ws)
+            proc_b, port_b = _start_serve_proc(ws)
+            try:
+                hdr_a = {
+                    "Host": f"127.0.0.1:{port_a}",
+                    "Origin": f"http://127.0.0.1:{port_a}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                hdr_b = {
+                    "Host": f"127.0.0.1:{port_b}",
+                    "Origin": f"http://127.0.0.1:{port_b}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+
+                # 1. Deterministic cross-process serialization on feedback.json:
+                # Child holds feedback lock, signals LOCKED, sleeps 0.25s, writes a distinct entry;
+                # Server A concurrently posts a second entry and MUST block & preserve both!
+                fb_holder = (
+                    "import sys, time\n"
+                    "from pathlib import Path\n"
+                    "from teachinghub.operations import FEEDBACK_REL, OperationsStore\n"
+                    "from teachinghub.paths import workspace_file_lock\n"
+                    "ws = Path(sys.argv[1])\n"
+                    "with workspace_file_lock(ws, FEEDBACK_REL):\n"
+                    "    sys.stdout.write('LOCKED\\n'); sys.stdout.flush()\n"
+                    "    time.sleep(0.25)\n"
+                    "    OperationsStore(ws).upsert_feedback(course_id='CALC1', scope='course', note='child-fb-lock')\n"
+                )
+                p_fb = subprocess.Popen(
+                    [sys.executable, "-B", "-c", fb_holder, str(ws)],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                try:
+                    assert p_fb.stdout is not None
+                    self.assertEqual(p_fb.stdout.readline().strip(), "LOCKED")
+                    # Separate per-ledger lock proof: holding feedback.json lock does NOT block print_state.json!
+                    t_ps = time.monotonic()
+                    c_ps_ind, _, raw_ps_ind = _http_request(
+                        port_b,
+                        "POST",
+                        "/api/print-state",
+                        headers=hdr_b,
+                        body=json.dumps({"item_key": "independent-print-check", "printed": True}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_ps_ind, 200, raw_ps_ind)
+                    self.assertLess(time.monotonic() - t_ps, 0.20, "feedback lock must not serialize print_state writes")
+
+                    t0 = time.monotonic()
+                    c_fb_a, _, raw_fb_a = _http_request(
+                        port_a,
+                        "POST",
+                        "/api/feedback",
+                        headers=hdr_a,
+                        body=json.dumps({"course_id": "PHYS1", "scope": "course", "note": "serverA-fb-after-lock"}).encode("utf-8"),
+                    )
+                    fb_wait = time.monotonic() - t0
+                    _, fb_err = p_fb.communicate(timeout=10)
+                    self.assertEqual(p_fb.returncode, 0, fb_err)
+                finally:
+                    if p_fb.poll() is None:
+                        p_fb.kill()
+                        p_fb.wait(timeout=5)
+                self.assertEqual(c_fb_a, 200, raw_fb_a)
+                self.assertGreaterEqual(fb_wait, 0.15)
+
+                # 2. Deterministic cross-process serialization on print_state.json:
+                ps_holder = (
+                    "import sys, time\n"
+                    "from pathlib import Path\n"
+                    "from teachinghub.operations import PRINT_STATE_REL, OperationsStore\n"
+                    "from teachinghub.paths import workspace_file_lock\n"
+                    "ws = Path(sys.argv[1])\n"
+                    "with workspace_file_lock(ws, PRINT_STATE_REL):\n"
+                    "    sys.stdout.write('LOCKED\\n'); sys.stdout.flush()\n"
+                    "    time.sleep(0.25)\n"
+                    "    OperationsStore(ws).set_print_state(item_key='child-ps-lock', printed=True, copies=12)\n"
+                )
+                p_ps = subprocess.Popen(
+                    [sys.executable, "-B", "-c", ps_holder, str(ws)],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                try:
+                    assert p_ps.stdout is not None
+                    self.assertEqual(p_ps.stdout.readline().strip(), "LOCKED")
+                    t0 = time.monotonic()
+                    c_ps_b, _, raw_ps_b = _http_request(
+                        port_b,
+                        "POST",
+                        "/api/print-state",
+                        headers=hdr_b,
+                        body=json.dumps({"item_key": "serverB-ps-after-lock", "printed": True, "copies": 24}).encode("utf-8"),
+                    )
+                    ps_wait = time.monotonic() - t0
+                    _, ps_err = p_ps.communicate(timeout=10)
+                    self.assertEqual(p_ps.returncode, 0, ps_err)
+                finally:
+                    if p_ps.poll() is None:
+                        p_ps.kill()
+                        p_ps.wait(timeout=5)
+                self.assertEqual(c_ps_b, 200, raw_ps_b)
+                self.assertGreaterEqual(ps_wait, 0.15)
+
+                # 3. Interleaved dual-server parallel writes (3 rounds each for feedback & print_state):
+                expected_fb_notes = {"child-fb-lock", "serverA-fb-after-lock"}
+                expected_ps_keys = {"independent-print-check", "child-ps-lock", "serverB-ps-after-lock"}
+                for rnd in range(3):
+                    barrier_fb = threading.Barrier(2)
+                    fb_results: list[tuple[int, bytes]] = []
+
+                    def _post_fb(port: int, hdr: dict[str, str], course: str, note: str) -> None:
+                        barrier_fb.wait(timeout=5)
+                        code, _, raw = _http_request(
+                            port,
+                            "POST",
+                            "/api/feedback",
+                            headers=hdr,
+                            body=json.dumps({"course_id": course, "scope": "course", "note": note}).encode("utf-8"),
+                        )
+                        fb_results.append((code, raw))
+
+                    note_a, note_b = f"dual-srvA-fb-r{rnd}", f"dual-srvB-fb-r{rnd}"
+                    expected_fb_notes.update({note_a, note_b})
+                    ta = threading.Thread(target=_post_fb, args=(port_a, hdr_a, "CALC1", note_a))
+                    tb = threading.Thread(target=_post_fb, args=(port_b, hdr_b, "PHYS1", note_b))
+                    ta.start(); tb.start(); ta.join(timeout=10); tb.join(timeout=10)
+                    self.assertEqual(len(fb_results), 2)
+                    for code, raw in fb_results:
+                        self.assertEqual(code, 200, raw)
+
+                    barrier_ps = threading.Barrier(2)
+                    ps_results: list[tuple[int, bytes]] = []
+
+                    def _post_ps(port: int, hdr: dict[str, str], item_key: str, copies: int) -> None:
+                        barrier_ps.wait(timeout=5)
+                        code, _, raw = _http_request(
+                            port,
+                            "POST",
+                            "/api/print-state",
+                            headers=hdr,
+                            body=json.dumps({"item_key": item_key, "printed": True, "copies": copies}).encode("utf-8"),
+                        )
+                        ps_results.append((code, raw))
+
+                    key_a, key_b = f"dual-srvA-ps-r{rnd}", f"dual-srvB-ps-r{rnd}"
+                    expected_ps_keys.update({key_a, key_b})
+                    pa = threading.Thread(target=_post_ps, args=(port_a, hdr_a, key_a, 10 + rnd))
+                    pb = threading.Thread(target=_post_ps, args=(port_b, hdr_b, key_b, 20 + rnd))
+                    pa.start(); pb.start(); pa.join(timeout=10); pb.join(timeout=10)
+                    self.assertEqual(len(ps_results), 2)
+                    for code, raw in ps_results:
+                        self.assertEqual(code, 200, raw)
+
+                # 4. Verify via a THIRD independent OperationsStore reader that ALL records survived.
+                reader = OperationsStore(ws)
+                read_fb_notes = {e["note"] for e in reader.list_feedback()}
+                read_ps_keys = set(reader.get_print_state()["items"].keys())
+                self.assertTrue(expected_fb_notes.issubset(read_fb_notes), f"missing fb: {expected_fb_notes - read_fb_notes}")
+                self.assertTrue(expected_ps_keys.issubset(read_ps_keys), f"missing ps: {expected_ps_keys - read_ps_keys}")
+                # Verify per-ledger distinct lock files and intact audit JSONL.
+                self.assertTrue((ws / ".teachinghub" / ".feedback.json.lock").is_file())
+                self.assertTrue((ws / ".teachinghub" / ".print_state.json.lock").is_file())
+                audit_lines = (ws / ".teachinghub" / "audit_log.jsonl").read_text(encoding="utf-8").splitlines()
+                self.assertGreaterEqual(len(audit_lines), len(expected_fb_notes) + len(expected_ps_keys))
+                for line in audit_lines:
+                    parsed = json.loads(line)
+                    self.assertIn("action", parsed)
+            finally:
+                _stop_proc(proc_a)
+                _stop_proc(proc_b)
+
+    def test_config_only_edit_reports_stale_until_rebuild_and_corrupt_config_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_config_stale")
+            server = create_server(ws, port=0, auto_build=True)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = server.bound_port
+                same_origin = {
+                    "Host": f"127.0.0.1:{port}",
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                # Initially fresh.
+                c0, _, r0 = _http_request(port, "GET", "/api/stale")
+                self.assertEqual(c0, 200)
+                st0 = json.loads(r0)
+                self.assertFalse(st0["stale"])
+                self.assertFalse(st0["config_stale"])
+                self.assertFalse(st0["files_stale"])
+                self.assertFalse(st0["authority_stale"])
+                self.assertIsNone(st0["config_error"])
+
+                c_op0, _, r_op0 = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_op0, 200)
+                self.assertFalse(json.loads(r_op0)["stale"])
+
+                # Edit ONLY teachinghub.json (rename first course), leaving all schedules & materials untouched.
+                cfg_path = ws / "teachinghub.json"
+                raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                orig_name = raw_cfg["courses"][0]["name"]
+                raw_cfg["courses"][0]["name"] = "Renamed Calculus Course"
+                cfg_path.write_text(json.dumps(raw_cfg, indent=2), encoding="utf-8")
+
+                # /api/index still serves the indexed course name (does NOT auto-apply unbuilt config).
+                _, _, idx_before = _http_request(port, "GET", "/api/index")
+                self.assertEqual(json.loads(idx_before)["courses"][0]["name"], orig_name)
+
+                # Both /api/stale and /api/operations MUST immediately flag stale + config_stale.
+                c1, _, r1 = _http_request(port, "GET", "/api/stale")
+                self.assertEqual(c1, 200)
+                st1 = json.loads(r1)
+                self.assertTrue(st1["stale"])
+                self.assertTrue(st1["config_stale"])
+                self.assertTrue(st1["authority_stale"])
+                self.assertFalse(st1["files_stale"])
+                self.assertIsNone(st1["config_error"])
+
+                c_op1, _, r_op1 = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_op1, 200)
+                op1 = json.loads(r_op1)
+                self.assertTrue(op1["stale"])
+                self.assertTrue(op1["config_stale"])
+
+                # Corrupt teachinghub.json on disk -> MUST fail closed (never report stale=False!).
+                valid_renamed = cfg_path.read_text(encoding="utf-8")
+                cfg_path.write_text("{corrupt config json", encoding="utf-8")
+                c_err, _, r_err = _http_request(port, "GET", "/api/stale")
+                self.assertEqual(c_err, 200)
+                st_err = json.loads(r_err)
+                self.assertTrue(st_err["stale"])
+                self.assertTrue(st_err["config_stale"])
+                self.assertTrue(st_err["authority_stale"])
+                self.assertTrue(st_err["config_error"])
+                self.assertIsNone(st_err["now"])
+
+                c_op_err, _, r_op_err = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_op_err, 200)
+                op_err = json.loads(r_op_err)
+                self.assertTrue(op_err["stale"])
+                self.assertTrue(op_err["config_error"])
+
+                # Restore valid renamed config and explicitly rebuild -> new name appears and stale clears.
+                cfg_path.write_text(valid_renamed, encoding="utf-8")
+                c_rb, _, r_rb = _http_request(port, "POST", "/api/rebuild", headers=same_origin, body=b"{}")
+                self.assertEqual(c_rb, 200, r_rb)
+
+                _, _, idx_after = _http_request(port, "GET", "/api/index")
+                self.assertEqual(json.loads(idx_after)["courses"][0]["name"], "Renamed Calculus Course")
+
+                c2, _, r2 = _http_request(port, "GET", "/api/stale")
+                self.assertEqual(c2, 200)
+                st2 = json.loads(r2)
+                self.assertFalse(st2["stale"])
+                self.assertFalse(st2["config_stale"])
+                self.assertFalse(st2["files_stale"])
+                self.assertFalse(st2["authority_stale"])
+                self.assertIsNone(st2["config_error"])
+
+                c_op2, _, r_op2 = _http_request(port, "GET", "/api/operations")
+                self.assertEqual(c_op2, 200)
+                self.assertFalse(json.loads(r_op2)["stale"])
             finally:
                 server.shutdown()
                 server.server_close()

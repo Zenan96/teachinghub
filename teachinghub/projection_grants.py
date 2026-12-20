@@ -13,21 +13,10 @@ import os
 import re
 import stat
 import threading
-import time
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows
-    fcntl = None  # type: ignore[assignment]
-
-try:
-    import msvcrt
-except ImportError:  # pragma: no cover - POSIX
-    msvcrt = None  # type: ignore[assignment]
 
 from teachinghub.adapters import load_all_schedules
 from teachinghub.config import CourseConfig, WorkspaceConfig
@@ -35,9 +24,11 @@ from teachinghub.operations import OperationsStore
 from teachinghub.paths import (
     PathSecurityError,
     atomic_write_json,
+    companion_lock_rel_path,
     resolve_safe_write_target,
     resolve_workspace_path,
     sha256_file,
+    workspace_file_lock,
 )
 from teachinghub.scanner import TEACHER_SIGNAL_RE, classify_audience
 from teachinghub.search_catalog import (
@@ -90,71 +81,15 @@ _GRANTS_LOCK = threading.RLock()
 
 def _grants_lock_rel_path(config: WorkspaceConfig) -> str:
     """Resolve a dot-prefixed companion lock path beside the configured grants ledger."""
-    rel_grants = config.projection.student_grants_file
-    root_real = config.workspace_root.resolve()
-    resolved_grants = resolve_workspace_path(
-        root_real,
-        rel_grants,
-        allow_missing=True,
-        forbid_symlinks=True,
-    )
-    norm_grants = resolved_grants.relative_to(root_real).as_posix()
-    parent_rel, _, filename = norm_grants.rpartition("/")
-    lock_name = f"{filename}.lock" if filename.startswith(".") else f".{filename}.lock"
-    return f"{parent_rel}/{lock_name}" if parent_rel else lock_name
+    return companion_lock_rel_path(config.workspace_root, config.projection.student_grants_file)
 
 
 @contextlib.contextmanager
 def _grants_ledger_lock(config: WorkspaceConfig) -> Iterator[Path]:
     """Serialize grants ledger transactions across threads and independent OS processes."""
-    lock_rel = _grants_lock_rel_path(config)
     with _GRANTS_LOCK:
-        lock_path = resolve_safe_write_target(config.workspace_root, lock_rel, create_parents=True)
-        flags = os.O_RDWR | os.O_CREAT
-        if hasattr(os, "O_NOFOLLOW"):
-            flags |= os.O_NOFOLLOW
-        if hasattr(os, "O_BINARY"):
-            flags |= os.O_BINARY
-        fd = os.open(str(lock_path), flags, 0o600)
-        locked = False
-        try:
-            fst = os.fstat(fd)
-            if not stat.S_ISREG(fst.st_mode):
-                raise PathSecurityError(f"grants lock target is not a regular file: {lock_rel}")
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-                locked = True
-            elif msvcrt is not None:  # pragma: no cover - Windows
-                if fst.st_size == 0:
-                    try:
-                        os.lseek(fd, 0, os.SEEK_SET)
-                        os.write(fd, b"\0")
-                    except OSError:
-                        pass
-                deadline = time.monotonic() + 30.0
-                while True:
-                    os.lseek(fd, 0, os.SEEK_SET)
-                    try:
-                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-                        locked = True
-                        break
-                    except OSError:
-                        if time.monotonic() >= deadline:
-                            raise TimeoutError(f"timed out waiting for grants ledger lock: {lock_rel}")
-                        time.sleep(0.01)
-            else:  # pragma: no cover
-                raise RuntimeError("no cross-process file locking backend available")
+        with workspace_file_lock(config.workspace_root, config.projection.student_grants_file) as lock_path:
             yield lock_path
-        finally:
-            try:
-                if locked:
-                    if fcntl is not None:
-                        fcntl.flock(fd, fcntl.LOCK_UN)
-                    elif msvcrt is not None:  # pragma: no cover - Windows
-                        os.lseek(fd, 0, os.SEEK_SET)
-                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-            finally:
-                os.close(fd)
 
 
 class GrantError(ValueError):

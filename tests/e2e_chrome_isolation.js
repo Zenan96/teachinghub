@@ -3295,6 +3295,152 @@ test('Real Chrome E2E (Step 4 R4): space & CJK entry filenames succeed while 503
     assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in Step 4 R4 E2E, got: ${pageErrors.join('; ')}`);
   });
 });
+
+test('Real Chrome E2E (Daily-Use Patch): config-only stale banner + rebuild convergence & keyboard-only modal focus trap/restore', async () => {
+  await withCleanup(async (register) => {
+    const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-e2e-daily-'));
+    register(() => fs.rmSync(wsDir, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'worksheets'), { recursive: true });
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    fs.writeFileSync(
+      path.join(wsDir, 'schedules', 'calc1.csv'),
+      `lesson_id,date,period,start_time,end_time,title,kind,topics,notes\nCALC1-L01,${todayIso},P1,08:30,09:20,Limits Intro,lesson,1.1,Notes\n`,
+      'utf8'
+    );
+    const cfgPath = path.join(wsDir, 'teachinghub.json');
+    const cfgObj = {
+      schema_version: 'teachinghub-config-1',
+      workspace_name: 'Daily Use Verification Workspace',
+      locale: 'en',
+      server: { host: '127.0.0.1', port: 0 },
+      courses: [
+        {
+          id: 'CALC1',
+          name: 'Course 1',
+          short: 'C1',
+          color: '#2C5D82',
+          root: 'courses/Calculus_I',
+          schedule: { format: 'csv', path: 'schedules/calc1.csv' },
+          topics: { '1.1': 'Limits' }
+        }
+      ],
+      calendar: { hide_ordinary_weekends: false }
+    };
+    fs.writeFileSync(cfgPath, JSON.stringify(cfgObj, null, 2) + '\n', 'utf8');
+
+    const hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+    register(() => hub.stop());
+    const chrome = await launchChrome();
+    register(() => chrome.stop());
+    const pageErrors = [];
+    chrome.client.on('Runtime.exceptionThrown', (p) => pageErrors.push(JSON.stringify(p)));
+    chrome.client.on('Log.entryAdded', (p) => {
+      if (p.entry && p.entry.level === 'error') pageErrors.push(JSON.stringify(p.entry));
+    });
+
+    const baseUrl = `http://127.0.0.1:${hub.hubPort}`;
+    const waitUntil = async (expr, timeoutMs = 6000) => {
+      const deadline = Date.now() + timeoutMs;
+      let last;
+      while (Date.now() < deadline) {
+        try {
+          last = await chrome.client.evaluate(expr);
+          if (last) return last;
+        } catch (_) {}
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      throw new Error(`waitUntil timed out for: ${expr} (last=${JSON.stringify(last)})`);
+    };
+
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    await waitUntil(`Boolean(document.querySelector('.calfb[data-course-id="CALC1"][data-lesson-id="CALC1-L01"]'))`);
+
+    // 1. Config-only rename -> home stale check surfaces rebuild warning, rebuild converges to Renamed Course.
+    cfgObj.courses[0].name = 'Renamed Course';
+    fs.writeFileSync(cfgPath, JSON.stringify(cfgObj, null, 2) + '\n', 'utf8');
+    await chrome.client.evaluate(`checkStale(true)`);
+    await waitUntil(`document.getElementById('stale')?.textContent.includes('Configuration changed') && document.getElementById('rebuild')?.classList.contains('stale')`);
+    await chrome.client.evaluate(`document.getElementById('rebuild').click()`);
+    await waitUntil(`document.getElementById('stale')?.textContent.trim() === '' && !document.getElementById('rebuild')?.classList.contains('stale')`);
+    const courseNameAfter = await chrome.client.evaluate(`(async () => (await (await fetch('/api/index')).json()).courses[0].name)()`);
+    assert.equal(courseNameAfter, 'Renamed Course');
+
+    // 2. Keyboard-only lesson feedback modal (#fbmodal): focus enters modal, Tab/Shift+Tab stay trapped, Ctrl/Cmd+K blocked, Esc restores trigger focus.
+    await chrome.client.evaluate(`(() => {
+      const btn = document.querySelector('.calfb[data-course-id="CALC1"][data-lesson-id="CALC1-L01"]');
+      btn.focus();
+      btn.click();
+    })()`);
+    await waitUntil(`document.getElementById('fbmodal')?.classList.contains('show')`);
+    const fbFocusCheck = await chrome.client.evaluate(`(() => {
+      const modal = document.getElementById('fbmodal');
+      const initialInside = modal.contains(document.activeElement);
+      const list = focusableInModal(modal);
+      // Shift+Tab from first wraps to last; Tab from last wraps to first.
+      list[0].focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+      const wrappedBackInside = modal.contains(document.activeElement) && document.activeElement === list[list.length - 1];
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      const wrappedFwdInside = modal.contains(document.activeElement) && document.activeElement === list[0];
+      // Ctrl+K and Meta+K must NOT steal focus to #q.
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+      const afterCtrlK = document.activeElement && document.activeElement.id;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }));
+      const afterMetaK = document.activeElement && document.activeElement.id;
+      // Esc closes clean modal and restores focus to original .calfb trigger.
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      const closed = !modal.classList.contains('show');
+      const restored = document.activeElement && document.activeElement.classList.contains('calfb') && document.activeElement.dataset.lessonId === 'CALC1-L01';
+      return { initialInside, wrappedBackInside, wrappedFwdInside, afterCtrlK, afterMetaK, closed, restored };
+    })()`);
+    assert.equal(fbFocusCheck.initialInside, true);
+    assert.equal(fbFocusCheck.wrappedBackInside, true);
+    assert.equal(fbFocusCheck.wrappedFwdInside, true);
+    assert.notEqual(fbFocusCheck.afterCtrlK, 'q');
+    assert.notEqual(fbFocusCheck.afterMetaK, 'q');
+    assert.equal(fbFocusCheck.closed, true);
+    assert.equal(fbFocusCheck.restored, true);
+
+    // 3. Keyboard-only course general feedback modal (#gfmodal): open from menu -> focus inside -> Ctrl+K blocked -> Esc restores #gf-menu-trigger.
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('gf-menu-trigger').click();
+    })()`);
+    await waitUntil(`Boolean(document.querySelector('[data-gf-course="CALC1"]'))`);
+    await chrome.client.evaluate(`(() => {
+      const item = document.querySelector('[data-gf-course="CALC1"]');
+      item.focus();
+      item.click();
+    })()`);
+    await waitUntil(`document.getElementById('gfmodal')?.classList.contains('show')`);
+    const gfFocusCheck = await chrome.client.evaluate(`(() => {
+      const modal = document.getElementById('gfmodal');
+      const initialInside = modal.contains(document.activeElement);
+      const list = focusableInModal(modal);
+      list[0].focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+      const wrappedBack = modal.contains(document.activeElement) && document.activeElement === list[list.length - 1];
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+      const afterCtrlK = document.activeElement && document.activeElement.id;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return {
+        initialInside,
+        wrappedBack,
+        afterCtrlK,
+        closed: !modal.classList.contains('show'),
+        restoredId: document.activeElement && document.activeElement.id
+      };
+    })()`);
+    assert.equal(gfFocusCheck.initialInside, true);
+    assert.equal(gfFocusCheck.wrappedBack, true);
+    assert.notEqual(gfFocusCheck.afterCtrlK, 'q');
+    assert.equal(gfFocusCheck.closed, true);
+    assert.equal(gfFocusCheck.restoredId, 'gf-menu-trigger');
+
+    assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in Daily-Use Patch E2E, got: ${pageErrors.join('; ')}`);
+  });
+});
 }
 
 module.exports = { withCleanup, stopProcess };

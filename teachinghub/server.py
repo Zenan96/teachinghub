@@ -407,6 +407,55 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             headers["Content-Disposition"] = f'inline; filename="{safe_name}"'
         self._send(200, target.read_bytes(), content_type=ctype, extra_headers=headers)
 
+    def _compute_live_stale_status(self) -> dict[str, Any]:
+        """Compare live on-disk teachinghub.json and workspace files against the indexed snapshot."""
+        snapshot_error: str | None = None
+        indexed_fp: dict[str, Any] = {}
+        try:
+            pair = self.server.snapshot_store.read_pair()
+            indexed_fp = pair.index_payload.get("fingerprint") or {}
+        except SnapshotIntegrityError as exc:
+            snapshot_error = str(exc)
+
+        live_cfg, config_error = _load_live_projection_config(self.server.config)
+        if config_error is not None or live_cfg is None:
+            return {
+                "stale": True,
+                "files_stale": snapshot_error is not None,
+                "config_stale": True,
+                "authority_stale": True,
+                "config_error": config_error or "unable to load live workspace configuration",
+                "now": None,
+                "indexed": indexed_fp,
+            }
+
+        now_fp = compute_workspace_fingerprint(live_cfg)
+        indexed_cfg_sha = indexed_fp.get("config_sha256") or self.server.config.config_sha256
+        config_stale = live_cfg.config_sha256 != indexed_cfg_sha
+        if indexed_fp.get("files_hash") is not None:
+            files_stale = (snapshot_error is not None) or (
+                now_fp.get("files_hash") != indexed_fp.get("files_hash")
+            )
+        else:
+            files_stale = (snapshot_error is not None) or (
+                now_fp["hash"] != indexed_fp.get("hash") and not config_stale
+            )
+        stale = (
+            (snapshot_error is not None)
+            or config_stale
+            or files_stale
+            or (now_fp["hash"] != indexed_fp.get("hash"))
+        )
+        return {
+            "stale": stale,
+            "files_stale": files_stale,
+            "config_stale": config_stale,
+            "authority_stale": config_stale,
+            "config_error": None,
+            "now": now_fp,
+            "indexed": indexed_fp,
+        }
+
     def do_GET(self) -> None:
         if not self._local_request_ok():
             self._send_json(403, {"ok": False, "error": "forbidden: non-loopback or cross-site request"})
@@ -537,14 +586,18 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 self._send_json(403, {"ok": False, "error": str(exc)})
                 return
             qa_report = run_qa(self.server.config, snapshot_store=self.server.snapshot_store)
-            stale = False
-            try:
-                pair = self.server.snapshot_store.read_pair()
-                now_fp = compute_workspace_fingerprint(self.server.config)
-                stale = now_fp["hash"] != (pair.index_payload.get("fingerprint") or {}).get("hash")
-            except SnapshotIntegrityError:
-                stale = True
-            self._send_json(200, {"ok": True, "operations": ops, "qa": qa_report, "stale": stale})
+            stale_info = self._compute_live_stale_status()
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "operations": ops,
+                    "qa": qa_report,
+                    "stale": stale_info["stale"],
+                    "config_stale": stale_info["config_stale"],
+                    "config_error": stale_info["config_error"],
+                },
+            )
             return
 
         if path == "/api/feedback":
@@ -660,25 +713,8 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/stale":
-            now_fp = compute_workspace_fingerprint(self.server.config)
-            try:
-                pair = self.server.snapshot_store.read_pair()
-                indexed_fp = pair.index_payload.get("fingerprint") or {}
-                stale = now_fp["hash"] != indexed_fp.get("hash")
-            except SnapshotIntegrityError:
-                indexed_fp = {}
-                stale = True
-            self._send_json(
-                200,
-                {
-                    "ok": True,
-                    "stale": stale,
-                    "files_stale": stale,
-                    "authority_stale": False,
-                    "now": now_fp,
-                    "indexed": indexed_fp,
-                },
-            )
+            stale_info = self._compute_live_stale_status()
+            self._send_json(200, {"ok": True, **stale_info})
             return
 
         if path == "/api/file":
@@ -716,6 +752,19 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             active_schedules = live_schedules if live_schedules is not None else snapshot_schedules
 
             pointer_lesson = _select_pointer_lesson(active_schedules) if schedule_error is None else None
+
+            student_candidates_by_course: dict[str, list[dict[str, Any]]] = {c.id: [] for c in active_cfg.courses}
+            for m in materials:
+                if m.get("audience") == "student":
+                    mc = str(m.get("course") or "")
+                    student_candidates_by_course.setdefault(mc, []).append(
+                        {
+                            "rel": m["rel"],
+                            "name": m["name"],
+                            "audience": m["audience"],
+                            "unverified_candidate": True,
+                        }
+                    )
 
             lessons_out: list[dict[str, Any]] = []
             for slot in active_schedules:
@@ -774,11 +823,6 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                             "verified": False,
                         }
                     )
-                student_candidates = [
-                    {"rel": m["rel"], "name": m["name"], "audience": m["audience"], "unverified_candidate": True}
-                    for m in materials
-                    if m.get("course") == cid and m.get("audience") == "student"
-                ]
                 lessons_out.append(
                     {
                         "course_id": cid,
@@ -796,7 +840,6 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         "notes": str(slot.get("notes") or ""),
                         "decks": matched_decks,
                         "handout_grant": verdict,
-                        "student_candidates": student_candidates,
                     }
                 )
             self._send_json(
@@ -820,6 +863,7 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         }
                         for c in active_cfg.courses
                     ],
+                    "student_candidates_by_course": student_candidates_by_course,
                     "lessons": lessons_out,
                 },
             )

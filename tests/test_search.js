@@ -2071,3 +2071,43 @@ test('Step 4 projection_shell.html: cover helpers, course track counts, status s
   const footerCaps = [...footerMatch[0].matchAll(/<span class="kb-cap">([^<]+)<\/span>/g)].map((m) => m[1]);
   assert.deepEqual(footerCaps, ['F', '↵', '↑ ↓', 'H', 'B', 'Esc']);
 });
+
+test('loadLessonGrantIntoBox consumes course-level student_candidates_by_course without per-lesson duplication', async () => {
+  const { win } = loadPortedHomeInVm();
+  const modalApi = win.TeachingHubLessonModal;
+  const ctrl = modalApi.createLessonModalController();
+  const tok = ctrl.open('CALC1', 'CALC1-L01');
+  const box = { dataset: {}, innerHTML: '', querySelector: () => null };
+  const ok = await modalApi.loadLessonGrantIntoBox({
+    modalCtrl: ctrl,
+    token: tok,
+    box,
+    slot: { course_id: 'CALC1', lesson_id: 'CALC1-L01', lesson_id_source: 'explicit', title: 'Limits', date: '2026-09-07' },
+    loadCatalog: async () => ({
+      schedule_stale: false,
+      student_candidates_by_course: {
+        CALC1: [
+          { rel: 'courses/Calc1/worksheets/L01_Student.pdf', name: 'L01_Student.pdf', audience: 'student', unverified_candidate: true }
+        ]
+      },
+      lessons: [
+        {
+          course_id: 'CALC1',
+          lesson_id: 'CALC1-L01',
+          lesson_id_source: 'explicit',
+          date: '2026-09-07',
+          title: 'Limits',
+          handout_grant: { allowed: false, reason_code: 'GRANT_MISSING', reason: '' }
+        }
+      ]
+    }),
+    postGrant: async () => {},
+    postRevoke: async () => {},
+    onReload: () => {},
+    onToast: () => {},
+    translate: (k) => k
+  });
+  assert.equal(ok, true);
+  assert.ok(box.innerHTML.includes('L01_Student.pdf'));
+  assert.ok(box.innerHTML.includes('btn-grant-handout'));
+});
