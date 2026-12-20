@@ -2137,6 +2137,212 @@ class TestSecurityAndServer(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_existing_writable_audit_log_with_uncreatable_audit_lock_blocks_all_mutations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_audit_lock_fail")
+            calc_rel = "courses/Calc1/worksheets/U1_1.1_Limits_Worksheet_Student_v2.pdf"
+            server = create_server(ws, port=0, stage_port=0, auto_build=True)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = server.bound_port
+                same_origin = {
+                    "Host": f"127.0.0.1:{port}",
+                    "Origin": f"http://127.0.0.1:{port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                # Seed existing writable ledgers, ledger locks, and audit_log.jsonl.
+                self.assertEqual(
+                    _http_request(
+                        port, "POST", "/api/feedback", headers=same_origin,
+                        body=json.dumps({"course_id": "CALC1", "scope": "course", "note": "seed-fb"}).encode("utf-8"),
+                    )[0],
+                    200,
+                )
+                self.assertEqual(
+                    _http_request(
+                        port, "POST", "/api/print-state", headers=same_origin,
+                        body=json.dumps({"item_key": "seed-ps", "printed": True}).encode("utf-8"),
+                    )[0],
+                    200,
+                )
+                self.assertEqual(
+                    _http_request(
+                        port, "POST", "/api/projection/grant", headers=same_origin,
+                        body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01", "rel_path": calc_rel}).encode("utf-8"),
+                    )[0],
+                    200,
+                )
+
+                state_dir = ws / ".teachinghub"
+                runtime_dir = state_dir / "runtime"
+                head_file = runtime_dir / "SNAPSHOT_HEAD.json"
+                audit_file = state_dir / "audit_log.jsonl"
+                audit_lock = state_dir / ".audit_log.jsonl.lock"
+                fb_file = state_dir / "feedback.json"
+                ps_file = state_dir / "print_state.json"
+                grants_file = state_dir / "student_projection_grants.json"
+                self.assertTrue(audit_file.is_file())
+                self.assertTrue(audit_lock.is_file())
+
+                # Plant a new file so a rebuild would switch SNAPSHOT_HEAD.json if allowed.
+                (ws / "courses" / "Calc1" / "worksheets" / "New_For_Audit_Lock_Test.md").write_text(
+                    "Pending rebuild\n", encoding="utf-8"
+                )
+
+                def _assert_all_blocked_unchanged() -> None:
+                    before_head = head_file.read_bytes()
+                    before_audit = audit_file.read_bytes()
+                    before_fb = fb_file.read_bytes()
+                    before_ps = ps_file.read_bytes()
+                    before_grants = grants_file.read_bytes()
+
+                    c_rb, _, _ = _http_request(port, "POST", "/api/rebuild", headers=same_origin, body=b"{}")
+                    self.assertEqual(c_rb, 403)
+                    self.assertEqual(head_file.read_bytes(), before_head)
+                    self.assertEqual(audit_file.read_bytes(), before_audit)
+
+                    c_fb, _, _ = _http_request(
+                        port, "POST", "/api/feedback", headers=same_origin,
+                        body=json.dumps({"course_id": "CALC1", "scope": "course", "note": "must-not-write"}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_fb, 403)
+                    self.assertEqual(fb_file.read_bytes(), before_fb)
+                    self.assertEqual(audit_file.read_bytes(), before_audit)
+
+                    c_ps, _, _ = _http_request(
+                        port, "POST", "/api/print-state", headers=same_origin,
+                        body=json.dumps({"item_key": "must-not-write", "printed": True}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_ps, 403)
+                    self.assertEqual(ps_file.read_bytes(), before_ps)
+                    self.assertEqual(audit_file.read_bytes(), before_audit)
+
+                    c_rev, _, _ = _http_request(
+                        port, "POST", "/api/projection/revoke", headers=same_origin,
+                        body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01"}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_rev, 403)
+                    self.assertEqual(grants_file.read_bytes(), before_grants)
+                    self.assertEqual(audit_file.read_bytes(), before_audit)
+
+                    c_gr, _, _ = _http_request(
+                        port, "POST", "/api/projection/grant", headers=same_origin,
+                        body=json.dumps({"course_id": "CALC1", "lesson_id": "CALC1-L01", "rel_path": calc_rel}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_gr, 403)
+                    self.assertEqual(grants_file.read_bytes(), before_grants)
+                    self.assertEqual(audit_file.read_bytes(), before_audit)
+
+                # Case A (POSIX non-root): existing audit_log.jsonl is writable, but .teachinghub/ is 0555
+                # so missing .audit_log.jsonl.lock cannot be created.
+                if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() != 0:
+                    audit_lock.unlink()
+                    runtime_dir.chmod(0o755)
+                    state_dir.chmod(0o555)
+                    try:
+                        _assert_all_blocked_unchanged()
+                    finally:
+                        state_dir.chmod(0o755)
+
+                # Case B (all platforms incl. Windows): .audit_log.jsonl.lock replaced by a directory
+                # while audit_log.jsonl itself remains a regular writable file.
+                if audit_lock.exists():
+                    audit_lock.unlink()
+                audit_lock.mkdir()
+                try:
+                    _assert_all_blocked_unchanged()
+                finally:
+                    audit_lock.rmdir()
+
+                # Restoring clean state allows rebuild + audit log append to succeed.
+                c_ok, _, _ = _http_request(port, "POST", "/api/rebuild", headers=same_origin, body=b"{}")
+                self.assertEqual(c_ok, 200)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_invalid_config_types_return_structured_error_without_dropping_connection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_bad_cfg_types")
+            cfg_path = ws / "teachinghub.json"
+            good_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            server = create_server(ws, port=0, auto_build=True)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = server.bound_port
+                bad_cases: list[tuple[str, dict]] = [
+                    ("locale-list", {**good_cfg, "locale": ["en"]}),
+                    ("locale-dict", {**good_cfg, "locale": {"lang": "en"}}),
+                    (
+                        "audiences-list-item",
+                        {
+                            **good_cfg,
+                            "taxonomy": {
+                                **good_cfg["taxonomy"],
+                                "audiences": ["student", "teacher", "unknown", ["bad"]],
+                            },
+                        },
+                    ),
+                    (
+                        "audiences-int-item",
+                        {
+                            **good_cfg,
+                            "taxonomy": {
+                                **good_cfg["taxonomy"],
+                                "audiences": ["student", "teacher", "unknown", 123],
+                            },
+                        },
+                    ),
+                    (
+                        "course-topics-list",
+                        {
+                            **good_cfg,
+                            "courses": [{**good_cfg["courses"][0], "topics": ["1.1"]}, *good_cfg["courses"][1:]],
+                        },
+                    ),
+                    (
+                        "course-schedule-format-list",
+                        {
+                            **good_cfg,
+                            "courses": [
+                                {
+                                    **good_cfg["courses"][0],
+                                    "schedule": {**good_cfg["courses"][0]["schedule"], "format": ["csv"]},
+                                },
+                                *good_cfg["courses"][1:],
+                            ],
+                        },
+                    ),
+                ]
+                for label, payload in bad_cases:
+                    cfg_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+                    with self.assertRaises(ConfigError, msg=f"{label} must raise ConfigError, not TypeError"):
+                        load_config(ws)
+
+                    c_st, _, r_st = _http_request(port, "GET", "/api/stale")
+                    self.assertEqual(c_st, 200, f"{label} /api/stale failed")
+                    st = json.loads(r_st)
+                    self.assertTrue(st["ok"])
+                    self.assertTrue(st["stale"], label)
+                    self.assertTrue(st["config_stale"], label)
+                    self.assertTrue(st["authority_stale"], label)
+                    self.assertTrue(st["config_error"], label)
+                    self.assertIsNone(st["now"], label)
+
+                    c_op, _, r_op = _http_request(port, "GET", "/api/operations")
+                    self.assertEqual(c_op, 200, f"{label} /api/operations failed")
+                    op = json.loads(r_op)
+                    self.assertTrue(op["ok"])
+                    self.assertTrue(op["stale"], label)
+                    self.assertTrue(op["config_stale"], label)
+                    self.assertTrue(op["config_error"], label)
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

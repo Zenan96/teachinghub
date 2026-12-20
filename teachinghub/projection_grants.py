@@ -345,20 +345,20 @@ def grant_student_handout(
         remaining.append(record)
         ledger["grants"] = remaining
 
-        # Pre-validate audit target BEFORE writing grants file.
-        ops.validate_audit_target()
-        write_target = resolve_safe_write_target(config.workspace_root, rel_grants)
-        atomic_write_json(write_target, ledger)
-        ops.append_audit(
-            "projection_grant.grant",
-            {
-                "course_id": course_id,
-                "lesson_id": lesson_id,
-                "lesson_id_source": record["lesson_id_source"],
-                "rel_path": norm_rel,
-                "sha256": file_sha[:12],
-            },
-        )
+        # Acquire and hold real audit lock BEFORE committing grants file until audit append completes.
+        with ops.audit_transaction():
+            write_target = resolve_safe_write_target(config.workspace_root, rel_grants)
+            atomic_write_json(write_target, ledger)
+            ops.append_audit(
+                "projection_grant.grant",
+                {
+                    "course_id": course_id,
+                    "lesson_id": lesson_id,
+                    "lesson_id_source": record["lesson_id_source"],
+                    "rel_path": norm_rel,
+                    "sha256": file_sha[:12],
+                },
+            )
         return dict(record)
 
 
@@ -384,13 +384,13 @@ def revoke_student_handout(
             g["status"] = "revoked"
             g["revoked_at"] = now
 
-        ops.validate_audit_target()
-        write_target = resolve_safe_write_target(config.workspace_root, rel_grants)
-        atomic_write_json(write_target, ledger)
-        ops.append_audit(
-            "projection_grant.revoke",
-            {"course_id": course_id, "lesson_id": lesson_id},
-        )
+        with ops.audit_transaction():
+            write_target = resolve_safe_write_target(config.workspace_root, rel_grants)
+            atomic_write_json(write_target, ledger)
+            ops.append_audit(
+                "projection_grant.revoke",
+                {"course_id": course_id, "lesson_id": lesson_id},
+            )
         return dict(matches[-1])
 
 

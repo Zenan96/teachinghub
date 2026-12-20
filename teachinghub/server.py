@@ -700,9 +700,9 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                self.server.operations.validate_audit_target()
-                self.server.local_file_launcher(action, target)
-                self.server.operations.append_audit(f"file.{action}", {"rel": rel})
+                with self.server.operations.audit_transaction():
+                    self.server.local_file_launcher(action, target)
+                    self.server.operations.append_audit(f"file.{action}", {"rel": rel})
             except PathSecurityError as exc:
                 self._send_json(403, {"ok": False, "error": str(exc)})
                 return
@@ -978,16 +978,16 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             try:
                 with self.server.rebuild_lock:
                     fresh_cfg = load_config(self.server.config.workspace_root)
-                    self.server.operations.validate_audit_target()
-                    pair = self.server.snapshot_store.build_and_commit(
-                        fresh_cfg,
-                        pre_commit_hook=lambda _gen_dir, _head: self.server.operations.validate_audit_target(),
-                    )
-                    self.server.config = fresh_cfg
-                    self.server.operations.append_audit(
-                        "snapshot.rebuild",
-                        {"generation_id": pair.generation_id, "index_sha256": pair.index_sha256[:12]},
-                    )
+                    with self.server.operations.audit_transaction():
+                        pair = self.server.snapshot_store.build_and_commit(
+                            fresh_cfg,
+                            pre_commit_hook=lambda _gen_dir, _head: self.server.operations.validate_audit_target(),
+                        )
+                        self.server.config = fresh_cfg
+                        self.server.operations.append_audit(
+                            "snapshot.rebuild",
+                            {"generation_id": pair.generation_id, "index_sha256": pair.index_sha256[:12]},
+                        )
                 self._send_json(
                     200,
                     {
@@ -1282,9 +1282,9 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                self.server.operations.validate_audit_target()
-                self.server.local_file_launcher(action, target)
-                self.server.operations.append_audit(f"file.{action}", {"rel": rel})
+                with self.server.operations.audit_transaction():
+                    self.server.local_file_launcher(action, target)
+                    self.server.operations.append_audit(f"file.{action}", {"rel": rel})
             except PathSecurityError as exc:
                 self._send_json(403, {"ok": False, "error": str(exc)})
                 return

@@ -1,12 +1,14 @@
 """Local JSON operations store: feedback ledger, print/prep state, and audit log."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import stat
 import threading
 import uuid
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -217,8 +219,8 @@ class OperationsStore:
         return {"schema_version": PRINT_STATE_SCHEMA_VERSION, "items": validated}
 
     def validate_audit_target(self) -> Path:
-        """Verify audit log path is inside workspace, non-symlink, and creatable/appendable."""
-        with self._lock:
+        """Verify audit lock and audit log path are inside workspace, non-symlink, and writable."""
+        with workspace_file_lock(self.workspace_root, AUDIT_LOG_REL):
             target = resolve_safe_write_target(
                 self.workspace_root, AUDIT_LOG_REL, create_parents=True
             )
@@ -231,6 +233,12 @@ class OperationsStore:
             except OSError as exc:
                 raise PathSecurityError(f"audit log target is not safely writable: {exc}") from exc
             return target
+
+    @contextlib.contextmanager
+    def audit_transaction(self) -> Iterator[Path]:
+        """Acquire and hold the real audit lock and validate audit target until append completes."""
+        with workspace_file_lock(self.workspace_root, AUDIT_LOG_REL):
+            yield self.validate_audit_target()
 
     def append_audit(self, action: str, details: dict[str, Any]) -> None:
         with workspace_file_lock(self.workspace_root, AUDIT_LOG_REL):
@@ -394,19 +402,19 @@ class OperationsStore:
                 entries.append(target_entry)
                 action = "feedback.create"
 
-            self.validate_audit_target()
-            write_target = resolve_safe_write_target(self.workspace_root, FEEDBACK_REL)
-            atomic_write_json(write_target, data)
-            audit_details: dict[str, Any] = {
-                "id": target_entry["id"],
-                "scope": target_entry["scope"],
-                "course_id": target_entry["course_id"],
-                "lesson_id": target_entry["lesson_id"],
-                "status": target_entry["status"],
-            }
-            if target_entry.get("addressed_by"):
-                audit_details["addressed_by"] = target_entry["addressed_by"]
-            self.append_audit(action, audit_details)
+            with self.audit_transaction():
+                write_target = resolve_safe_write_target(self.workspace_root, FEEDBACK_REL)
+                atomic_write_json(write_target, data)
+                audit_details: dict[str, Any] = {
+                    "id": target_entry["id"],
+                    "scope": target_entry["scope"],
+                    "course_id": target_entry["course_id"],
+                    "lesson_id": target_entry["lesson_id"],
+                    "status": target_entry["status"],
+                }
+                if target_entry.get("addressed_by"):
+                    audit_details["addressed_by"] = target_entry["addressed_by"]
+                self.append_audit(action, audit_details)
             return dict(target_entry)
 
     def get_print_state(self) -> dict[str, Any]:
@@ -459,13 +467,13 @@ class OperationsStore:
                 current["note"] = note.strip()
             current["updated_at"] = now
             items[item_key] = current
-            self.validate_audit_target()
-            write_target = resolve_safe_write_target(self.workspace_root, PRINT_STATE_REL)
-            atomic_write_json(write_target, data)
-            self.append_audit(
-                "print_state.update",
-                {"item_key": item_key, "printed": current.get("printed"), "ready": current.get("ready")},
-            )
+            with self.audit_transaction():
+                write_target = resolve_safe_write_target(self.workspace_root, PRINT_STATE_REL)
+                atomic_write_json(write_target, data)
+                self.append_audit(
+                    "print_state.update",
+                    {"item_key": item_key, "printed": current.get("printed"), "ready": current.get("ready")},
+                )
             return dict(current)
 
     def summary(self) -> dict[str, Any]:

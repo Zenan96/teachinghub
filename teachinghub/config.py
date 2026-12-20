@@ -199,12 +199,18 @@ def _parse_taxonomy(raw: Any) -> TaxonomyConfig:
     kinds = tuple(dict.fromkeys(kinds_raw))
 
     aud_raw = raw.get("audiences", ["student", "teacher", "unknown"])
-    if not isinstance(aud_raw, list) or not REQUIRED_AUDIENCES.issubset(set(aud_raw)):
-        raise ConfigError("taxonomy.audiences must include 'student', 'teacher', and 'unknown'")
-    audiences = tuple(dict.fromkeys(str(a) for a in aud_raw))
+    if (
+        not isinstance(aud_raw, list)
+        or any(not isinstance(a, str) or not a.strip() for a in aud_raw)
+        or not REQUIRED_AUDIENCES.issubset(set(aud_raw))
+    ):
+        raise ConfigError(
+            "taxonomy.audiences must be a list of non-empty strings including 'student', 'teacher', and 'unknown'"
+        )
+    audiences = tuple(dict.fromkeys(aud_raw))
 
     policy = raw.get("unknown_audience_policy", REQUIRED_UNKNOWN_POLICY)
-    if policy != REQUIRED_UNKNOWN_POLICY:
+    if not isinstance(policy, str) or policy != REQUIRED_UNKNOWN_POLICY:
         raise ConfigError(
             f"taxonomy.unknown_audience_policy must be {REQUIRED_UNKNOWN_POLICY!r} (fail-closed)"
         )
@@ -297,10 +303,12 @@ def _parse_courses(workspace_root: Path, raw_courses: Any) -> tuple[CourseConfig
         name = entry.get("name")
         if not isinstance(name, str) or not name.strip():
             raise ConfigError(f"courses[{idx}].name must be a non-empty string")
-        short = entry.get("short") or cid
+        raw_short = entry.get("short")
+        short = cid if raw_short is None or raw_short == "" else raw_short
         if not isinstance(short, str) or not short.strip():
             raise ConfigError(f"courses[{idx}].short must be a non-empty string")
-        color = entry.get("color") or DEFAULT_PALETTE[idx % len(DEFAULT_PALETTE)]
+        raw_color = entry.get("color")
+        color = DEFAULT_PALETTE[idx % len(DEFAULT_PALETTE)] if raw_color is None or raw_color == "" else raw_color
         if not isinstance(color, str) or not HEX_COLOR_RE.fullmatch(color):
             raise ConfigError(f"courses[{idx}].color must be a #RRGGBB hex string")
 
@@ -317,7 +325,12 @@ def _parse_courses(workspace_root: Path, raw_courses: Any) -> tuple[CourseConfig
         if sched_raw is not None:
             if not isinstance(sched_raw, dict):
                 raise ConfigError(f"courses[{idx}].schedule must be an object")
-            fmt = str(sched_raw.get("format") or "").strip().lower()
+            raw_fmt = sched_raw.get("format")
+            if not isinstance(raw_fmt, str):
+                raise ConfigError(
+                    f"courses[{idx}].schedule.format must be one of {sorted(ALLOWED_SCHEDULE_FORMATS)}"
+                )
+            fmt = raw_fmt.strip().lower()
             if fmt not in ALLOWED_SCHEDULE_FORMATS:
                 raise ConfigError(
                     f"courses[{idx}].schedule.format must be one of {sorted(ALLOWED_SCHEDULE_FORMATS)}"
@@ -334,7 +347,8 @@ def _parse_courses(workspace_root: Path, raw_courses: Any) -> tuple[CourseConfig
                 raise ConfigError(f"courses[{idx}].schedule.sheet must be a non-empty string")
             sched_cfg = ScheduleConfig(format=fmt, path=spath, sheet=sheet)
 
-        topics_raw = entry.get("topics") or {}
+        raw_topics = entry.get("topics")
+        topics_raw = {} if raw_topics is None else raw_topics
         if not isinstance(topics_raw, dict) or any(
             not isinstance(k, str) or not isinstance(v, str) for k, v in topics_raw.items()
         ):
@@ -400,7 +414,7 @@ def load_config(workspace_root: Path | str) -> WorkspaceConfig:
         raise ConfigError("workspace_name must be a non-empty string")
 
     locale = raw.get("locale", "zh-CN")
-    if locale not in ALLOWED_LOCALES:
+    if not isinstance(locale, str) or locale not in ALLOWED_LOCALES:
         raise ConfigError(f"locale must be one of {sorted(ALLOWED_LOCALES)}")
 
     return WorkspaceConfig(
