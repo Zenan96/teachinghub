@@ -453,7 +453,13 @@ main{max-width:var(--max-w);margin:0 auto;padding:12px 20px 80px}
 .ed-btn.stu:hover{background:var(--ok);border-color:var(--ok);color:#fff}
 .ed-btn.tea{background:var(--tea-bg);border-color:var(--tea-bd);color:var(--tea-tx)}
 .ed-btn.tea:hover{background:var(--exam-pill);border-color:var(--exam-pill);color:#fff}
+.ed-btn.unk{background:var(--subtle);border-color:var(--line-strong);color:var(--dim)}
+.ed-btn.unk:hover{background:var(--hover);border-color:var(--line-strong);color:var(--tx)}
 .ed-btn.gen:hover{background:var(--accent);border-color:var(--accent);color:#fff}
+.tag{display:inline-flex;align-items:center;font-size:10.5px;font-weight:700;padding:1px 5.5px;border-radius:4px;background:var(--panel);border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.tag.stu{background:var(--stu-bg);color:var(--stu-tx);border-color:var(--stu-bd)}
+.tag.tea{background:var(--tea-bg);color:var(--tea-tx);border-color:var(--tea-bd)}
+.tag.unk{background:var(--subtle);color:var(--dim);border-color:var(--line-strong)}
 .group-count{white-space:nowrap;font-size:12px;font-weight:600;color:var(--dim);padding:2.5px 9px;border-radius:999px;background:var(--subtle);border:1px solid var(--line);font-variant-numeric:tabular-nums}
 .group-files{padding:4px 13px 11px;border-top:1px solid var(--line);background:var(--subtle)}
 .group-file{display:flex;gap:9px;align-items:center;padding:8px 11px;margin-top:6px;border-radius:8px;background:var(--panel);border:1px solid var(--line)}
@@ -713,10 +719,11 @@ html[data-resolved-theme="dark"] #toast{background:#efeae0;color:#1f1d1a}
 <div id="hover-card" role="tooltip" aria-hidden="true"></div>
 <div id="toast"></div>
 <script src="/adapter.js"></script>
+<script src="/search.js"></script>
 <script>
 let D=null, O=null, opsStatus='loading', MB={}, SB={}, SWAP={}, FB={}, PROJ={}, COURSES=[], CN={}, mode='cal',
-    view='cal', cur='', openMenu='', filtersOpen=false, dayLayout='course';
-let locale='zh-CN', I18N_UI={}, PREVIEW_SANDBOX=false;
+    view='cal', cur='', openMenu='', filtersOpen=false, dayLayout='course', sel=0, results=[];
+let locale='zh-CN', I18N_UI={}, I18N_KINDS={}, PREVIEW_SANDBOX=false;
 
 const FALLBACK_ZH_UI={
   page_title:'教学资料检索台', brand:'检索台', preview_tag:'预览',
@@ -734,7 +741,37 @@ const FALLBACK_ZH_UI={
   status_checking:'校对中', status_building:'重建中', status_fresh:'索引最新', status_stale:'资料变动', status_error:'校对失败',
   status_tip_suffix:'点击重新校对磁盘', materials_count:'{count} 份资料', indexed_at:'索引于',
   stale_title:'资料有变动', stale_desc:'当前索引可能已过期。', dismiss:'忽略',
-  filter_prefix:'筛选：', filter_clear:'清除', filter_course:'课程：', filter_none:'无',
+  filter_prefix:'筛选：', filter_clear:'清除', filter_course:'课程：', filter_kind:'类型：', filter_none:'无',
+  filter_btn:'筛选', filter_title:'筛选条件', filter_reset:'重置', filter_type_label:'类型', filter_ver_label:'受众与版本',
+  filter_archive:'含归档', filter_source:'含源文件 (.tex)',
+  aud_student:'学生版', aud_teacher:'教师版', aud_unknown:'未知受众',
+  aud_stu_short:'学生', aud_tea_short:'教师', aud_unk_short:'未知',
+  aud_unknown_note:'受众未明确（仅教师控制台可见，绝不自动进入学生投屏）',
+  open_btn:'打开', open_direct_tip:'直接打开：', path_label:'路径',
+  search_empty:'未找到相关资料', search_summary:'{groups} 组 · {hits} 份文件',
+  search_load_more:'加载更多（剩余 {count} 组）', search_meta_fallback:'全文索引暂不可用，当前仅按标题与元数据检索',
+  search_ver_unlabeled:'未标版本', search_formal_count:'{vers} 个版本 · {files} 份文件',
+  search_formal_with_draft:'{vers} 个正式版本 · {files} 份文件（另有 {drafts} 份归档/源文件）',
+  search_draft_only:'归档 / 源文件 · {files} 份文件', search_draft_fold:'归档 / 源文件 · {count} 份',
+  search_ver_fold:'{ver} · {count} 份',
+  recent_days_14:'近 14 天', recent_days_30:'近 30 天', recent_days_90:'近 90 天', recent_custom:'自定义',
+  recent_preset_aria:'发布时间预设', recent_quick_aria:'快捷时间',
+  recent_preset_7:'最近 7 天', recent_preset_14:'最近两周（14 天）', recent_preset_30:'最近一个月（30 天）',
+  recent_preset_90:'最近三个月（90 天）', recent_preset_custom:'自定义天数', recent_preset_range:'自定义日期范围',
+  recent_to:'至', recent_days_unit:'天', recent_apply:'应用', recent_reset_30:'恢复30天',
+  recent_refresh:'刷新', recent_refreshed:'已刷新', recent_refresh_fail:'刷新失败：',
+  recent_cat_label:'分类', recent_cat_aria:'分类筛选（模糊多标签）',
+  recent_cat_all:'全部', recent_cat_review:'复习', recent_cat_other:'其他',
+  recent_loading:'正在读取最近发布…', recent_empty:'该筛选条件下暂无最近资料',
+  recent_summary:'{start} 至 {end} · {groups} 组资料 · {files} 份文件',
+  recent_bucket_summary:'{groups} 组 · {files} 份', recent_undated:'未标日期',
+  recent_older_versions:'历史版本（{count} 份）', recent_plus_older:'+{count} 旧版', recent_latest:'最新',
+  recent_err_date:'请填写完整的起止日期', recent_err_order:'开始日期不能晚于结束日期', recent_err_days:'请输入 1 至 3650 之间的整数天数',
+  book_col_name:'合册', book_col_kind:'类型', book_col_student:'学生版', book_col_teacher:'教师版 / 其他',
+  book_current_cnt:'{count} 组当前', book_folded_cnt:' · {count} 份历史/归档已折叠',
+  book_older_fold:'历史版本 / 归档分册（{count} 份）', book_no_current:'无当前主合册', book_empty:'暂无合册资料',
+  book_old_badge:'旧版 / 归档参考',
+  lib_all:'全部', lib_pacing_section:'课程 Pacing', lib_all_section:'资料列表', lib_files_cnt:'{count} 份', lib_empty:'无匹配资料',
   prep_14d:'14天准备', prep_all:'全部', prep_empty:'暂无待打印特殊材料',
   prep_loading:'正在统计备印状态…', prep_unavailable:'备印状态暂不可用',
   prep_pending_cnt:'{count} 待印', prep_unprinted:'待打印', prep_needs_file:'待补材料', prep_more:'+{count} 项',
@@ -765,6 +802,11 @@ function weekdaysArr(){
   const w = t('weekdays');
   return Array.isArray(w) && w.length === 7 ? w : FALLBACK_ZH_UI.weekdays;
 }
+function kindLabel(k){
+  if(I18N_KINDS&&Object.prototype.hasOwnProperty.call(I18N_KINDS,k))return I18N_KINDS[k];
+  if(D&&D.kind_cn&&Object.prototype.hasOwnProperty.call(D.kind_cn,k))return D.kind_cn[k];
+  return String(k||'');
+}
 async function loadUiLocale(lang){
   const target = lang === 'en' ? 'en' : 'zh-CN';
   try {
@@ -774,6 +816,9 @@ async function loadUiLocale(lang){
       if (data && data.ui && typeof data.ui === 'object') {
         I18N_UI = data.ui;
         locale = target;
+      }
+      if (data && data.kinds && typeof data.kinds === 'object') {
+        I18N_KINDS = data.kinds;
       }
     }
   } catch (_) {}
@@ -965,7 +1010,34 @@ function cur_q(){return ($('#q')&&$('#q').value)||'';}
 function calendarScheduledDates(){ensureScheduleIndex();return SCHED_DATES_CACHE||[];}
 function nearestDay(from){const days=calendarScheduledDates();return days.find(d=>d>=from)||days[days.length-1]||from;}
 function shiftDay(dir){const days=calendarScheduledDates();const adj=dir<0?days.filter(d=>d<cur).pop():days.find(d=>d>cur);if(adj)cur=adj;}
-const tbase=x=>String(x||'').replace(/[a-d]$/i,''), audOK=(m,a)=>!a||m.audience===a||!m.audience, kindOK=(m,ks)=>!ks.size||ks.has(m.kind);
+const tbase=x=>String(x||'').replace(/[a-d]$/i,''), audOK=(m,a)=>!a||(m.audience||'unknown')===a, kindOK=(m,ks)=>!ks.size||ks.has(m.kind);
+function audPillHtml(aud,compact){
+  const a=aud||'unknown';
+  if(a==='student')return `<span class="tag stu">${esc(compact?t('aud_stu_short'):t('aud_student'))}</span>`;
+  if(a==='teacher')return `<span class="tag tea">${esc(compact?t('aud_tea_short'):t('aud_teacher'))}</span>`;
+  return `<span class="tag unk" title="${esc(t('aud_unknown_note'))}">${esc(compact?t('aud_unk_short'):t('aud_unknown'))}</span>`;
+}
+function versionTuple(ver){
+  const nums=String(ver||'').match(/\d+/g);
+  return nums?nums.map(Number):[0];
+}
+function compareVersionDesc(a,b){
+  const va=versionTuple(a), vb=versionTuple(b), n=Math.max(va.length,vb.length);
+  for(let i=0;i<n;i++){const da=va[i]||0, db=vb[i]||0;if(db!==da)return db-da;}
+  return 0;
+}
+function formatFileSize(bytes){
+  const b=Number(bytes)||0;
+  if(b>=1048576)return (b/1048576).toFixed(1)+' MB';
+  return Math.max(1,Math.round(b/1024))+' KB';
+}
+function itemLocalDate(m){
+  if(m&&typeof m.mtime==='number'&&Number.isFinite(m.mtime)&&m.mtime>0){
+    return formatLocalIsoDate(new Date(m.mtime*1000));
+  }
+  const iso=String((m&&m.mtime_iso)||'');
+  return /^\d{4}-\d{2}-\d{2}/.test(iso)?iso.slice(0,10):'';
+}
 function lessonSegs(s){return (s.focus||s.phase||'').replace(/\d+\s*min:\s*/g,'').split('|').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);}
 const CODE=/\d{1,2}\.\d{1,2}[A-D]?(?:\s*[\u2013-]\s*\d{1,2}\.\d{1,2}[A-D]?)?/g, NAMED=/^([^:：—·]{2,42})([:：—·][\s\S]+)$/, HASCODE=/\d{1,2}\.\d{1,2}/;
 function hl(x,c){
@@ -1293,7 +1365,7 @@ function calendarDisplayWeekNumber(iso){return [...calendarWeekMap().keys()].ind
 
 /* ---- Day view ---- */
 function fileChip(m){
-  const aud=m.audience==='student'?'<span class="tag stu">S</span>':m.audience==='teacher'?'<span class="tag tea">T</span>':'';
+  const aud=audPillHtml(m.audience,true);
   const ex=m.ext!=='pdf'?`<span class="tag">${esc(m.ext)}</span>`:'', ar=m.status==='archive'?'<span class="tag">A</span>':'';
   return `<span class="f" onclick="openFile(${js(m.rel)})" title="${esc(m.rel)}">${aud}${ex}${ar}<span class="nm">${esc(m.name)}</span></span>`;
 }
@@ -1313,7 +1385,7 @@ function renderLessonCard(s,showC=false){
   const pin=(s.pinned||[]).map(i=>MB[i]).filter(Boolean), pinIds=new Set(pin.map(m=>m.id));
   if(pin.length)h+=`<div class="kindrow"><div class="klabel">${esc(t('pinned'))}</div><div class="files">${pin.map(fileChip).join('')}</div></div>`;
   const ms=all.filter(m=>!pinIds.has(m.id)&&kindOK(m,F.kinds)&&audOK(m,F.aud));
-  if(ms.length){for(const k of (D.kind_order||[])){const g=ms.filter(m=>m.kind===k);if(g.length)h+=`<div class="kindrow"><div class="klabel">${esc((D.kind_cn&&D.kind_cn[k])||k)}</div><div class="files">${g.map(fileChip).join('')}</div></div>`;}}
+  if(ms.length){for(const k of (D.kind_order||[])){const g=ms.filter(m=>m.kind===k);if(g.length)h+=`<div class="kindrow"><div class="klabel">${esc(kindLabel(k))}</div><div class="files">${g.map(fileChip).join('')}</div></div>`;}}
   return h+'</div>';
 }
 function renderDay(){
@@ -1373,6 +1445,495 @@ function locateCalendar(force){
 }
 window?.addEventListener?.('scroll',()=>{if(Date.now()>programmaticScrollUntil)teacherTookOverPosition();},{passive:true});
 
+/* ---- Search, Recent Publications, Booklets & Library (Step 2/5) ---- */
+let SEARCH_DATA=null, SEARCH_PREPARED=null, SEARCH_INDEX_ERROR='', SEARCH_GROUPS=[], SEARCH_OPEN=new Set(), SEARCH_LIMIT=60;
+const RECENT_DEFAULT_DAYS=30;
+let RECENT_OPTIONS={mode:'days',days:RECENT_DEFAULT_DAYS,start:'',end:'',choice:'30'};
+let RECENT_DRAFT_OPTIONS=null, RECENT_CAT='', RECENT_CUSTOM_OPEN=false;
+let RECENT_DATA=null, RECENT_QUERY_KEY='', RECENT_LOADING=false, RECENT_RELOAD_ERROR='', recentReqSeq=0;
+
+function invalidateSearchAndRecentCaches(){
+  SEARCH_PREPARED=null;
+  SEARCH_GROUPS=[];
+  RECENT_QUERY_KEY='';
+}
+
+function searchVariantLabel(m){
+  const name=m.name||'', v=m.version||'';
+  const part=(name.match(/part[_ -]*(I{1,3}|[12])/i)||[])[1];
+  const form=(name.match(/form[_ -]*([A-D])/i)||[])[1]||m.form;
+  const aud=m.audience==='student'?t('aud_student'):m.audience==='teacher'?t('aud_teacher'):t('aud_unknown');
+  const st=m.status==='archive'?t('filter_archive'):m.status==='source'?'tex':'';
+  return [v?'v'+v:'',part?'Part '+part.toUpperCase():'',form?'Form '+form:'',aud,kindLabel(m.kind),st].filter(Boolean).join(' · ');
+}
+function toggleSearchGroup(key,open){open?SEARCH_OPEN.add(key):SEARCH_OPEN.delete(key);}
+
+function renderSearchFileRow(m){
+  const sizeStr=m.size?formatFileSize(m.size):'';
+  const dtStr=itemLocalDate(m);
+  const metaTail=[sizeStr,dtStr].filter(Boolean).join(' · ');
+  return `<div class="group-file"><div class="group-file-copy"><div class="group-file-top">${audPillHtml(m.audience,false)}<b>${esc(searchVariantLabel(m))}</b>${metaTail?`<span class="group-meta">${esc(metaTail)}</span>`:''}</div><span class="group-file-name" title="${esc(m.rel)}">${esc(m.name)}</span><details class="group-file-extra"><summary>${esc(t('path_label'))}</summary><span class="path">${esc(m.rel)}</span></details></div><button type="button" class="soft" onclick="openFile(${js(m.rel)})">${esc(t('open_btn'))}</button></div>`;
+}
+
+function renderSearchGroups(list,indexOffset=0){
+  let h=list.slice(0,SEARCH_LIMIT).map((g,idx)=>{
+    const i=indexOffset+idx;
+    const docs=[...(g.documents||[])].sort((a,b)=>compareVersionDesc(a.version,b.version)||(b.mtime||0)-(a.mtime||0)||String(a.rel||'').localeCompare(String(b.rel||'')));
+    const isDraft=m=>m.status==='archive'||m.status==='source'||m.ext==='tex';
+    const formal=[], drafts=[];
+    for(const m of docs)(isDraft(m)?drafts:formal).push(m);
+    const groupByVer=arr=>{
+      const map=new Map();
+      for(const m of arr){const k=m.version?'v'+m.version:t('search_ver_unlabeled');if(!map.has(k))map.set(k,[]);map.get(k).push(m);}
+      return map;
+    };
+    let files='', countText='', quickBtns='';
+    if(formal.length){
+      const fv=groupByVer(formal), latestVer=[...fv][0][0], latestDocs=[...fv][0][1];
+      if(latestDocs.length<=3){
+        quickBtns=`<span class="quick-ed" onclick="event.stopPropagation();event.preventDefault()">`
+          +(latestVer!==t('search_ver_unlabeled')?`<span class="k-badge">${esc(latestVer)}</span>`:'')
+          +latestDocs.map(m=>{
+            const a=m.audience||'unknown';
+            const cls=a==='student'?'stu':a==='teacher'?'tea':'unk';
+            const lb=a==='student'?t('aud_student'):a==='teacher'?t('aud_teacher'):t('aud_unk_short');
+            const tip=a==='unknown'?(t('aud_unknown_note')+'\n'+m.name):(t('open_direct_tip')+m.name);
+            return `<button type="button" class="ed-btn ${cls}" onclick="event.stopPropagation();event.preventDefault();openFile(${js(m.rel)})" title="${esc(tip)}">${esc(lb)}</button>`;
+          }).join('')+'</span>';
+      }
+      files=fv.size===1?latestDocs.map(renderSearchFileRow).join(''):[...fv].map(([ver,entries],vi)=>`<details class="fold"${vi===0?' open':''}><summary>${esc(t('search_ver_fold',{ver,count:entries.length}))}</summary>${entries.map(renderSearchFileRow).join('')}</details>`).join('');
+      if(drafts.length)files+=`<details class="fold"><summary>${esc(t('search_draft_fold',{count:drafts.length}))}</summary>${drafts.map(renderSearchFileRow).join('')}</details>`;
+      countText=drafts.length?t('search_formal_with_draft',{vers:fv.size,files:formal.length,drafts:drafts.length}):t('search_formal_count',{vers:fv.size,files:formal.length});
+    }else{
+      const dv=groupByVer(drafts);
+      files=[...dv].map(([ver,entries],vi)=>`<details class="fold"${vi===0?' open':''}><summary>${esc(t('search_ver_fold',{ver,count:entries.length}))}</summary>${entries.map(renderSearchFileRow).join('')}</details>`).join('');
+      countText=t('search_draft_only',{files:drafts.length});
+    }
+    const metaParts=[];
+    if(g.kind)metaParts.push(kindLabel(g.kind));
+    if(Array.isArray(g.units)&&g.units.length)metaParts.push(g.units.map(u=>'U'+u).join('/'));
+    if(Array.isArray(g.reasons)&&g.reasons.length)metaParts.push(g.reasons.join(' · '));
+    return `<details class="search-group${i===sel?' sel':''}" data-group-index="${i}" data-course="${esc(g.course)}"${SEARCH_OPEN.has(g.key)?' open':''} ontoggle="toggleSearchGroup(${js(g.key)},this.open)"><summary><span class="c-badge" style="background:var(--${cssId(g.course)})">${esc(g.course)}</span><div class="group-copy"><span class="group-title">${esc(g.label)}</span>${metaParts.length?`<span class="group-meta">${esc(metaParts.join(' · '))}</span>`:''}</div>${quickBtns}<span class="group-count">${esc(countText)}</span></summary><div class="group-files">${files}</div></details>`;
+  }).join('');
+  if(list.length>SEARCH_LIMIT)h+=`<button type="button" style="margin-top:8px" onclick="SEARCH_LIMIT+=60;render()">${esc(t('search_load_more',{count:list.length-SEARCH_LIMIT}))}</button>`;
+  return h;
+}
+
+function toIdList(val){
+  if(!val||typeof val==='string')return [];
+  if(Array.isArray(val))return val;
+  if(typeof val[Symbol.iterator]==='function')return [...val];
+  return [];
+}
+function runHomeSearch(query,opts){
+  const searchApi=window.TeachingHubSearch;
+  if(!searchApi)return {totalGroups:0,totalHits:0,groups:[],emptyCourseSelection:false};
+  const docs=(opts&&opts.docs)||((SEARCH_DATA&&Array.isArray(SEARCH_DATA.documents))?SEARCH_DATA.documents:(D?.materials||[]));
+  const topicNames=(opts&&opts.topicNames)||(D?.topic_names||{});
+  const courses=(opts&&opts.courses)||COURSES;
+  const f=(opts&&opts.filters)||F;
+  const prepared=(opts&&opts.prepared)||SEARCH_PREPARED||searchApi.prepare(docs,topicNames);
+  if(!opts)SEARCH_PREPARED=prepared;
+  const parsed=searchApi.parseQuery(query,{courses});
+  const courseIds=toIdList(f.courses);
+  if(!courseIds.length&&!parsed.courses.length){
+    return {totalGroups:0,totalHits:0,groups:[],parsed,emptyCourseSelection:true};
+  }
+  const kinds=toIdList(f.kinds);
+  const res=searchApi.search(
+    prepared,
+    query,
+    {courses:courseIds,kinds,audience:f.aud||'',includeSource:Boolean(f.src),includeArchive:Boolean(f.arch)},
+    {courses}
+  );
+  return {...res,emptyCourseSelection:false};
+}
+
+function renderSearch(){
+  const res=runHomeSearch(cur_q());
+  SEARCH_GROUPS=res.groups||[];
+  results=SEARCH_GROUPS;
+  const warnBanner=SEARCH_INDEX_ERROR?`<div class="hint" style="color:var(--warn-tx)">${esc(t('search_meta_fallback'))}</div>`:'';
+  if(res.emptyCourseSelection)return warnBanner+`<div class="empty">${esc(t('select_course'))}</div>`;
+  if(!results.length)return warnBanner+`<div class="empty">${esc(t('search_empty'))}</div>`;
+  return warnBanner+`<div class="hint">${esc(t('search_summary',{groups:res.totalGroups,hits:res.totalHits}))}</div>`+renderSearchGroups(results);
+}
+
+/* ---- Recent Releases (14/30/90d + custom days/range + fuzzy multi-label category) ---- */
+function recentCatDefs(){
+  return [
+    ['',t('recent_cat_all')],
+    ['ws','WS'],
+    ['hw','HW'],
+    ['slides','Slides'],
+    ['quiz','Quiz'],
+    ['exam','Exam'],
+    ['review',t('recent_cat_review')],
+    ['other',t('recent_cat_other')]
+  ];
+}
+function fuzzyDocCategories(m){
+  const cats=new Set();
+  const hay=[m.kind,m.name,m.title,m.rel,m.booklet&&m.booklet.label].filter(Boolean).join(' ').toLowerCase();
+  if(m.kind==='ws'||/(?:^|[^a-z])ws(?:[^a-z]|$)|worksheet|学案|练习单|practice/.test(hay))cats.add('ws');
+  if(m.kind==='hw'||/(?:^|[^a-z])hw(?:[^a-z]|$)|homework|作业|holiday|假期|assignment/.test(hay))cats.add('hw');
+  if(m.kind==='slides'||/slide|deck|课件|ppt/.test(hay))cats.add('slides');
+  if(m.kind==='quiz'||/quiz|小测|测验|checkpoint|diagnostic/.test(hay))cats.add('quiz');
+  if(m.kind==='exam'||/exam|midterm|final|mock|期中|期末|模拟|考试/.test(hay))cats.add('exam');
+  if(/review|复习|revision|bridge|synth|repair|clinic|prep|合册|booklet/.test(hay))cats.add('review');
+  if(!['ws','hw','slides','quiz','exam'].includes(m.kind)||/packet|notes|讲义|笔记|solution|answer.?key|rubric|policy|pacing|holiday|假期/.test(hay)||cats.size===0)cats.add('other');
+  return cats;
+}
+function resolveRecentRange(options,todayIsoStr){
+  const td=todayIsoStr||todayISO();
+  const opt=options||{mode:'days',days:RECENT_DEFAULT_DAYS};
+  if(opt.mode==='range'){
+    const start=String(opt.start||'').trim(), end=String(opt.end||'').trim();
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end))return {error:t('recent_err_date')};
+    if(start>end)return {error:t('recent_err_order')};
+    const diff=calendarDaysBetween(start,td);
+    const fetchDays=Math.max(1,Math.min(3650,Math.max(diff+2,1)));
+    return {mode:'range',start,end,fetchDays,error:''};
+  }
+  const n=Number(opt.days);
+  if(!Number.isInteger(n)||n<1||n>3650)return {error:t('recent_err_days')};
+  const start=calendarCivilDate(td,-(n-1));
+  return {mode:'days',days:n,start,end:td,fetchDays:n,error:''};
+}
+function filterRecentItems(items,range,filters,cat){
+  const f=filters||F;
+  const cSet=new Set(toIdList(f.courses));
+  const kSet=new Set(toIdList(f.kinds));
+  const out=[];
+  for(const item of (items||[])){
+    if(!item)continue;
+    if(!cSet.has(item.course))continue;
+    if(!f.arch&&item.status==='archive')continue;
+    if(!f.src&&(item.ext==='tex'||item.status==='source'))continue;
+    if(!kindOK(item,kSet))continue;
+    if(!audOK(item,f.aud||''))continue;
+    const dt=itemLocalDate(item);
+    if(range&&range.mode==='range'){
+      if(!dt||dt<range.start||dt>range.end)continue;
+    }
+    if(cat&&!fuzzyDocCategories(item).has(cat))continue;
+    out.push({...item,_local_date:dt});
+  }
+  return out;
+}
+function recentQueryKeyFor(range,includeArchive){
+  return `${range.fetchDays}|${includeArchive?'1':'0'}`;
+}
+async function ensureRecentData(force){
+  const range=resolveRecentRange(RECENT_OPTIONS,todayISO());
+  if(range.error)return false;
+  const qk=recentQueryKeyFor(range,Boolean(F.arch));
+  if(!force&&RECENT_DATA&&RECENT_QUERY_KEY===qk)return true;
+  if(!force&&!F.arch&&range.fetchDays===30&&D&&D.recent&&Array.isArray(D.recent.items)){
+    RECENT_DATA=D.recent;
+    RECENT_QUERY_KEY=qk;
+    RECENT_RELOAD_ERROR='';
+    return true;
+  }
+  const seq=++recentReqSeq;
+  RECENT_LOADING=true;
+  RECENT_RELOAD_ERROR='';
+  if(mode==='recent'&&D)render();
+  try{
+    const url=`/api/recent?days=${encodeURIComponent(String(range.fetchDays))}&include_archive=${F.arch?'1':'0'}`;
+    const r=await fetch(url,{cache:'no-store',credentials:'same-origin'});
+    const data=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+    if(seq!==recentReqSeq)return false;
+    if(!r.ok||data.ok===false||!Array.isArray(data.items))throw new Error(data.error||('HTTP '+r.status));
+    RECENT_DATA=data;
+    RECENT_QUERY_KEY=qk;
+    RECENT_LOADING=false;
+    RECENT_RELOAD_ERROR='';
+    if(D)render();
+    return true;
+  }catch(err){
+    if(seq!==recentReqSeq)return false;
+    RECENT_LOADING=false;
+    RECENT_RELOAD_ERROR=t('recent_refresh_fail')+err.message;
+    if(D)render();
+    return false;
+  }
+}
+function setRecentCat(cat){RECENT_CAT=RECENT_CAT===cat&&cat!==''?'':cat;sel=-1;SEARCH_LIMIT=60;render();}
+function recentRangeFields(options){
+  return options.mode==='range'
+    ?`<input id="recent-start" name="start" type="date" value="${esc(options.start)}" required><span>${esc(t('recent_to'))}</span><input id="recent-end" name="end" type="date" value="${esc(options.end)}" required>`
+    :`<input id="recent-days" name="days" type="number" min="1" max="3650" step="1" value="${esc(String(options.days))}" required><span>${esc(t('recent_days_unit'))}</span>`;
+}
+function quickRecentDays(days){
+  RECENT_CUSTOM_OPEN=false;
+  RECENT_OPTIONS={mode:'days',days,start:'',end:'',choice:String(days)};
+  RECENT_DRAFT_OPTIONS=null;
+  sel=-1;SEARCH_LIMIT=60;
+  ensureRecentData(false);
+  render();
+}
+function setRecentPreset(value){
+  if(!['7','14','30','90','custom','range'].includes(value))return;
+  const current=RECENT_DRAFT_OPTIONS||RECENT_OPTIONS;
+  const days=document.getElementById('recent-days')?.value||current.days;
+  const start=document.getElementById('recent-start')?.value||current.start;
+  const end=document.getElementById('recent-end')?.value||current.end;
+  const baseRange=resolveRecentRange({mode:'days',days:Number(current.days)||RECENT_DEFAULT_DAYS},todayISO());
+  RECENT_DRAFT_OPTIONS=value==='range'
+    ?{...current,mode:'range',choice:value,start:start||baseRange.start,end:end||baseRange.end}
+    :{...current,mode:'days',choice:value,days:value==='custom'?days:Number(value),start,end};
+  const el=document.getElementById('recent-range-fields');if(el)el.innerHTML=recentRangeFields(RECENT_DRAFT_OPTIONS);
+  const err=document.getElementById('recent-error');if(err)err.textContent='';
+}
+function resetRecentRange(){
+  RECENT_CUSTOM_OPEN=false;
+  RECENT_OPTIONS={mode:'days',days:RECENT_DEFAULT_DAYS,start:'',end:'',choice:'30'};
+  RECENT_DRAFT_OPTIONS=null;
+  sel=-1;SEARCH_LIMIT=60;
+  ensureRecentData(false);
+  render();
+}
+function applyRecentRange(event){
+  event.preventDefault();
+  const form=new FormData(event.target), draft=RECENT_DRAFT_OPTIONS||RECENT_OPTIONS;
+  const next={choice:draft.choice,mode:draft.mode,days:draft.mode==='days'?Number(form.get('days')??draft.days):draft.days,start:String(form.get('start')||'').trim(),end:String(form.get('end')||'').trim()};
+  const range=resolveRecentRange(next,todayISO());
+  if(range.error){const er=document.getElementById('recent-error');if(er)er.textContent=range.error;return;}
+  next.choice=next.mode==='range'?'range':[14,30,90].includes(Number(next.days))?String(next.days):'custom';
+  RECENT_CUSTOM_OPEN=next.choice==='custom'||next.choice==='range';
+  RECENT_OPTIONS=next;RECENT_DRAFT_OPTIONS=null;sel=-1;SEARCH_LIMIT=60;
+  ensureRecentData(false);
+  render();
+}
+async function reloadRecentView(){
+  const ok=await ensureRecentData(true);
+  if(ok)toast(t('recent_refreshed'));
+}
+function renderRecentCard(item,idx){
+  const gkey=item.group_key||item.rel||item.id;
+  const a=item.audience||'unknown';
+  const cls=a==='student'?'stu':a==='teacher'?'tea':'unk';
+  const lb=a==='student'?t('aud_student'):a==='teacher'?t('aud_teacher'):t('aud_unk_short');
+  const tip=a==='unknown'?(t('aud_unknown_note')+'\n'+item.name):(t('open_direct_tip')+item.name);
+  const quickBtns=`<span class="quick-ed" onclick="event.stopPropagation();event.preventDefault()">`
+    +(item.version?`<span class="k-badge">v${esc(item.version)}</span>`:'')
+    +`<button type="button" class="ed-btn ${cls}" onclick="event.stopPropagation();event.preventDefault();openFile(${js(item.rel)})" title="${esc(tip)}">${esc(lb)}</button></span>`;
+  const hist=Array.isArray(item.history)?item.history:[];
+  const countText=hist.length?t('recent_plus_older',{count:hist.length}):t('recent_latest');
+  const histHtml=hist.length
+    ?`<details class="fold"><summary>${esc(t('recent_older_versions',{count:hist.length}))}</summary>${hist.map(h=>renderSearchFileRow({...h,course:item.course,kind:item.kind,audience:item.audience,status:item.status})).join('')}</details>`
+    :'';
+  const metaParts=[kindLabel(item.kind)];
+  if(Array.isArray(item.units)&&item.units.length)metaParts.push(item.units.map(u=>'U'+u).join('/'));
+  return `<details class="search-group${idx===sel?' sel':''}" data-group-index="${idx}" data-group-key="${esc(gkey)}" data-course="${esc(item.course)}"${SEARCH_OPEN.has(gkey)?' open':''} ontoggle="toggleSearchGroup(${js(gkey)},this.open)"><summary><span class="c-badge" style="background:var(--${cssId(item.course)})">${esc(item.course)}</span><div class="group-copy"><span class="group-title">${esc(item.title||item.name)}</span><span class="group-meta">${esc(metaParts.join(' · '))}</span></div>${quickBtns}<span class="group-count">${esc(countText)}</span></summary><div class="group-files">${renderSearchFileRow(item)}${histHtml}</div></details>`;
+}
+function renderRecent(){
+  const options=RECENT_DRAFT_OPTIONS||RECENT_OPTIONS;
+  const range=resolveRecentRange(RECENT_OPTIONS,todayISO());
+  const preset=options.choice||'30';
+  const isCustom=RECENT_CUSTOM_OPEN||preset==='custom'||preset==='range'||preset==='7';
+  const cats=recentCatDefs();
+  const catCounts={};
+  let baseItems=[], filtered=[], totalGroups=0, totalFiles=0, bodyHtml='';
+
+  if(!range.error){
+    const expectedKey=recentQueryKeyFor(range,Boolean(F.arch));
+    const isStaleWindow=RECENT_LOADING&&RECENT_QUERY_KEY!==expectedKey;
+    const rawItems=isStaleWindow?[]:((RECENT_DATA&&Array.isArray(RECENT_DATA.items)&&RECENT_QUERY_KEY===expectedKey)?RECENT_DATA.items:((!F.arch&&range.fetchDays===30&&D?.recent?.items)||[]));
+    baseItems=filterRecentItems(rawItems,range,F,'');
+    catCounts['']=baseItems.length;
+    for(const [cid] of cats){if(cid)catCounts[cid]=baseItems.filter(it=>fuzzyDocCategories(it).has(cid)).length;}
+    filtered=RECENT_CAT?baseItems.filter(it=>fuzzyDocCategories(it).has(RECENT_CAT)):baseItems;
+    results=filtered.map(it=>({key:it.group_key||it.rel||it.id,item:it}));
+    totalGroups=filtered.length;
+    totalFiles=filtered.reduce((n,it)=>n+1+(Array.isArray(it.history)?it.history.length:0),0);
+    if(isStaleWindow||(RECENT_LOADING&&!filtered.length)){
+      bodyHtml=`<div class="empty" data-recent-loading="1">${esc(t('recent_loading'))}</div>`;
+    }else if(!F.courses.size){
+      bodyHtml=`<div class="empty">${esc(t('select_course'))}</div>`;
+    }else if(!filtered.length){
+      bodyHtml=`<div class="empty">${esc(t('recent_empty'))}</div>`;
+    }else{
+      const byDate=new Map(), wds=weekdaysArr();
+      filtered.slice(0,SEARCH_LIMIT).forEach((item,idx)=>{
+        const dt=item._local_date||t('recent_undated');
+        if(!byDate.has(dt))byDate.set(dt,[]);
+        byDate.get(dt).push({item,idx});
+      });
+      const sortedDates=[...byDate.keys()].sort((a,b)=>/^\d{4}-\d{2}-\d{2}$/.test(a)&&/^\d{4}-\d{2}-\d{2}$/.test(b)?b.localeCompare(a):a.localeCompare(b));
+      bodyHtml=sortedDates.map(dt=>{
+        const bucket=byDate.get(dt);
+        const wd=/^\d{4}-\d{2}-\d{2}$/.test(dt)?' · '+wds[calendarWeekday(dt)]:'';
+        const fcnt=bucket.reduce((n,x)=>n+1+(Array.isArray(x.item.history)?x.item.history.length:0),0);
+        return `<section class="date-bucket" data-date-bucket="${esc(dt)}"><div class="date-bucket-head"><span class="db-dot"></span><span>${esc(dt)}${esc(wd)}</span><span class="db-sub">${esc(t('recent_bucket_summary',{groups:bucket.length,files:fcnt}))}</span><span class="db-line"></span></div>${bucket.map(({item,idx})=>renderRecentCard(item,idx)).join('')}</section>`;
+      }).join('');
+      if(filtered.length>SEARCH_LIMIT)bodyHtml+=`<button type="button" onclick="SEARCH_LIMIT+=60;render()">${esc(t('search_load_more',{count:filtered.length-SEARCH_LIMIT}))}</button>`;
+    }
+  }else{
+    results=[];
+    bodyHtml=`<div class="empty">${esc(range.error)}</div>`;
+  }
+
+  const catBar=cats.map(([cid,label])=>{
+    const cnt=catCounts[cid]??0;
+    return `<button type="button" class="cat-pill${RECENT_CAT===cid?' on':''}" data-recent-cat="${esc(cid)}" onclick="setRecentCat(${js(cid)})"><span>${esc(label)}</span><span class="ccnt">${cnt}</span></button>`;
+  }).join('');
+
+  return `<form class="recent-bar" onsubmit="applyRecentRange(event)">
+    <div class="recent-row">
+      <div class="recent-pills" role="group" aria-label="${esc(t('recent_quick_aria'))}">
+        <button type="button" class="${!isCustom&&preset==='14'?'on':''}" data-recent-days="14" onclick="quickRecentDays(14)">${esc(t('recent_days_14'))}</button>
+        <button type="button" class="${!isCustom&&preset==='30'?'on':''}" data-recent-days="30" onclick="quickRecentDays(30)">${esc(t('recent_days_30'))}</button>
+        <button type="button" class="${!isCustom&&preset==='90'?'on':''}" data-recent-days="90" onclick="quickRecentDays(90)">${esc(t('recent_days_90'))}</button>
+        <button type="button" class="${isCustom?'on':''}" data-recent-custom="1" onclick="RECENT_CUSTOM_OPEN=!RECENT_CUSTOM_OPEN;if(RECENT_CUSTOM_OPEN){if(!['custom','range'].includes(RECENT_OPTIONS.choice))setRecentPreset('range');}else{RECENT_DRAFT_OPTIONS=null;}render()">${esc(t('recent_custom'))}</button>
+      </div>
+      <select id="recent-preset" class="${isCustom?'':'sr-only-select'}" onchange="setRecentPreset(this.value)" aria-label="${esc(t('recent_preset_aria'))}">
+        ${[['7',t('recent_preset_7')],['14',t('recent_preset_14')],['30',t('recent_preset_30')],['90',t('recent_preset_90')],['custom',t('recent_preset_custom')],['range',t('recent_preset_range')]].map(([v,l])=>`<option value="${v}"${preset===v?' selected':''}>${esc(l)}</option>`).join('')}
+      </select>
+      <div class="recent-custom"${isCustom?'':' hidden'}>
+        <span id="recent-range-fields" style="display:inline-flex;align-items:center;gap:5px">${recentRangeFields(options)}</span>
+        <button type="submit" class="primary">${esc(t('recent_apply'))}</button>
+        <button type="button" onclick="resetRecentRange()">${esc(t('recent_reset_30'))}</button>
+      </div>
+      <div class="recent-right">
+        <span class="count">${range.error?'':esc(t('recent_summary',{start:range.start,end:range.end,groups:totalGroups,files:totalFiles}))}</span>
+        <button type="button" onclick="reloadRecentView()" title="${esc(t('recent_refresh'))}">${ICONS.refresh}</button>
+      </div>
+    </div>
+    <div class="recent-cats" role="group" aria-label="${esc(t('recent_cat_aria'))}">
+      <span class="cat-label">${esc(t('recent_cat_label'))}</span>${catBar}
+    </div>
+    <span class="recent-error" id="recent-error" role="alert"></span>
+    <span class="recent-error" id="recent-reload-error" role="alert">${esc(RECENT_RELOAD_ERROR)}</span>
+  </form>${bodyHtml}`;
+}
+
+/* ---- WS / HW & Course Booklets (Dynamic courses & kinds, conservative audience) ---- */
+function buildBookletSections(materials,courses,filters,kindOrder){
+  const f=filters||F;
+  const cSet=new Set(toIdList(f.courses));
+  const kSet=new Set(toIdList(f.kinds));
+  const kOrder=Array.isArray(kindOrder)&&kindOrder.length?kindOrder:(D?.kind_order||[]);
+  const sections=[];
+  for(const cObj of (courses||[])){
+    const cid=typeof cObj==='string'?cObj:cObj.id;
+    if(!cSet.has(cid))continue;
+    const bs=(materials||[]).filter(m=>m&&m.booklet&&m.booklet.label&&m.course===cid&&(f.arch||m.status!=='archive')&&(f.src||(m.ext!=='tex'&&m.status!=='source'))&&kindOK(m,kSet)&&audOK(m,f.aud||''));
+    if(!bs.length)continue;
+    const groups=new Map();
+    for(const m of bs){
+      const label=String(m.booklet.label);
+      const kd=m.kind||'other';
+      const gk=String(m.booklet.group_key||`${label.toLowerCase()}\0${kd}`);
+      if(!groups.has(gk))groups.set(gk,{label,kind:kd,student:[],teacher:[],unknown:[]});
+      const bucket=groups.get(gk);
+      const aud=m.audience||'unknown';
+      if(aud==='student')bucket.student.push(m);
+      else if(aud==='teacher')bucket.teacher.push(m);
+      else bucket.unknown.push(m);
+    }
+    const sortVers=arr=>[...arr].sort((a,b)=>compareVersionDesc(a.version,b.version)||(b.mtime||0)-(a.mtime||0)||String(a.rel||'').localeCompare(String(b.rel||'')));
+    const rows=[], older=[];
+    const ordered=[...groups.values()].sort((a,b)=>{
+      const cmpLbl=a.label.localeCompare(b.label);
+      if(cmpLbl!==0)return cmpLbl;
+      const ia=kOrder.indexOf(a.kind), ib=kOrder.indexOf(b.kind);
+      return (ia<0?999:ia)-(ib<0?999:ib)||a.kind.localeCompare(b.kind);
+    });
+    for(const g of ordered){
+      const pickBucket=arr=>{
+        const sorted=sortVers(arr);
+        const current=sorted.filter(m=>m.status!=='archive');
+        const archived=sorted.filter(m=>m.status==='archive');
+        if(current.length){
+          const primary=current[0];
+          const rest=[...current.slice(1),...archived];
+          rest.forEach(m=>older.push({label:g.label,kind:g.kind,doc:m}));
+          return {doc:primary,olderCount:rest.length};
+        }
+        archived.forEach(m=>older.push({label:g.label,kind:g.kind,doc:m}));
+        return null;
+      };
+      const stu=pickBucket(g.student);
+      const tea=pickBucket(g.teacher);
+      const unk=pickBucket(g.unknown);
+      if(stu||tea||unk){
+        rows.push({label:g.label,kind:g.kind,student:stu,teacher:tea,unknown:unk});
+      }
+    }
+    sections.push({courseId:cid,courseName:(typeof cObj==='object'&&cObj.name)||CN[cid]||cid,rows,older});
+  }
+  return sections;
+}
+function renderBookEntry(entry,showUnknownTag){
+  if(!entry||!entry.doc)return '';
+  const m=entry.doc;
+  const meta=[m.version?'v'+m.version:'',formatFileSize(m.size),itemLocalDate(m),entry.olderCount?t('recent_plus_older',{count:entry.olderCount}):''].filter(Boolean).join(' · ');
+  const unkPill=showUnknownTag?` ${audPillHtml('unknown',true)}`:'';
+  return `<div class="bk" data-audience="${esc(m.audience||'unknown')}" onclick="openFile(${js(m.rel)})" title="${esc(m.rel)}"><div class="bn">${esc(m.name)}${unkPill}</div><div class="bm"><span>${esc(meta)}</span></div></div>`;
+}
+function renderBook(){
+  if(!F.courses.size)return `<div class="empty">${esc(t('select_course'))}</div>`;
+  const sections=buildBookletSections(D?.materials||[],COURSES,F,D?.kind_order||[]);
+  if(!sections.length)return `<div class="empty">${esc(t('book_empty'))}</div>`;
+  return sections.map(sec=>{
+    let gridHtml='';
+    if(sec.rows.length){
+      gridHtml=`<div class="grid-scroll"><div class="bkgrid"><div class="gh">${esc(t('book_col_name'))}</div><div class="gh">${esc(t('book_col_kind'))}</div><div class="gh">${esc(t('book_col_student'))}</div><div class="gh">${esc(t('book_col_teacher'))}</div>`;
+      sec.rows.forEach((r,i)=>{
+        const last=i===sec.rows.length-1?' last':'';
+        const first=i===0||sec.rows[i-1].label!==r.label;
+        const stuCell=r.student?renderBookEntry(r.student,false):'<span class="nada">—</span>';
+        const rhsParts=[renderBookEntry(r.teacher,false),renderBookEntry(r.unknown,true)].filter(Boolean);
+        const rhsCell=rhsParts.length?rhsParts.join(''):'<span class="nada">—</span>';
+        gridHtml+=`<div class="sc${last}">${first?esc(r.label):''}</div><div class="kd${last}">${esc(kindLabel(r.kind))}</div><div class="bk-col-stu${last}">${stuCell}</div><div class="bk-col-tea${last}">${rhsCell}</div>`;
+      });
+      gridHtml+='</div></div>';
+    }else{
+      gridHtml=`<div class="empty">${esc(t('book_no_current'))}</div>`;
+    }
+    const olderHtml=sec.older.length
+      ?`<details class="fold"${sec.rows.length?'':' open'}><summary>${esc(t('book_older_fold',{count:sec.older.length}))}</summary><div class="group-files" style="margin-top:6px;border-radius:8px;border:1px solid var(--line)">${sec.older.map(o=>renderSearchFileRow(o.doc)).join('')}</div></details>`
+      :'';
+    const sub=t('book_current_cnt',{count:sec.rows.length})+(sec.older.length?t('book_folded_cnt',{count:sec.older.length}):'');
+    return `<div class="wk" data-booklet-course="${esc(sec.courseId)}"><div class="bkhead"><span class="dot" style="background:var(--${cssId(sec.courseId)})"></span><span class="n">${esc(sec.courseName)}</span><span class="r">${esc(sub)}</span></div>${gridHtml}${olderHtml}</div>`;
+  }).join('');
+}
+
+/* ---- Library & Pacing ---- */
+function filteredMaterials(){
+  return (D?.materials||[]).filter(m=>F.courses.has(m.course)&&(F.arch||m.status!=='archive')&&(F.src||(m.ext!=='tex'&&m.status!=='source'))&&kindOK(m,F.kinds)&&audOK(m,F.aud));
+}
+function quickKind(kind){F.kinds=kind?new Set([kind]):new Set();openMenu='';filtersOpen=false;setView('library');}
+function materialTable(rows){
+  if(!rows.length)return `<div class="empty">${esc(t('lib_empty'))}</div>`;
+  let h='<table class="res">';
+  rows.slice(0,SEARCH_LIMIT).forEach(m=>{
+    const tn=(D?.topic_names&&D.topic_names[m.course])||{};
+    const sub=(m.topics||[]).map(tp=>tp+(tn[tp]?' '+tn[tp]:'')).join(' · ');
+    h+=`<tr><td><span class="c-badge" style="background:var(--${cssId(m.course)})">${esc(m.course)}</span></td><td><span class="k-badge">${esc(kindLabel(m.kind))}</span> ${audPillHtml(m.audience,true)}</td><td style="width:100%"><span class="nm2" onclick="openFile(${js(m.rel)})"><span>${esc(m.name)}</span></span>${sub?`<span class="group-meta">${esc(sub)}</span>`:''}<span class="path">${esc(m.rel)}</span></td><td><div style="display:flex;gap:5px;justify-content:flex-end"><button type="button" class="soft" onclick="openFile(${js(m.rel)})">${esc(t('open_btn'))}</button></div></td></tr>`;
+  });
+  h+='</table>';
+  if(rows.length>SEARCH_LIMIT)h+=`<button type="button" style="margin-top:8px" onclick="SEARCH_LIMIT+=60;render()">${esc(t('search_load_more',{count:rows.length-SEARCH_LIMIT}))}</button>`;
+  return h;
+}
+function renderLibrary(){
+  if(!F.courses.size)return `<div class="empty">${esc(t('select_course'))}</div>`;
+  const all=filteredMaterials().sort((a,b)=>(b.mtime||0)-(a.mtime||0)||String(a.rel||'').localeCompare(String(b.rel||'')));
+  const kinds=D?.kind_order||[];
+  const kindBtns=[['',t('lib_all')],...kinds.map(k=>[k,kindLabel(k)])].map(([k,lb])=>
+    `<button type="button" class="${(k===''?F.kinds.size===0:F.kinds.size===1&&F.kinds.has(k))?'on':''}" onclick="quickKind(${js(k)})">${esc(lb)}</button>`
+  ).join('');
+  let h=`<div class="lib-bar"><div class="quickkinds">${kindBtns}</div></div>`;
+  const pacing=COURSES.map(c=>all.find(m=>m.course===c.id&&m.kind==='pacing')).filter(Boolean);
+  if(pacing.length){
+    h+=`<div class="pacing-cards">${pacing.map(m=>`<div class="pcard" style="--c-fg:var(--${cssId(m.course)})"><div class="pcard-top"><span class="pcard-course"><span class="dot" style="background:var(--${cssId(m.course)})"></span>${esc(CN[m.course]||m.course)}</span></div><div class="pcard-name" onclick="openFile(${js(m.rel)})">${esc(m.name).replace(/_/g,'_<wbr>')}</div><div class="pcard-acts"><button type="button" class="soft" onclick="openFile(${js(m.rel)})">${esc(t('open_btn'))}</button></div></div>`).join('')}</div>`;
+  }
+  h+=`<section class="libsection"><div class="libhead"><h2>${esc(t('lib_all_section'))}</h2><span>${esc(t('lib_files_cnt',{count:all.length}))}</span></div>${materialTable(all)}</section>`;
+  return h;
+}
+
 /* ---- Top Navigation & Right Controls ---- */
 function renderPrimaryNav(){
   const items=[
@@ -1381,7 +1942,7 @@ function renderPrimaryNav(){
     ['book', t('nav_book')],
     ['ops', t('nav_ops')]
   ];
-  return items.map(([k,lb])=>`<button type="button" class="${view===k?'on':''}" aria-pressed="${view===k}" onclick="setView('${k}')"><span>${esc(lb)}</span></button>`).join('');
+  return items.map(([k,lb])=>`<button type="button" class="${mode!=='search'&&view===k?'on':''}" aria-pressed="${mode!=='search'&&view===k}" onclick="setView('${k}')"><span>${esc(lb)}</span></button>`).join('');
 }
 function statusMeta(st){
   const map={
@@ -1399,11 +1960,31 @@ function statusTooltip(st){
   const gen=D&&D.generated?` · ${t('indexed_at')} ${D.generated.replace('T',' ')}`:'';
   return (D?`${slabel} · ${cnt}${gen}`:slabel)+'\n'+t('status_tip_suffix');
 }
-function activeFilterCount(){return Math.max(0,COURSES.length-F.courses.size)+F.kinds.size+(F.aud?1:0);}
+function activeFilterCount(){
+  return Math.max(0,COURSES.length-F.courses.size)+F.kinds.size+(F.aud?1:0)+(F.arch?1:0)+(F.src?1:0);
+}
 function renderBar(){
   const [scolor]=statusMeta(statusState);
   const statusTip=statusTooltip(statusState);
+  const fcnt=activeFilterCount(), showFilter=mode!=='cal'&&mode!=='ops';
   let h='';
+  if(showFilter){
+    const kinds=D?.kind_order||[];
+    h+=`<div class="pop-anchor"><button id="filter-trigger" type="button" class="${openMenu==='filter'||fcnt?'soft':''}" onclick="toggleMenu('filter',event)">${ICONS.filter}<span>${esc(t('filter_btn'))}${fcnt?' · '+fcnt:''}</span></button>`;
+    if(openMenu==='filter'){
+      h+=`<div class="popover filter-popover" onclick="event.stopPropagation()">
+        <div class="pop-head"><span>${esc(t('filter_title'))}</span><button type="button" class="ghost" style="padding:2px 6px;font-size:11.5px" onclick="resetFilters()">${esc(t('filter_reset'))}</button></div>
+        <div class="filterrow"><b>${esc(t('filter_type_label'))}</b>${kinds.map(k=>`<button type="button" class="${F.kinds.has(k)?'on':''}" data-filter-kind="${esc(k)}" onclick="tg('k',${js(k)})">${esc(kindLabel(k))}</button>`).join('')}</div>
+        <div class="filterrow"><b>${esc(t('filter_ver_label'))}</b>
+          <button type="button" class="${F.aud==='student'?'on':''}" data-filter-aud="student" onclick="tg('a','student')">${esc(t('aud_student'))}</button>
+          <button type="button" class="${F.aud==='teacher'?'on':''}" data-filter-aud="teacher" onclick="tg('a','teacher')">${esc(t('aud_teacher'))}</button>
+          <button type="button" class="${F.aud==='unknown'?'on':''}" data-filter-aud="unknown" onclick="tg('a','unknown')">${esc(t('aud_unknown'))}</button>
+          <button type="button" class="${F.arch?'on':''}" data-filter-arch="1" onclick="tg('x')">${esc(t('filter_archive'))}</button>
+          <button type="button" class="${F.src?'on':''}" data-filter-src="1" onclick="tg('s')">${esc(t('filter_source'))}</button>
+        </div></div>`;
+    }
+    h+='</div>';
+  }
   h+=`<div class="course-seg" role="group" aria-label="${esc(t('course_filter_aria'))}">${COURSES.map(c=>`<button type="button" class="${F.courses.has(c.id)?'on':''}" onclick="tg('c',${js(c.id)})"><span class="cd" style="background:var(--${cssId(c.id)})"></span>${esc(c.id)}</button>`).join('')}</div>`;
   h+=`<div class="pop-anchor"><button type="button" class="fb-trigger" onclick="openClassicView('operations')" title="${esc(t('fb_btn_title'))}"><span>${esc(t('feedback'))}</span></button></div>`;
   h+=`<button id="status" type="button" onclick="checkStale(true)" title="${esc(statusTip)}"><span class="sdot${statusState==='checking'||statusState==='building'?' busy':''}" style="background:${scolor}"></span></button>`;
@@ -1414,7 +1995,7 @@ function renderBar(){
     const themeLabel=themePref==='dark'?t('theme_dark'):themePref==='light'?t('theme_light'):t('theme_auto');
     h+=`<div class="popover" onclick="event.stopPropagation()">
       <button type="button" class="pop-item" onclick="openMenu='';cur=todayISO();setView('day')"><span>${esc(t('today_lessons'))}</span><span class="pi-r">${D?teachingRowsOn(todayISO()).length+' '+esc(t('lessons_unit')):''}</span></button>
-      <button type="button" class="pop-item" onclick="openMenu='';openClassicView('search')"><span>${esc(t('library_pacing'))}</span></button>
+      <button type="button" class="pop-item" onclick="openMenu='';setView('library')"><span>${esc(t('library_pacing'))}</span></button>
       <button type="button" class="pop-item" onclick="openMenu='';location.href='/projection'"><span>${esc(t('projection_page'))}</span></button>
       <button type="button" class="pop-item" onclick="openMenu='';location.href='/classic'"><span>${esc(t('classic_link'))}</span></button>
       <div class="pop-sep"></div>
@@ -1426,7 +2007,18 @@ function renderBar(){
 function renderActiveFilterStrip(){
   const tags=[];
   if(COURSES.length&&F.courses.size<COURSES.length)tags.push(t('filter_course')+([...F.courses].join('/')||t('filter_none')));
-  return tags.length?`<div class="active-filter-strip"><span>${esc(t('filter_prefix')+tags.join(' · '))}</span><button type="button" onclick="F=DEFAULT_F();render()">${esc(t('filter_clear'))}</button></div>`:'';
+  if(F.kinds.size)tags.push(t('filter_kind')+[...F.kinds].map(kindLabel).join('/'));
+  if(F.aud)tags.push(F.aud==='student'?t('aud_student'):F.aud==='teacher'?t('aud_teacher'):t('aud_unknown'));
+  if(F.arch)tags.push(t('filter_archive'));
+  if(F.src)tags.push(t('filter_source'));
+  return tags.length?`<div class="active-filter-strip"><span>${esc(t('filter_prefix')+tags.join(' · '))}</span><button type="button" onclick="resetFilters()">${esc(t('filter_clear'))}</button></div>`:'';
+}
+function resetFilters(){
+  const archChanged=F.arch!==false;
+  F=DEFAULT_F();
+  SEARCH_LIMIT=60;
+  if(archChanged&&view==='recent')ensureRecentData(false);
+  render();
 }
 
 let navigationResizeObserver=null, observedCalendarNav=null;
@@ -1446,30 +2038,35 @@ function initializeNavigationGeometry(){
 }
 function setView(next){
   hideHoverCard();teacherTookOverPosition();openMenu='';filtersOpen=false;
-  if(next==='recent'){openClassicView('recent');return;}
-  if(next==='book'){openClassicView('recent');return;}
   if(next==='ops'){openClassicView('operations');return;}
-  view=next==='day'?'day':'cal';
-  mode=view;
+  view=['cal','day','recent','book','library'].includes(next)?next:'cal';
   if($('#q'))$('#q').value='';
   $('#q-clear')?.classList.remove('show');
+  sel=view==='recent'?-1:0;
+  SEARCH_LIMIT=60;
+  if(view==='recent')ensureRecentData(false);
   render();
   if(view==='cal'){calFocus=calendarFocusDate();if(!locateCalendar(true))scrollTo(0,0);}
   else scrollTo(0,0);
 }
-function clearSearch(){if($('#q'))$('#q').value='';$('#q-clear')?.classList.remove('show');render();$('#q')?.focus({preventScroll:true});}
+function clearSearch(){if($('#q'))$('#q').value='';$('#q-clear')?.classList.remove('show');sel=view==='recent'?-1:0;SEARCH_LIMIT=60;render();$('#q')?.focus({preventScroll:true});}
 function tg(kind,v){
   if(kind==='c')F.courses.has(v)?F.courses.delete(v):F.courses.add(v);
+  else if(kind==='k')F.kinds.has(v)?F.kinds.delete(v):F.kinds.add(v);
+  else if(kind==='a')F.aud=F.aud===v?'':v;
+  else if(kind==='x'){F.arch=!F.arch;if(view==='recent')ensureRecentData(false);}
+  else if(kind==='s')F.src=!F.src;
+  SEARCH_LIMIT=60;
   render();
 }
 function render(){
   if(!D)return;hideHoverCard();
-  mode=view;
+  mode=cur_q().trim()?'search':view;
   $('#q-clear')?.classList.toggle('show',Boolean(cur_q()));
   $('#hub-primary-nav').innerHTML=renderPrimaryNav();
   $('#bar').innerHTML=renderBar();
   $('#active-filters').innerHTML=renderActiveFilterStrip();
-  $('#view').innerHTML=view==='day'?renderDay():renderCal();
+  $('#view').innerHTML=mode==='search'?renderSearch():mode==='recent'?renderRecent():mode==='book'?renderBook():mode==='library'?renderLibrary():mode==='day'?renderDay():renderCal();
   observeNavigationGeometry();
 }
 
@@ -1507,7 +2104,7 @@ function checkStale(force){
     $('#stale').innerHTML=`<div class="stale"><b>${esc(t('stale_title'))}</b><span>${esc(t('stale_desc'))}</span><div class="stale-actions"><button type="button" onclick="$('#rebuild').click()">${esc(t('rebuild'))}</button><button type="button" onclick="$('#stale').innerHTML=''">${esc(t('dismiss'))}</button></div></div>`;
   }).catch(()=>{staleBusy=false;setStatus('error');});
 }
-function applyRawIndex(raw){
+function applyRawIndex(raw,searchData){
   injectCourseVars(raw);
   const hadData=Boolean(D);
   const d=window.TeachingHubAdapter.toLegacyIndex(raw);
@@ -1519,7 +2116,40 @@ function applyRawIndex(raw){
   (d.materials||[]).forEach(m=>{MB[m.id]=m;});
   (d.schedule||[]).forEach(x=>{SB[x.id]=x;if(x.swap&&!SWAP[x.date])SWAP[x.date]=x.swap;});
   invalidateDataCaches();
+  invalidateSearchAndRecentCaches();
+  if(searchData!==undefined){
+    SEARCH_DATA=searchData;
+    SEARCH_INDEX_ERROR='';
+  }
+  if(!F.arch&&d.recent&&Array.isArray(d.recent.items)){
+    RECENT_DATA=d.recent;
+    RECENT_QUERY_KEY='30|0';
+  }
   PROJ=d.preview_projections||{};
+}
+async function loadIndexAndSearchPair(retries=1){
+  const r=await fetch('/api/index',{cache:'no-store',credentials:'same-origin'});
+  const raw=await r.json().catch(()=>({ok:false,error:'HTTP '+r.status}));
+  if(!r.ok||raw.ok===false)throw new Error(raw.error||('HTTP '+r.status));
+  let searchData=null;
+  SEARCH_INDEX_ERROR='';
+  if(raw.index_sha256){
+    try{
+      const sr=await fetch('/api/search-index?index_sha256='+encodeURIComponent(raw.index_sha256),{cache:'no-store',credentials:'same-origin'});
+      if(sr.status===409&&retries>0){
+        return loadIndexAndSearchPair(retries-1);
+      }
+      const sdata=await sr.json().catch(()=>({ok:false,error:'HTTP '+sr.status}));
+      if(sr.ok&&sdata&&Array.isArray(sdata.documents)){
+        searchData=sdata;
+      }else{
+        SEARCH_INDEX_ERROR=sdata.error||('HTTP '+sr.status);
+      }
+    }catch(err){
+      SEARCH_INDEX_ERROR=String(err&&err.message||err);
+    }
+  }
+  return {raw,searchData};
 }
 async function apiPost(url,payload){
   const r=await fetch(url,{
@@ -1550,18 +2180,28 @@ async function triggerRebuild(){
   rebuildBusy=true;setStatus('building');
   try{
     await apiPost('/api/rebuild',{});
-    const r=await fetch('/api/index',{cache:'no-store'});
-    if(r.ok){
-      const raw=await r.json();
-      applyRawIndex(raw);
-    }
-    await loadOperations();
+    const [{raw,searchData}]=await Promise.all([
+      loadIndexAndSearchPair(),
+      loadOperations()
+    ]);
+    applyRawIndex(raw,searchData);
+    if(view==='recent')await ensureRecentData(true);
     rebuildBusy=false;staleAt=Date.now();setStatus('fresh');$('#stale').innerHTML='';
     render();
     toast(t('rebuild_done'));
   }catch(err){
     rebuildBusy=false;setStatus('error');toast(t('rebuild_fail')+'：'+err.message);
   }
+}
+
+function parseHomeInitialParams(searchStr){
+  const raw=typeof searchStr==='string'?searchStr:(typeof location!=='undefined'&&location&&typeof location.search==='string'?location.search:'');
+  if(!raw||raw==='?')return {view:'cal',query:''};
+  const params=new URLSearchParams(raw);
+  const v=(params.get('view')||'').trim().toLowerCase();
+  const q=(params.get('q')||'').trim();
+  const map={cal:'cal',calendar:'cal',day:'day',recent:'recent',book:'book',booklets:'book',library:'library',materials:'library'};
+  return {view:map[v]||'cal',query:q};
 }
 
 window.TeachingHubHome={
@@ -1575,25 +2215,38 @@ window.TeachingHubHome={
   renderStickyPrepBar,
   renderDay,
   renderCal,
-  applyRawIndex
+  applyRawIndex,
+  parseHomeInitialParams,
+  runHomeSearch,
+  resolveRecentRange,
+  filterRecentItems,
+  fuzzyDocCategories,
+  buildBookletSections,
+  renderSearch,
+  renderRecent,
+  renderBook,
+  renderLibrary,
+  audOK
 };
 
 (async function startup(){
   initializeNavigationGeometry();
   let preferredLocale='';
   try{preferredLocale=localStorage.getItem('th-locale')||'';}catch(_){}
+  const initRoute=parseHomeInitialParams();
+  view=initRoute.view;
+  if(initRoute.query&&$('#q'))$('#q').value=initRoute.query;
   try{
-    const [r]=await Promise.all([
-      fetch('/api/index',{cache:'no-store'}),
+    const [{raw,searchData}]=await Promise.all([
+      loadIndexAndSearchPair(),
       loadOperations()
     ]);
-    const raw=await r.json();
-    if(!r.ok||raw.ok===false)throw new Error(raw.error||('HTTP '+r.status));
     const initLang=preferredLocale||(raw.locale==='en'?'en':'zh-CN');
     await loadUiLocale(initLang);
-    applyRawIndex(raw);
-    cur=todayISO();calFocus=calendarFocusDate();render();
-    requestAnimationFrame(()=>locateCalendar(true));
+    applyRawIndex(raw,searchData);
+    cur=todayISO();calFocus=calendarFocusDate();sel=view==='recent'?-1:0;render();
+    if(view==='recent')ensureRecentData(false);
+    if(mode==='cal')requestAnimationFrame(()=>locateCalendar(true));
     checkStale(true);
   }catch(e){
     await loadUiLocale(preferredLocale||'zh-CN');
@@ -1603,15 +2256,33 @@ window.TeachingHubHome={
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&D)checkStale();});
 window.addEventListener('focus',()=>{if(D)checkStale();});
+let searchDebounce=null;
+$('#q')?.addEventListener('input',e=>{
+  if(e.isComposing)return;
+  clearTimeout(searchDebounce);
+  searchDebounce=setTimeout(()=>{sel=0;SEARCH_LIMIT=60;render();scrollTo(0,0);},160);
+});
+$('#q')?.addEventListener('compositionend',()=>{
+  clearTimeout(searchDebounce);
+  sel=0;SEARCH_LIMIT=60;render();scrollTo(0,0);
+});
 $('#q')?.addEventListener('keydown',e=>{
-  if(e.key==='Enter'){e.preventDefault();const qv=cur_q().trim();openClassicView('search',qv?{q:qv}:null);}
+  if(e.key==='Enter'&&!e.isComposing){
+    e.preventDefault();
+    clearTimeout(searchDebounce);
+    sel=0;SEARCH_LIMIT=60;render();scrollTo(0,0);
+  }
 });
 function isEditableTarget(e){const el=e.target;return !!el&&(el.matches?.('input,textarea,select')||el.isContentEditable);}
 document.addEventListener('keydown',e=>{
   if((e.metaKey||e.ctrlKey)&&e.shiftKey&&e.key.toLowerCase()==='r'){e.preventDefault();triggerRebuild();return;}
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#q')?.focus({preventScroll:true});$('#q')?.select();return;}
   if(e.key==='/'&&!isEditableTarget(e)&&document.activeElement!==$('#q')){e.preventDefault();$('#q')?.focus({preventScroll:true});$('#q')?.select();return;}
-  if(e.key==='Escape'){hideHoverCard();if(openMenu){openMenu='';filtersOpen=false;renderBarOnly();return;}if(cur_q()){clearSearch();}}
+  if(e.key==='Escape'){hideHoverCard();if(openMenu){openMenu='';filtersOpen=false;renderBarOnly();return;}if(cur_q()){clearSearch();}return;}
+  if(!['search','recent'].includes(mode)||!results.length||isEditableTarget(e)||e.target.closest?.('button,a,summary'))return;
+  if(e.key==='ArrowDown'){e.preventDefault();sel=Math.min(results.length-1,sel+1);SEARCH_LIMIT=Math.max(SEARCH_LIMIT,sel+1);render();document.querySelector('.search-group.sel')?.scrollIntoView?.({block:'nearest'});}
+  if(e.key==='ArrowUp'){e.preventDefault();sel=Math.max(0,sel-1);render();document.querySelector('.search-group.sel')?.scrollIntoView?.({block:'nearest'});}
+  if(e.key==='Enter'&&results[sel]){e.preventDefault();const key=results[sel].key;SEARCH_OPEN.has(key)?SEARCH_OPEN.delete(key):SEARCH_OPEN.add(key);SEARCH_LIMIT=Math.max(SEARCH_LIMIT,sel+1);render();document.querySelector('.search-group.sel')?.scrollIntoView?.({block:'nearest'});}
 });
 </script>
 </body>

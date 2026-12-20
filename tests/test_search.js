@@ -1132,6 +1132,7 @@ function loadPortedHomeInVm(searchStr = '') {
   });
   const win = {
     TeachingHubAdapter: Adapter,
+    TeachingHubSearch: Search,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     addEventListener() {},
     scrollY: 0,
@@ -1428,4 +1429,228 @@ test('ported index.html builds slot projection URLs, respects hide_ordinary_week
   });
   assert.ok(emptyHtml.includes('data-prep-state="empty"'));
   assert.ok(emptyHtml.includes('暂无待打印特殊材料'));
+});
+
+test('ported index.html Step 2: search filters, conservative audience, recent range/categories, and booklets isolation', () => {
+  const { win, html } = loadPortedHomeInVm();
+  const home = win.TeachingHubHome;
+  assert.ok(home);
+
+  // Never expose /api/open or /api/reveal endpoints in Step 2 UI code.
+  const codeOnly = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '');
+  assert.equal(codeOnly.includes('/api/open'), false);
+  assert.equal(codeOnly.includes('/api/reveal'), false);
+
+  // 1. Initial URL params on "/".
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=recent'))),
+    { view: 'recent', query: '' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=book&q=Limits'))),
+    { view: 'book', query: 'Limits' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=library'))),
+    { view: 'library', query: '' }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams(''))),
+    { view: 'cal', query: '' }
+  );
+
+  // 2. Conservative audience check: student strictly excludes unknown/missing audience.
+  assert.equal(home.audOK({ audience: 'student' }, 'student'), true);
+  assert.equal(home.audOK({ audience: 'unknown' }, 'student'), false);
+  assert.equal(home.audOK({}, 'student'), false);
+  assert.equal(home.audOK({ audience: 'unknown' }, 'unknown'), true);
+  assert.equal(home.audOK({}, 'unknown'), true);
+  assert.equal(home.audOK({ audience: 'unknown' }, ''), true);
+
+  // 3. Home search honors bilingual query, conservative audience, and empty course selection.
+  const searchResAll = home.runHomeSearch('极限', {
+    docs: DOCS,
+    topicNames: TOPIC_NAMES,
+    courses: COURSES,
+    filters: { courses: new Set(['CALC1', 'PHYS1', 'HIST2']), kinds: new Set(), aud: '', arch: false, src: false }
+  });
+  assert.equal(searchResAll.totalHits, 2);
+  assert.equal(searchResAll.emptyCourseSelection, false);
+
+  const searchResStudent = home.runHomeSearch('derivatives', {
+    docs: DOCS,
+    topicNames: TOPIC_NAMES,
+    courses: COURSES,
+    filters: { courses: new Set(['CALC1']), kinds: new Set(), aud: 'student', arch: false, src: false }
+  });
+  assert.equal(searchResStudent.totalHits, 0, 'unknown audience doc must not match student filter');
+
+  const searchResEmptyCourses = home.runHomeSearch('limits', {
+    docs: DOCS,
+    topicNames: TOPIC_NAMES,
+    courses: COURSES,
+    filters: { courses: new Set(), kinds: new Set(), aud: '', arch: false, src: false }
+  });
+  assert.equal(searchResEmptyCourses.emptyCourseSelection, true);
+  assert.equal(searchResEmptyCourses.totalHits, 0);
+
+  // 4. Recent date range validation & inclusive filtering + 0374fc1 cross-unit non-collapse.
+  const r30 = home.resolveRecentRange({ mode: 'days', days: 30 }, '2026-12-20');
+  assert.equal(r30.error, '');
+  assert.equal(r30.start, '2026-11-21');
+  assert.equal(r30.end, '2026-12-20');
+  assert.equal(r30.fetchDays, 30);
+
+  const rBadOrder = home.resolveRecentRange({ mode: 'range', start: '2026-12-20', end: '2026-12-01' }, '2026-12-20');
+  assert.ok(rBadOrder.error.length > 0);
+
+  const rBadDays = home.resolveRecentRange({ mode: 'days', days: 0 }, '2026-12-20');
+  assert.ok(rBadDays.error.length > 0);
+
+  const rRange = home.resolveRecentRange({ mode: 'range', start: '2026-11-01', end: '2026-11-30' }, '2026-12-20');
+  assert.equal(rRange.error, '');
+  assert.ok(rRange.fetchDays >= 50);
+
+  const recentItems = [
+    {
+      id: 'r1',
+      course: 'CALC1',
+      kind: 'ws',
+      audience: 'student',
+      status: 'current',
+      name: 'U1_Review_Student.pdf',
+      rel: 'courses/CALC1/u1/U1_Review_Student.pdf',
+      mtime_iso: '2026-11-15T10:00:00Z',
+      units: [1],
+      group_key: 'CALC1:ws:student:u1 review student|u:1',
+      history_count: 0,
+      history: []
+    },
+    {
+      id: 'r2',
+      course: 'CALC1',
+      kind: 'ws',
+      audience: 'student',
+      status: 'current',
+      name: 'U2_Review_Student.pdf',
+      rel: 'courses/CALC1/u2/U2_Review_Student.pdf',
+      mtime_iso: '2026-11-15T10:00:00Z',
+      units: [2],
+      group_key: 'CALC1:ws:student:u2 review student|u:2',
+      history_count: 0,
+      history: []
+    },
+    {
+      id: 'r3',
+      course: 'CALC1',
+      kind: 'ws',
+      audience: 'unknown',
+      status: 'current',
+      name: 'U1_Unlabeled.pdf',
+      rel: 'courses/CALC1/u1/U1_Unlabeled.pdf',
+      mtime_iso: '2026-11-15T10:00:00Z',
+      units: [1],
+      group_key: 'CALC1:ws:unknown:u1 unlabeled|u:1',
+      history_count: 0,
+      history: []
+    },
+    {
+      id: 'r4',
+      course: 'CALC1',
+      kind: 'quiz',
+      audience: 'student',
+      status: 'current',
+      name: 'Dec_Quiz_Student.pdf',
+      rel: 'courses/CALC1/Dec_Quiz_Student.pdf',
+      mtime_iso: '2026-12-18T10:00:00Z',
+      units: [3],
+      group_key: 'CALC1:quiz:student:dec quiz student|u:3',
+      history_count: 0,
+      history: []
+    }
+  ];
+  const filteredNovStu = home.filterRecentItems(
+    recentItems,
+    rRange,
+    { courses: new Set(['CALC1']), kinds: new Set(), aud: 'student', arch: false, src: false },
+    'review'
+  );
+  assert.deepEqual(
+    Array.from(filteredNovStu, (x) => x.id),
+    ['r1', 'r2'],
+    'Inclusive range + student filter + review category must keep distinct U1/U2 items and exclude unknown & Dec item'
+  );
+
+  // 5. Booklets: dynamic courses & non-ws/hw kinds, strict student column isolation, version folding.
+  const bookletMats = [
+    {
+      id: 'b1',
+      course: 'CALC1',
+      kind: 'ws',
+      audience: 'student',
+      status: 'current',
+      version: '1',
+      size: 1024,
+      mtime: 1000,
+      name: 'Unit1_Booklet_Student_v1.pdf',
+      rel: 'courses/CALC1/Unit1_Booklet_Student_v1.pdf',
+      booklet: { label: 'Unit 1 Booklet', group_key: 'CALC1:booklet:ws:unit 1 booklet' }
+    },
+    {
+      id: 'b2',
+      course: 'CALC1',
+      kind: 'ws',
+      audience: 'student',
+      status: 'current',
+      version: '2',
+      size: 2048,
+      mtime: 2000,
+      name: 'Unit1_Booklet_Student_v2.pdf',
+      rel: 'courses/CALC1/Unit1_Booklet_Student_v2.pdf',
+      booklet: { label: 'Unit 1 Booklet', group_key: 'CALC1:booklet:ws:unit 1 booklet' }
+    },
+    {
+      id: 'b3',
+      course: 'CALC1',
+      kind: 'ws',
+      audience: 'unknown',
+      status: 'current',
+      version: '1',
+      size: 1500,
+      mtime: 2100,
+      name: 'Unit1_Booklet_Unlabeled.pdf',
+      rel: 'courses/CALC1/Unit1_Booklet_Unlabeled.pdf',
+      booklet: { label: 'Unit 1 Booklet', group_key: 'CALC1:booklet:ws:unit 1 booklet' }
+    },
+    {
+      id: 'b4',
+      course: 'PHYS1',
+      kind: 'notes',
+      audience: 'student',
+      status: 'current',
+      version: '2',
+      size: 512,
+      mtime: 2200,
+      name: 'Kinematics_Booklet_Student_v2.md',
+      rel: 'courses/PHYS1/Kinematics_Booklet_Student_v2.md',
+      booklet: { label: 'Kinematics Booklet', group_key: 'PHYS1:booklet:notes:kinematics booklet' }
+    }
+  ];
+  const sections = home.buildBookletSections(
+    bookletMats,
+    COURSES,
+    { courses: new Set(['CALC1', 'PHYS1']), kinds: new Set(), aud: '', arch: false, src: false },
+    ['slides', 'ws', 'hw', 'notes']
+  );
+  assert.equal(sections.length, 2);
+  const calcSec = sections.find((s) => s.courseId === 'CALC1');
+  const physSec = sections.find((s) => s.courseId === 'PHYS1');
+  assert.equal(calcSec.rows.length, 1);
+  assert.equal(calcSec.rows[0].student.doc.id, 'b2', 'Latest student version v2 must win');
+  assert.equal(calcSec.rows[0].student.olderCount, 1);
+  assert.equal(calcSec.rows[0].teacher, null);
+  assert.equal(calcSec.rows[0].unknown.doc.id, 'b3', 'Unknown booklet must stay separated from student');
+  assert.deepEqual(Array.from(calcSec.older, (o) => o.doc.id), ['b1']);
+  assert.equal(physSec.rows.length, 1);
+  assert.equal(physSec.rows[0].kind, 'notes', 'Non-ws/hw booklet kinds must render dynamically');
 });

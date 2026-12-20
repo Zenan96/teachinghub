@@ -1119,24 +1119,22 @@ test('Real Chrome E2E (Step 1 R2): slot projection target, classic view/q handof
     assert.equal(weekendShown[5], addCivilDays(nextMon, 5));
     assert.equal(weekendShown[6], addCivilDays(nextMon, 6));
 
-    // === Check P1 #2 (Classic transitional entries from real homepage "/") ===
-    // 2a: Click "最近发布" -> lands on /classic?view=recent with Recent tab active.
+    // === Check P1 #2 (Step 2 native Recent & Search on "/", plus Step 3 Ops handoff & /classic direct query support) ===
+    // 2a: Click "最近发布" -> renders natively on "/" with .recent-bar and Recent nav active.
     await chrome.client.evaluate(`(() => {
       document.querySelectorAll('#hub-primary-nav button')[1]?.click();
     })()`);
-    const recentLanding = await waitUntil(`(() => {
-      if (!location.pathname.endsWith('/classic')) return null;
-      const nav = document.getElementById('nav-recent');
-      const hasContent = Boolean(document.getElementById('recent-windows'));
-      return (nav && nav.classList.contains('on') && hasContent)
-        ? { href: location.href, activeTab: nav.dataset.tab }
+    const recentNative = await waitUntil(`(() => {
+      const nav = document.querySelectorAll('#hub-primary-nav button')[1];
+      const bar = document.querySelector('.recent-bar');
+      return (location.pathname === '/' && nav && nav.classList.contains('on') && bar)
+        ? { pathname: location.pathname, buckets: document.querySelectorAll('.date-bucket').length }
         : null;
     })()`);
-    assert.ok(recentLanding.href.includes('view=recent'));
+    assert.equal(recentNative.pathname, '/');
+    assert.ok(recentNative.buckets >= 1);
 
-    // 2b: From "/", click "准备 & QA" -> lands on /classic?view=operations with Operations tab active.
-    await navigateAndWait(chrome.client, `${baseUrl}/`);
-    await waitUntil(`document.querySelectorAll('#hub-primary-nav button').length === 4`);
+    // 2b: From "/", click "准备 & QA" -> still transitions to /classic?view=operations (until Step 3).
     await chrome.client.evaluate(`(() => {
       document.querySelectorAll('#hub-primary-nav button')[3]?.click();
     })()`);
@@ -1150,7 +1148,24 @@ test('Real Chrome E2E (Step 1 R2): slot projection target, classic view/q handof
     })()`);
     assert.ok(opsLanding.href.includes('view=operations'));
 
-    // 2c: From "/", type "Limits" and press Enter -> lands on /classic?view=search&q=Limits with search filled & results!
+    // 2c: Direct /classic?view=search&q=Limits still honors classic query params cleanly.
+    await navigateAndWait(chrome.client, `${baseUrl}/classic?view=search&q=Limits`);
+    const classicSearch = await waitUntil(`(() => {
+      const nav = document.getElementById('nav-search');
+      const inp = document.getElementById('global-search');
+      const cards = Array.from(document.querySelectorAll('#app-main article.card'));
+      if (!nav || !nav.classList.contains('on') || !inp || cards.length === 0) return null;
+      return {
+        queryVal: inp.value,
+        cardCount: cards.length,
+        allCardsText: cards.map(c => c.textContent || '').join(' | ')
+      };
+    })()`);
+    assert.equal(classicSearch.queryVal, 'Limits');
+    assert.ok(classicSearch.cardCount >= 1);
+    assert.ok(classicSearch.allCardsText.includes('CALC1-L01_Limits_Student.pdf'));
+
+    // 2d: From "/", type "Limits" and press Enter -> renders native live Search view right on "/"!
     await navigateAndWait(chrome.client, `${baseUrl}/`);
     await waitUntil(`Boolean(document.getElementById('q')) && document.querySelectorAll('#view .grp').length > 0`);
     await chrome.client.evaluate(`(() => {
@@ -1158,25 +1173,20 @@ test('Real Chrome E2E (Step 1 R2): slot projection target, classic view/q handof
       inp.value = 'Limits';
       inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     })()`);
-    const searchLanding = await waitUntil(`(() => {
-      if (!location.pathname.endsWith('/classic')) return null;
-      const nav = document.getElementById('nav-search');
-      const inp = document.getElementById('global-search');
-      const cards = Array.from(document.querySelectorAll('#app-main article.card'));
-      if (!nav || !nav.classList.contains('on') || !inp || cards.length === 0) return null;
+    const nativeSearch = await waitUntil(`(() => {
+      const groups = Array.from(document.querySelectorAll('#view .search-group'));
+      if (location.pathname !== '/' || groups.length === 0) return null;
       return {
-        href: location.href,
-        queryVal: inp.value,
-        cardCount: cards.length,
-        firstCardText: cards[0].textContent || '',
-        allCardsText: cards.map(c => c.textContent || '').join(' | ')
+        pathname: location.pathname,
+        queryVal: document.getElementById('q')?.value || '',
+        groupCount: groups.length,
+        allText: groups.map(g => g.textContent || '').join(' | ')
       };
     })()`);
-    assert.ok(searchLanding.href.includes('view=search') && searchLanding.href.includes('q=Limits'));
-    assert.equal(searchLanding.queryVal, 'Limits');
-    assert.ok(searchLanding.cardCount >= 1);
-    assert.match(searchLanding.firstCardText, /limits/i);
-    assert.ok(searchLanding.allCardsText.includes('CALC1-L01_Limits_Student.pdf'));
+    assert.equal(nativeSearch.pathname, '/');
+    assert.equal(nativeSearch.queryVal, 'Limits');
+    assert.ok(nativeSearch.groupCount >= 1);
+    assert.ok(nativeSearch.allText.includes('CALC1-L01_Limits_Student.pdf'));
 
     // === Check P1 #1 (Slot projection from real homepage "/") ===
     // 1a: Click PHYS1-L01 (second course, NOT default CALC1-L01) -> /projection selects PHYS1-L01 & mounts Kinematics deck!
@@ -1239,6 +1249,335 @@ test('Real Chrome E2E (Step 1 R2): slot projection target, classic view/q handof
     assert.ok(missingState.emptyText.includes('NON_EXISTENT'));
 
     assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in R2 UI E2E, got: ${pageErrors.join('; ')}`);
+  });
+});
+
+test('Real Chrome E2E (Step 2): bilingual search + conservative filters, recent windows/custom range/0374fc1 collapse, booklets, and library on "/"', async () => {
+  await withCleanup(async (register) => {
+    const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-step2-ui-ws-'));
+    logResource({ kind: 'tmpdir', path: wsDir });
+    register(() => fs.rmSync(wsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const localIsoFromSec = (sec) => {
+      const d = new Date(sec * 1000);
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    };
+    const day2Sec = nowSec - 2 * 86400;
+    const day20Sec = nowSec - 20 * 86400;
+    const day55Sec = nowSec - 55 * 86400;
+    const day55Iso = localIsoFromSec(day55Sec);
+    const day57Iso = localIsoFromSec(day55Sec - 2 * 86400);
+    const day53Iso = localIsoFromSec(day55Sec + 2 * 86400);
+    const todayIso = localIsoFromSec(nowSec);
+
+    fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'worksheets', 'u1'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'worksheets', 'u2'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Calculus_I', 'booklets'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'courses', 'Physics_I', 'notes'), { recursive: true });
+
+    const minimalPdf = (label) => Buffer.from(
+      `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n` +
+      `2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n` +
+      `3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R >> endobj\n` +
+      `4 0 obj << /Length ${label.length + 12} >> stream\nBT (${label}) Tj ET\nendstream endobj\n%%EOF\n`,
+      'utf8'
+    );
+    const writeTimed = (rel, content, mtimeSec) => {
+      const p = path.join(wsDir, rel);
+      fs.writeFileSync(p, content);
+      fs.utimesSync(p, mtimeSec, mtimeSec);
+    };
+
+    fs.writeFileSync(
+      path.join(wsDir, 'schedules', 'calc1.csv'),
+      `lesson_id,date,period,start_time,end_time,title,kind,topics,notes\nCALC1-L01,${todayIso},P1,08:30,09:20,Limits and Continuity,lesson,1.1,Intro\n`,
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'schedules', 'phys1.json'),
+      JSON.stringify({
+        lessons: [{
+          lesson_id: 'PHYS1-L01',
+          date: todayIso,
+          period: 'P2',
+          start_time: '10:00',
+          end_time: '10:50',
+          title: 'Kinematics Graphs',
+          kind: 'lesson',
+          topics: ['1.1'],
+          notes: 'Motion'
+        }]
+      }, null, 2) + '\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'teachinghub.json'),
+      JSON.stringify({
+        schema_version: 'teachinghub-config-1',
+        workspace_name: 'Step 2 UI Verification Workspace',
+        locale: 'zh-CN',
+        server: { host: '127.0.0.1', port: 0 },
+        courses: [
+          {
+            id: 'CALC1',
+            name: 'Calculus I',
+            short: 'Calc I',
+            color: '#2C5D82',
+            root: 'courses/Calculus_I',
+            schedule: { format: 'csv', path: 'schedules/calc1.csv' },
+            topics: { '1.1': 'Limits', '2.1': 'Derivatives' }
+          },
+          {
+            id: 'PHYS1',
+            name: 'Physics I',
+            short: 'Phys I',
+            color: '#2E6F56',
+            root: 'courses/Physics_I',
+            schedule: { format: 'json', path: 'schedules/phys1.json' },
+            topics: { '1.1': 'Kinematics' }
+          }
+        ],
+        calendar: { hide_ordinary_weekends: true }
+      }, null, 2) + '\n',
+      'utf8'
+    );
+
+    // Search & audience test files (2 days ago).
+    writeTimed('courses/Calculus_I/worksheets/u1/CALC1-L01_Limits_Student.pdf', minimalPdf('Limits student sheet'), day2Sec);
+    writeTimed('courses/Calculus_I/worksheets/u1/CALC1-L01_Limits_Teacher_Key.pdf', minimalPdf('Limits teacher answer key'), day2Sec);
+    writeTimed('courses/Calculus_I/worksheets/u1/U1_Limits_Unlabeled_Practice.pdf', minimalPdf('Limits unlabeled sheet'), day2Sec);
+
+    // Cross-unit same-stem files (20 days ago -> outside 14d, inside 30d; MUST NOT collapse per 0374fc1).
+    writeTimed('courses/Calculus_I/worksheets/u1/Review_Practice_Student.pdf', minimalPdf('Unit 1 review'), day20Sec);
+    writeTimed('courses/Calculus_I/worksheets/u2/Review_Practice_Student.pdf', minimalPdf('Unit 2 review'), day20Sec);
+
+    // Older file (55 days ago -> outside 30d, inside 90d & custom range).
+    writeTimed('courses/Calculus_I/worksheets/u1/Historical_Derivatives_Student.pdf', minimalPdf('Old derivatives practice'), day55Sec);
+
+    // Booklets: CALC1 WS booklet (v1 + v2 student, teacher, unknown) + PHYS1 notes booklet (v1 + v2 student).
+    writeTimed('courses/Calculus_I/booklets/CALC1_Unit1_WS_Booklet_Student_v1.pdf', minimalPdf('Unit 1 WS Booklet v1'), day20Sec);
+    writeTimed('courses/Calculus_I/booklets/CALC1_Unit1_WS_Booklet_Student_v2.pdf', minimalPdf('Unit 1 WS Booklet v2'), day2Sec);
+    writeTimed('courses/Calculus_I/booklets/CALC1_Unit1_WS_Booklet_Teacher_v1.pdf', minimalPdf('Unit 1 WS Booklet teacher'), day2Sec);
+    writeTimed('courses/Calculus_I/booklets/CALC1_Unit1_WS_Booklet_Unlabeled.pdf', minimalPdf('Unit 1 WS Booklet unlabeled'), day2Sec);
+    writeTimed('courses/Physics_I/notes/PHYS1-L01_Kinematics_Booklet_Student_v1.md', '# Kinematics Booklet v1\n', day20Sec);
+    writeTimed('courses/Physics_I/notes/PHYS1-L01_Kinematics_Booklet_Student_v2.md', '# Kinematics Booklet v2\n', day2Sec);
+
+    const hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+    register(() => hub.stop());
+    const chrome = await launchChrome();
+    register(() => chrome.stop());
+    const pageErrors = [];
+    chrome.client.on('Runtime.exceptionThrown', (p) => pageErrors.push(JSON.stringify(p)));
+    chrome.client.on('Log.entryAdded', (p) => {
+      if (p.entry && p.entry.level === 'error') pageErrors.push(JSON.stringify(p.entry));
+    });
+
+    const baseUrl = `http://127.0.0.1:${hub.hubPort}`;
+    const waitUntil = async (expr, timeoutMs = 6000) => {
+      const deadline = Date.now() + timeoutMs;
+      let last;
+      while (Date.now() < deadline) {
+        try {
+          last = await chrome.client.evaluate(expr);
+          if (last) return last;
+        } catch (_) {}
+        await sleep(100);
+      }
+      throw new Error(`Timed out waiting for condition: ${expr} (last=${JSON.stringify(last)})`);
+    };
+
+    await navigateAndWait(chrome.client, `${baseUrl}/`);
+    await waitUntil(`document.querySelectorAll('#view .grp').length >= 1`);
+
+    // 1. Bilingual live search + IME compositionend + Filter popover conservative audience.
+    await chrome.client.evaluate(`(() => {
+      const inp = document.getElementById('q');
+      inp.value = '极限';
+      inp.dispatchEvent(new Event('compositionend', { bubbles: true }));
+    })()`);
+    const searchAll = await waitUntil(`(() => {
+      const gs = Array.from(document.querySelectorAll('#view .search-group'));
+      if (location.pathname !== '/' || gs.length === 0) return null;
+      return { count: gs.length, html: document.getElementById('view').innerHTML };
+    })()`);
+    assert.ok(searchAll.count >= 1);
+    assert.ok(searchAll.html.includes('CALC1-L01_Limits_Student.pdf'));
+    assert.ok(searchAll.html.includes('U1_Limits_Unlabeled_Practice.pdf'));
+
+    // Filter to Student audience via Filter popover: unknown & teacher MUST be excluded!
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('filter-trigger')?.click();
+      document.querySelector('[data-filter-aud="student"]')?.click();
+    })()`);
+    const searchStudent = await waitUntil(`(() => {
+      const strip = document.querySelector('.active-filter-strip')?.textContent || '';
+      if (!strip.includes('学生版')) return null;
+      return { html: document.getElementById('view').innerHTML, strip };
+    })()`);
+    assert.ok(searchStudent.html.includes('CALC1-L01_Limits_Student.pdf'));
+    assert.equal(searchStudent.html.includes('U1_Limits_Unlabeled_Practice.pdf'), false, 'unknown audience MUST be excluded from student filter');
+    assert.equal(searchStudent.html.includes('CALC1-L01_Limits_Teacher_Key.pdf'), false, 'teacher audience MUST be excluded from student filter');
+
+    // Switch filter to Unknown audience: unlabeled file MUST show up with unknown tag.
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('[data-filter-aud="unknown"]')?.click();
+    })()`);
+    const searchUnknown = await waitUntil(`(() => {
+      const strip = document.querySelector('.active-filter-strip')?.textContent || '';
+      if (!strip.includes('未知受众')) return null;
+      return { html: document.getElementById('view').innerHTML };
+    })()`);
+    assert.ok(searchUnknown.html.includes('U1_Limits_Unlabeled_Practice.pdf'));
+    assert.equal(searchUnknown.html.includes('CALC1-L01_Limits_Student.pdf'), false);
+
+    // Clear filters and search.
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('.active-filter-strip button')?.click();
+      document.getElementById('q-clear')?.click();
+    })()`);
+    await waitUntil(`document.querySelectorAll('#view .wk').length >= 1`);
+
+    // 2. Native Recent Releases: 14d / 30d (0374fc1 cross-unit distinct + v1/v2 collapse) / 90d / custom range / category pills.
+    await chrome.client.evaluate(`(() => {
+      document.querySelectorAll('#hub-primary-nav button')[1]?.click();
+    })()`);
+    await waitUntil(`Boolean(document.querySelector('.recent-bar')) && !document.querySelector('[data-recent-loading]')`);
+
+    // 14d window excludes 20d and 55d files.
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('[data-recent-days="14"]')?.click();
+    })()`);
+    const recent14 = await waitUntil(`(() => {
+      const onBtn = document.querySelector('[data-recent-days="14"].on');
+      if (!onBtn || document.querySelector('[data-recent-loading]')) return null;
+      return { html: document.getElementById('view').innerHTML };
+    })()`);
+    assert.ok(recent14.html.includes('CALC1-L01_Limits_Student.pdf'));
+    assert.equal(recent14.html.includes('Review_Practice_Student.pdf'), false);
+    assert.equal(recent14.html.includes('Historical_Derivatives_Student.pdf'), false);
+
+    // 30d window keeps U1 & U2 Review_Practice_Student.pdf as TWO distinct groups (0374fc1) and folds PHYS1 v1 into v2.
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('[data-recent-days="30"]')?.click();
+    })()`);
+    const recent30 = await waitUntil(`(() => {
+      const onBtn = document.querySelector('[data-recent-days="30"].on');
+      if (!onBtn || document.querySelector('[data-recent-loading]')) return null;
+      const cards = Array.from(document.querySelectorAll('#view .search-group'));
+      const reviewCards = cards.filter(c => (c.textContent || '').includes('Review_Practice_Student.pdf'));
+      return {
+        html: document.getElementById('view').innerHTML,
+        reviewCount: reviewCards.length,
+        reviewKeys: reviewCards.map(c => c.dataset.groupKey)
+      };
+    })()`);
+    assert.equal(recent30.reviewCount, 2, `0374fc1 cross-unit files must stay 2 distinct groups, got ${recent30.reviewKeys}`);
+    assert.ok(recent30.html.includes('PHYS1-L01_Kinematics_Booklet_Student_v2.md'));
+    assert.ok(recent30.html.includes('+1 旧版'));
+    assert.equal(recent30.html.includes('Historical_Derivatives_Student.pdf'), false);
+
+    // 90d window includes the 55-day-old file.
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('[data-recent-days="90"]')?.click();
+    })()`);
+    const recent90 = await waitUntil(`(() => {
+      const onBtn = document.querySelector('[data-recent-days="90"].on');
+      if (!onBtn || document.querySelector('[data-recent-loading]')) return null;
+      const html = document.getElementById('view').innerHTML;
+      return html.includes('Historical_Derivatives_Student.pdf') ? { ok: true } : null;
+    })()`);
+    assert.equal(recent90.ok, true);
+
+    // Custom date range: reject invalid order, then accept inclusive range isolating the 55-day-old file.
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('[data-recent-custom="1"]')?.click();
+    })()`);
+    await waitUntil(`Boolean(document.getElementById('recent-start'))`);
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('recent-start').value = ${JSON.stringify(day53Iso)};
+      document.getElementById('recent-end').value = ${JSON.stringify(day57Iso)};
+      document.querySelector('.recent-bar button[type="submit"]')?.click();
+    })()`);
+    const rangeErr = await waitUntil(`document.getElementById('recent-error')?.textContent?.trim() || ''`);
+    assert.ok(rangeErr.length > 0, 'Inverted custom date range must show validation error');
+
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('recent-start').value = ${JSON.stringify(day57Iso)};
+      document.getElementById('recent-end').value = ${JSON.stringify(day53Iso)};
+      document.querySelector('.recent-bar button[type="submit"]')?.click();
+    })()`);
+    const rangeHit = await waitUntil(`(() => {
+      if (document.querySelector('[data-recent-loading]')) return null;
+      const html = document.getElementById('view').innerHTML;
+      if (!html.includes(${JSON.stringify(day55Iso)}) || !html.includes('Historical_Derivatives_Student.pdf')) return null;
+      return { html };
+    })()`);
+    assert.equal(rangeHit.html.includes('CALC1-L01_Limits_Student.pdf'), false, '2-day-old file must be outside custom 55d range');
+
+    // Category pill filter & Reset 30d.
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('.recent-custom button[type="button"]')?.click();
+    })()`);
+    await waitUntil(`Boolean(document.querySelector('[data-recent-days="30"].on')) && !document.querySelector('[data-recent-loading]')`);
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('[data-recent-cat="review"]')?.click();
+    })()`);
+    const catReview = await waitUntil(`(() => {
+      if (!document.querySelector('[data-recent-cat="review"].on')) return null;
+      return { html: document.getElementById('view').innerHTML };
+    })()`);
+    assert.ok(catReview.html.includes('Review_Practice_Student.pdf'));
+
+    // 3. Native WS/HW Booklets: dynamic CALC1 + PHYS1, student column isolation, v1/v2 folding.
+    await chrome.client.evaluate(`(() => {
+      document.querySelectorAll('#hub-primary-nav button')[2]?.click();
+    })()`);
+    const bookState = await waitUntil(`(() => {
+      const secs = Array.from(document.querySelectorAll('[data-booklet-course]'));
+      if (secs.length < 2) return null;
+      const stuCells = Array.from(document.querySelectorAll('.bk-col-stu')).map(el => el.textContent || '').join(' | ');
+      const teaCells = Array.from(document.querySelectorAll('.bk-col-tea')).map(el => el.textContent || '').join(' | ');
+      const folds = Array.from(document.querySelectorAll('#view details.fold')).map(el => el.textContent || '').join(' | ');
+      return {
+        courses: secs.map(s => s.dataset.bookletCourse),
+        stuCells,
+        teaCells,
+        folds
+      };
+    })()`);
+    assert.deepEqual(bookState.courses, ['CALC1', 'PHYS1']);
+    assert.ok(bookState.stuCells.includes('CALC1_Unit1_WS_Booklet_Student_v2.pdf'));
+    assert.ok(bookState.stuCells.includes('PHYS1-L01_Kinematics_Booklet_Student_v2.md'));
+    assert.equal(bookState.stuCells.includes('CALC1_Unit1_WS_Booklet_Unlabeled.pdf'), false, 'unknown booklet MUST NOT appear in student column');
+    assert.ok(bookState.teaCells.includes('CALC1_Unit1_WS_Booklet_Unlabeled.pdf'));
+    assert.ok(bookState.teaCells.includes('CALC1_Unit1_WS_Booklet_Teacher_v1.pdf'));
+    assert.ok(bookState.folds.includes('CALC1_Unit1_WS_Booklet_Student_v1.pdf'));
+    assert.ok(bookState.folds.includes('PHYS1-L01_Kinematics_Booklet_Student_v1.md'));
+
+    // 4. Native Library & Pacing + EN toggle without errors.
+    await chrome.client.evaluate(`(() => {
+      document.querySelector('#bar button[aria-label="更多功能"]')?.click();
+      document.querySelectorAll('.popover .pop-item')[1]?.click();
+    })()`);
+    const libState = await waitUntil(`(() => {
+      const rows = document.querySelectorAll('#view table.res tr').length;
+      return (location.pathname === '/' && rows >= 5) ? { rows } : null;
+    })()`);
+    assert.ok(libState.rows >= 5);
+
+    await chrome.client.evaluate(`(() => {
+      document.getElementById('lang-toggle')?.click();
+    })()`);
+    const enTitle = await waitUntil(`(() => {
+      const h2 = document.querySelector('#view .libhead h2')?.textContent || '';
+      return h2 === 'All Materials' ? h2 : null;
+    })()`);
+    assert.equal(enTitle, 'All Materials');
+
+    assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in Step 2 UI E2E, got: ${pageErrors.join('; ')}`);
   });
 });
 }
