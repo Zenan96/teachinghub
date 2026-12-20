@@ -149,59 +149,22 @@ test('index.html inline scripts parse cleanly with valid JavaScript syntax', () 
   const fs = require('node:fs');
   const path = require('node:path');
   const vm = require('node:vm');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'index.html'), 'utf8');
   const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.ok(matches.length >= 2);
   for (const m of matches) {
     assert.doesNotThrow(() => new vm.Script(m[1]));
   }
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html')), false, 'transitional classic.html must be retired in Step 5');
 });
 
 test('index.html scopes lesson lookup, materials, feedback, and print keys by (course_id, lesson_id)', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const vm = require('node:vm');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html'), 'utf8');
-  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
-  const appScript = matches[matches.length - 1][1];
+  const { win, html } = loadPortedHomeInVm();
 
-  // Ensure calendar cards emit both data-course-id and data-lesson-id and pass both to openLessonModal.
+  // Ensure calendar cards emit both data-course-id and data-lesson-id and pass both to openFeedback.
   assert.ok(html.includes('data-course-id="'));
-  assert.ok(html.includes('openLessonModal(card.dataset.courseId, card.dataset.lessonId)'));
-
-  const noopEl = () => ({
-    textContent: '',
-    innerHTML: '',
-    placeholder: '',
-    value: '',
-    disabled: false,
-    dataset: {},
-    classList: { toggle() {}, add() {}, remove() {} },
-    querySelector: () => noopEl(),
-    querySelectorAll: () => [],
-    addEventListener() {}
-  });
-  const win = {
-    TeachingHubSearch: Search,
-    matchMedia: () => ({ matches: false })
-  };
-  const sandbox = {
-    window: win,
-    document: {
-      title: '',
-      documentElement: { lang: 'zh-CN', setAttribute() {}, getAttribute: () => 'auto' },
-      getElementById: () => noopEl(),
-      querySelectorAll: () => [],
-      addEventListener() {}
-    },
-    localStorage: { getItem: () => 'en', setItem() {} },
-    fetch: () => new Promise(() => {}),
-    URLSearchParams,
-    FormData: class {},
-    setTimeout,
-    clearTimeout
-  };
-  vm.runInNewContext(appScript, sandbox);
+  assert.ok(html.includes('data-lesson-id="'));
+  assert.ok(html.includes('openFeedback(${js(cid)},${js(lid)})'));
 
   const scope = win.TeachingHubLessonScope;
   assert.ok(scope, 'TeachingHubLessonScope must be exposed');
@@ -292,6 +255,7 @@ test('projection_shell.html scripts parse cleanly and postMessage whitelist acce
   };
   const sandbox = {
     window: win,
+    URL,
     document: {
       documentElement: { setAttribute() {} },
       getElementById: () => noopEl(),
@@ -336,6 +300,7 @@ test('projection_shell session controller establishes one unique session, serial
   const win = { addEventListener() {}, matchMedia: () => ({ matches: false }), open() {} };
   const sandbox = {
     window: win,
+    URL,
     document: {
       documentElement: { setAttribute() {} },
       getElementById: () => noopEl(),
@@ -393,44 +358,7 @@ test('projection_shell session controller establishes one unique session, serial
 });
 
 function loadIndexAppInVm() {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const vm = require('node:vm');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html'), 'utf8');
-  const matches = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
-  const appScript = matches[matches.length - 1][1];
-  const noopEl = () => ({
-    textContent: '',
-    innerHTML: '',
-    placeholder: '',
-    value: '',
-    disabled: false,
-    dataset: {},
-    classList: { toggle() {}, add() {}, remove() {} },
-    querySelector: () => noopEl(),
-    querySelectorAll: () => [],
-    addEventListener() {}
-  });
-  const win = { TeachingHubSearch: Search, matchMedia: () => ({ matches: false }) };
-  const sandbox = {
-    window: win,
-    document: {
-      title: '',
-      documentElement: { lang: 'zh-CN', setAttribute() {}, getAttribute: () => 'auto' },
-      getElementById: () => noopEl(),
-      querySelectorAll: () => [],
-      addEventListener() {}
-    },
-    localStorage: { getItem: () => 'en', setItem() {} },
-    fetch: () => new Promise(() => {}),
-    URLSearchParams,
-    FormData: class {},
-    Date,
-    setTimeout,
-    clearTimeout
-  };
-  vm.runInNewContext(appScript, sandbox);
-  return win;
+  return loadPortedHomeInVm().win;
 }
 
 function loadProjectionShellInVm() {
@@ -456,6 +384,7 @@ function loadProjectionShellInVm() {
   const win = { addEventListener() {}, matchMedia: () => ({ matches: false }), open() {} };
   const sandbox = {
     window: win,
+    URL,
     document: {
       documentElement: { setAttribute() {} },
       getElementById: () => noopEl(),
@@ -638,7 +567,7 @@ test('index.html lesson modal discards stale reversed responses and targets only
     });
     assert.equal(ok, true);
     assert.ok(box.innerHTML.includes('SCHEDULE_CHANGED_REBUILD_REQUIRED'));
-    assert.ok(box.innerHTML.includes('calendar.grant_rebuild_hint'));
+    assert.ok(box.innerHTML.includes('grant_rebuild_hint'));
     assert.equal(box.querySelector('#btn-grant-handout'), null);
   }
 });
@@ -707,16 +636,16 @@ test('index.html local civil date fixes positive/negative timezone week rollover
       'const vm = require("node:vm");',
       'const html = fs.readFileSync(process.argv[1], "utf8");',
       'const ms = [...html.matchAll(/<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)<\\/script>/gi)];',
-      'const noop = () => ({ textContent:"", innerHTML:"", placeholder:"", value:"", disabled:false, dataset:{}, classList:{toggle(){},add(){},remove(){}}, querySelector:()=>noop(), querySelectorAll:()=>[], addEventListener(){} });',
-      'const win = { TeachingHubSearch: { prepare: () => [] }, matchMedia: () => ({ matches: false }) };',
-      'vm.runInNewContext(ms[ms.length - 1][1], { window: win, document: { title:"", documentElement:{lang:"zh-CN",setAttribute(){},getAttribute:()=>"auto"}, getElementById:()=>noop(), querySelectorAll:()=>[], addEventListener(){} }, localStorage:{getItem:()=>"en",setItem(){}}, fetch:()=>new Promise(()=>{}), URLSearchParams, FormData: class {}, Date, setTimeout, clearTimeout });',
+      'const noop = () => ({ textContent:"", innerHTML:"", placeholder:"", title:"", value:"", className:"", disabled:false, dataset:{}, style:{setProperty(){}}, classList:{toggle(){},add(){},remove(){}}, setAttribute(){}, removeAttribute(){}, getBoundingClientRect:()=>({height:0,left:0,top:0,bottom:0}), querySelector:()=>noop(), querySelectorAll:()=>[], addEventListener(){}, focus(){}, select(){} });',
+      'const win = { TeachingHubAdapter: { toLegacyIndex:x=>x, courseCssVars:()=>({}) }, TeachingHubSearch: { prepare: () => [] }, matchMedia: () => ({ matches: false, addEventListener(){} }), addEventListener(){}, scrollY:0, innerWidth:1280, innerHeight:800, scrollTo(){}, open(){} };',
+      'vm.runInNewContext(ms[ms.length - 1][1], { window: win, location: { search:"", pathname:"/", href:"http://127.0.0.1:8787/" }, document: { title:"", hidden:false, activeElement:null, documentElement:{lang:"zh-CN",style:{setProperty(){}},classList:{add(){},remove(){}},setAttribute(){},removeAttribute(){},offsetWidth:0}, getElementById:()=>noop(), querySelector:()=>noop(), querySelectorAll:()=>[], addEventListener(){} }, localStorage:{getItem:()=>"en",setItem(){}}, fetch:()=>new Promise(()=>{}), URLSearchParams, Date, setTimeout, clearTimeout, requestAnimationFrame:()=>0, scrollTo(){} });',
       'const u = win.TeachingHubDateUtils;',
       'const d = new Date(process.argv[2]);',
       'const today = u.formatLocalIsoDate(d);',
       'console.log(JSON.stringify({ today, weekStart: u.startOfWeekIso(today) }));'
     ].join('\n');
     const path = require('node:path');
-    const idxPath = path.join(__dirname, '..', 'teachinghub', 'web', 'classic.html');
+    const idxPath = path.join(__dirname, '..', 'teachinghub', 'web', 'index.html');
 
     // Beijing Monday 07:30 (UTC 2026-12-20T23:30:00Z) -> today 2026-12-21, weekStart 2026-12-21.
     const sh = JSON.parse(
@@ -845,7 +774,7 @@ test('index.html lesson modal blocks grant on same-ID swapped slot until rebuild
     assert.equal(header['#modal-linked-materials'].textContent, 'L09_Limits_Practice_Student.pdf');
     assert.equal(box.querySelector('#btn-grant-handout'), null);
     assert.ok(box.innerHTML.includes('STALE_SLOT_CONTENT_DRIFT'));
-    assert.ok(box.innerHTML.includes('calendar.schedule_stale_hint'));
+    assert.ok(box.innerHTML.includes('grant_stale_hint'));
     assert.ok(box.innerHTML.includes('id="grant-live-slot-diff"'));
     assert.ok(box.innerHTML.includes('Derivatives Slot'));
     assert.equal(posted.length, 0);
@@ -1238,46 +1167,46 @@ test('projection_shell honors explicit ?course_id & ?lesson_id target and stays 
   assert.equal(selectInitialProjectionLesson(catalog, today, null).lesson_id, 'CALC1-L01');
 });
 
-test('classic.html parses ?view and ?q query params and path defaults for transitional entries', () => {
-  const win = loadIndexAppInVm();
-  const route = win.TeachingHubClassicRoute;
-  assert.ok(route && typeof route.parseClassicInitialParams === 'function');
+test('index.html parses ?view, ?q, and deep-link pathnames (/recent, /materials) cleanly', () => {
+  const { win } = loadPortedHomeInVm();
+  const home = win.TeachingHubHome;
+  assert.ok(home && typeof home.parseHomeInitialParams === 'function');
 
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=recent', '/classic'))),
-    { tab: 'recent', query: '' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=recent', '/'))),
+    { view: 'recent', query: '' }
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=operations', '/classic'))),
-    { tab: 'operations', query: '' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=operations', '/'))),
+    { view: 'ops', query: '' }
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=search&q=Limits', '/classic'))),
-    { tab: 'search', query: 'Limits' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=search&q=Limits', '/'))),
+    { view: 'cal', query: 'Limits' }
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?q=Limits', '/classic'))),
-    { tab: 'search', query: 'Limits' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?q=Limits', '/'))),
+    { view: 'cal', query: 'Limits' }
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=book', '/classic'))),
-    { tab: 'recent', query: '' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=book', '/'))),
+    { view: 'book', query: '' }
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('', '/classic'))),
-    { tab: 'calendar', query: '' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('', '/'))),
+    { view: 'cal', query: '' }
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('', '/recent'))),
-    { tab: 'recent', query: '' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('', '/recent'))),
+    { view: 'recent', query: '' }
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('', '/materials'))),
-    { tab: 'search', query: '' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('', '/materials'))),
+    { view: 'library', query: '' }
   );
   assert.deepEqual(
-    JSON.parse(JSON.stringify(route.parseClassicInitialParams('?view=unknown', '/classic'))),
-    { tab: 'calendar', query: '' }
+    JSON.parse(JSON.stringify(home.parseHomeInitialParams('?view=unknown', '/'))),
+    { view: 'cal', query: '' }
   );
 });
 
@@ -1945,4 +1874,200 @@ test('ported index.html Step 3: Ops/QA, eae592c lesson scoping & modal concurren
     true,
     'deleted lesson feedback is read-only'
   );
+});
+
+test('Step 4 projection_shell.html: cover helpers, course track counts, status states, calendar locate, and zero webkit bridge', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const html = fs.readFileSync(
+    path.join(__dirname, '..', 'teachinghub', 'web', 'projection_shell.html'),
+    'utf8'
+  );
+  assert.equal(html.includes('window.webkit'), false, 'Web projection shell must never reference WKWebView window.webkit');
+  assert.ok(html.includes('id="thHomeBtn"'), 'Stage HUD must include #thHomeBtn');
+  assert.ok(html.includes('id="course-track"'), 'Cover must include #course-track');
+  assert.ok(html.includes('id="cover-roadmap"'), 'Cover must include #cover-roadmap');
+
+  const win = loadProjectionShellInVm();
+  const api = win.TeachingHubProjectionShell;
+  assert.ok(api);
+
+  const sampleCatalog = {
+    capabilities: { allow_local_file_actions: false },
+    courses: [
+      { id: 'CALC1', name: 'Calculus I', short: 'Calc I', color: '#2C5D82' },
+      { id: 'PHYS1', name: 'Physics I', short: 'Phys I', color: '#2E6F56' }
+    ],
+    lessons: [
+      { course_id: 'CALC1', course_name: 'Calculus I', course_short: 'Calc I', lesson_id: 'CALC1-L01', date: '2026-09-07', period: 'P1', decks: [{ deck_id: 'd1' }] },
+      { course_id: 'CALC1', course_name: 'Calculus I', course_short: 'Calc I', lesson_id: 'CALC1-L02', date: '2026-09-09', period: 'P1', decks: [] },
+      { course_id: 'PHYS1', course_name: 'Physics I', course_short: 'Phys I', lesson_id: 'PHYS1-L01', date: '2026-09-08', period: 'P2', decks: [{ deck_id: 'd2' }] }
+    ]
+  };
+  const tabs = api.computeCourseTabs(sampleCatalog);
+  assert.equal(tabs.allReady, 2);
+  assert.equal(tabs.courses.length, 2);
+  assert.equal(tabs.courses[0].readyCount, 1);
+  assert.equal(tabs.courses[1].readyCount, 1);
+
+  assert.equal(api.resolveCoverStatus(null, {}), 'idle');
+  assert.equal(api.resolveCoverStatus(sampleCatalog.lessons[1], {}), 'unavailable');
+  assert.equal(api.resolveCoverStatus(sampleCatalog.lessons[0], {}), 'ready');
+  assert.equal(api.resolveCoverStatus(sampleCatalog.lessons[0], { loading: true }), 'loading');
+  assert.equal(api.resolveCoverStatus(sampleCatalog.lessons[0], { paused: true }), 'paused');
+  assert.equal(api.resolveCoverStatus(sampleCatalog.lessons[0], { error: true }), 'error');
+
+  // Step 4 R2 P1-1: Start/Enter readiness gate must reject stale previous lesson/deck, loading, missing frame, or error.
+  assert.equal(
+    api.isStageReadyForLesson({
+      selectedKey: 'PHYS1::PHYS1-L01',
+      selectedDeckId: 'd2',
+      mountedKey: 'CALC1::CALC1-L01',
+      mountedDeckId: 'd1',
+      loading: false,
+      error: false,
+      hasFrame: true
+    }),
+    false
+  );
+  assert.equal(
+    api.isStageReadyForLesson({
+      selectedKey: 'PHYS1::PHYS1-L01',
+      selectedDeckId: 'd2',
+      mountedKey: 'PHYS1::PHYS1-L01',
+      mountedDeckId: 'd2',
+      loading: true,
+      error: false,
+      hasFrame: true
+    }),
+    false
+  );
+  assert.equal(
+    api.isStageReadyForLesson({
+      selectedKey: 'PHYS1::PHYS1-L01',
+      selectedDeckId: 'd2',
+      mountedKey: 'PHYS1::PHYS1-L01',
+      mountedDeckId: 'd2',
+      loading: false,
+      error: true,
+      hasFrame: true
+    }),
+    false
+  );
+  assert.equal(
+    api.isStageReadyForLesson({
+      selectedKey: 'PHYS1::PHYS1-L01',
+      selectedDeckId: 'd2',
+      mountedKey: 'PHYS1::PHYS1-L01',
+      mountedDeckId: 'd2',
+      loading: false,
+      error: false,
+      hasFrame: false
+    }),
+    false
+  );
+  assert.equal(
+    api.isStageReadyForLesson({
+      selectedKey: 'PHYS1::PHYS1-L01',
+      selectedDeckId: 'd2',
+      mountedKey: 'PHYS1::PHYS1-L01',
+      mountedDeckId: 'd2',
+      loading: false,
+      error: false,
+      hasFrame: true
+    }),
+    true
+  );
+
+  // Step 4 R3 P1: delivery verification must reject undelivered/503/mismatched-body stage responses.
+  assert.equal(
+    api.verifyStageDeliveryResult(
+      { ok: true, active: true, delivered: false, delivery_status: null, entry_bytes: null, reason_code: 'ENTRY_NOT_DELIVERED' },
+      { responseStatus: 0, encodedBodySize: 0 }
+    ).ok,
+    false
+  );
+  assert.equal(
+    api.verifyStageDeliveryResult(
+      { ok: true, active: true, delivered: false, delivery_status: 503, entry_bytes: null, reason_code: 'ENTRY_DELIVERY_FAILED' },
+      { responseStatus: 0, encodedBodySize: 0 }
+    ).status,
+    503
+  );
+  assert.equal(
+    api.verifyStageDeliveryResult(
+      { ok: true, active: true, delivered: true, delivery_status: 200, entry_bytes: 8115, reason_code: 'DELIVERED' },
+      { responseStatus: 0, encodedBodySize: 32 }
+    ).reasonCode,
+    'DELIVERED_BODY_MISMATCH'
+  );
+  assert.equal(
+    api.verifyStageDeliveryResult(
+      { ok: true, active: true, delivered: true, delivery_status: 200, entry_bytes: 8115, reason_code: 'DELIVERED' },
+      null
+    ).reasonCode,
+    'TIMING_ENTRY_MISSING'
+  );
+  assert.equal(
+    api.verifyStageDeliveryResult(
+      { ok: true, active: false, delivered: false, delivery_status: null, entry_bytes: null, reason_code: 'LEASE_INACTIVE' },
+      { responseStatus: 0, encodedBodySize: 8115 }
+    ).ok,
+    false
+  );
+  assert.deepEqual(
+    {
+      ...api.verifyStageDeliveryResult(
+        { ok: true, active: true, delivered: true, delivery_status: 200, entry_bytes: 8115, reason_code: 'DELIVERED' },
+        { responseStatus: 0, encodedBodySize: 8115 }
+      )
+    },
+    { ok: true, reasonCode: 'DELIVERED', status: 200 }
+  );
+
+  // Step 4 R4 P1: canonicalizeStageUrl normalizes spaces and CJK identically to browser navigation/PerformanceResourceTiming.
+  assert.equal(
+    api.canonicalizeStageUrl('http://127.0.0.1:9001/s/abcd/Continuity lesson.html'),
+    'http://127.0.0.1:9001/s/abcd/Continuity%20lesson.html'
+  );
+  assert.equal(
+    api.canonicalizeStageUrl('http://127.0.0.1:9001/s/abcd/微积分 连续性.html'),
+    'http://127.0.0.1:9001/s/abcd/%E5%BE%AE%E7%A7%AF%E5%88%86%20%E8%BF%9E%E7%BB%AD%E6%80%A7.html'
+  );
+  assert.equal(
+    api.canonicalizeStageUrl('http://127.0.0.1:9001/s/abcd/Continuity%20lesson.html'),
+    'http://127.0.0.1:9001/s/abcd/Continuity%20lesson.html'
+  );
+
+  assert.equal(
+    api.formatLessonEyebrow(sampleCatalog.lessons[0]),
+    'CALCULUS I  ·  CALC1-L01  ·  2026-09-07  ·  P1'
+  );
+  assert.equal(api.buildCalendarLocateUrl(sampleCatalog.lessons[0]), '/?view=day&date=2026-09-07');
+  assert.equal(api.buildCalendarLocateUrl(null), '/');
+  assert.equal(api.isLocalRevealEnabled(sampleCatalog), false);
+  assert.equal(api.isLocalRevealEnabled({ capabilities: { allow_local_file_actions: true } }), true);
+
+  // Step 4 R5 P1-2: trusted-shell blackout shortcut resolution & honest Cover footer shortcuts.
+  assert.equal(api.resolveStageKeyAction({ stagePresent: false, stageBlackout: false, isFullscreen: false, key: 'b' }), 'none');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: false, isFullscreen: false, key: 'b' }), 'blackout_on');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: false, isFullscreen: false, key: 'B' }), 'blackout_on');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: true, isFullscreen: false, key: 'b' }), 'blackout_off');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: true, isFullscreen: false, key: 'Escape' }), 'blackout_off');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: true, isFullscreen: true, key: 'Escape' }), 'blackout_off');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: false, isFullscreen: false, key: 'Escape' }), 'exit_home');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: false, isFullscreen: true, key: 'Escape' }), 'none');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: false, isFullscreen: true, key: 'h' }), 'exit_home');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: false, isFullscreen: true, key: 'M' }), 'exit_home');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: false, isFullscreen: false, key: ' ' }), 'none');
+  assert.equal(api.resolveStageKeyAction({ stagePresent: true, stageBlackout: false, isFullscreen: false, key: 't' }), 'none');
+
+  const projHtmlRaw = fs.readFileSync(
+    path.join(__dirname, '..', 'teachinghub', 'web', 'projection_shell.html'),
+    'utf8'
+  );
+  const footerMatch = projHtmlRaw.match(/<footer class="cover-footer"[\s\S]*?<\/footer>/);
+  assert.ok(footerMatch, 'projection_shell.html must include #cover-footer');
+  const footerCaps = [...footerMatch[0].matchAll(/<span class="kb-cap">([^<]+)<\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(footerCaps, ['F', '↵', '↑ ↓', 'H', 'B', 'Esc']);
 });

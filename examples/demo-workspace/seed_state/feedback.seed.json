@@ -9,7 +9,7 @@
       "status": "open",
       "misconception": "Confusing f(c) with the two-sided limit at x = c",
       "material_action": "Add side-by-side removable vs jump graph comparison",
-      "note": "Synthetic demo feedback entry",
+      "note": "Observed during warm-up check on piecewise continuity graphs.",
       "created_at": "2026-09-07T10:00:00Z",
       "updated_at": "2026-09-07T10:00:00Z"
     },
@@ -21,7 +21,7 @@
       "status": "addressed",
       "misconception": "Forgetting signed area under velocity graphs",
       "material_action": "Highlighted negative displacement examples in v2 booklet",
-      "note": "Synthetic demo course feedback",
+      "note": "Updated U1L1 worksheet table and v2 kinematics booklet with below-axis triangle breakdown.",
       "created_at": "2026-09-08T11:00:00Z",
       "updated_at": "2026-09-08T12:00:00Z"
     }

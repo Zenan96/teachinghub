@@ -4,11 +4,11 @@ Thank you for your interest in contributing to TeachingHub. Because TeachingHub 
 
 ## Core Contribution Rules
 
-1. **Zero Real Teaching Materials or Private Data**: Never commit real school schedules, copyrighted textbooks, exam banks, answer keys, student records, local machine home paths, or personal email addresses. Use only 100% original synthetic fixtures.
+1. **Zero Private School Data or Third-Party Copyrighted Curricula**: Never commit real school schedules, third-party copyrighted textbooks, exam banks, student records, local machine home paths, or personal email addresses. Demo fixtures must be either 100% original synthetic assets or author-owned original samples explicitly authorized for MIT release and sanitized of all private metadata.
 2. **Positive Asset Provenance Allowlist**: Every non-core-source file added to the repository — including demo documents, HTML decks, schedules, seed JSON files, screenshots, fonts, icons, and media — **must** be registered in `assets/ASSET_PROVENANCE_MANIFEST.json` with:
    - `path` (POSIX relative path)
    - `asset_class`
-   - `origin_type` (`original_synthetic` or `oss_third_party`)
+   - `origin_type` (`original_synthetic`, `author_original_sample`, or `oss_third_party`)
    - `license`
    - `generation_or_source`
    - `bytes` (exact file byte length)

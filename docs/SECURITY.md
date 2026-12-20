@@ -18,12 +18,14 @@ TeachingHub is a local-first web application designed to run exclusively on a si
 | Arbitrary code execution on opening a shared workspace | Workspace-declared `qa.hooks` never execute automatically; opt-in local CLI hooks require absolute path, regular non-symlink non-world-writable file, and exact 64-hex SHA-256 pin | `teachinghub/qa.py`, `teachinghub/__main__.py` |
 | Unintended personal data or private course materials entering open-source Git history | Positive asset provenance manifest + fail-closed full Git object graph & worktree scanner (`commit`, `tree`, `blob`, `tag`, shallow-clone rejection, compressed PNG metadata inspection) | `scripts/oss_leak_audit.py`, `assets/ASSET_PROVENANCE_MANIFEST.json` |
 
-## File Serving Neutralization
+## File Serving Neutralization & Default-Off Local Actions
 
 When `/api/file?rel=...` serves files from a configured course directory:
 
 - Hidden dotfiles, `.teachinghub/*`, `teachinghub.json`, symlinks, and traversal paths are rejected (`403`).
-- Active web formats (`.html`, `.htm`, `.xhtml`, `.svg`, `.js`, `.mjs`) are neutralized on download with `Content-Type: text/plain; charset=utf-8`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox`.
+- Active web formats (`.html`, `.htm`, `.xhtml`, `.svg`, `.svgz`, `.xml`, `.js`, `.mjs`) are neutralized on download with `Content-Type: text/plain; charset=utf-8`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: sandbox; default-src 'none'`.
+- Plain-text and documentation notes (`.md`, `.markdown`, `.txt`, `.tex`, `.csv`, `.json`) are served inline as `Content-Type: text/plain; charset=utf-8` with `X-Content-Type-Options: nosniff` so browsers preview them safely without script execution or MIME-triggered downloads.
+- Desktop OS file actions (`POST /api/open`, `POST /api/reveal`) are disabled by default (`server.allow_local_file_actions: false`) and require explicit workspace configuration plus dual same-origin CSRF headers and indexed-path containment checks.
 
 ## Repository Leak & Provenance Audit Gate
 

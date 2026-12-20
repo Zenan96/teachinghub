@@ -405,45 +405,32 @@ test('Real Chrome E2E: serve --demo console & projection shell render with 0 err
     assert.equal(shellState.afterNavCount, shellState.beforeNavCount);
     assert.equal(shellState.afterBarCount, shellState.beforeBarCount);
 
-    // Existing Classic UI checks continue running at "/classic".
-    await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/classic`);
-
-    // Wait for workspace data to render calendar lessons.
-    const calState = await chrome.client.evaluate(`(async () => {
+    // Test bilingual search, Recent, and Ops & QA directly on the unified "/" UI (classic.html retired in Step 5).
+    const searchHits = await chrome.client.evaluate(`(async () => {
+      const inp = document.getElementById('q');
+      inp.value = '极限';
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       for (let i = 0; i < 30; i++) {
-        if (document.querySelectorAll('.lesson-card').length > 0) break;
+        if (document.querySelectorAll('#view .search-group').length > 0) break;
         await new Promise(r => setTimeout(r, 100));
       }
-      return {
-        title: document.getElementById('workspace-title').textContent,
-        cards: document.querySelectorAll('.lesson-card').length
-      };
-    })()`);
-    assert.equal(calState.title, 'TeachingHub Demo Workspace');
-    assert.ok(calState.cards >= 3, `Expected demo calendar lesson cards, got ${calState.cards}`);
-
-    // Test bilingual search in real Chrome.
-    const searchHits = await chrome.client.evaluate(`(async () => {
-      const inp = document.getElementById('global-search');
-      inp.value = '极限';
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise(r => setTimeout(r, 150));
-      return document.querySelectorAll('#app-main article.card').length;
+      return document.querySelectorAll('#view .search-group').length;
     })()`);
     assert.ok(searchHits >= 1, 'Chinese concept query should match English demo materials');
 
-    // Visit Recent & Operations tabs cleanly.
     const opsChecks = await chrome.client.evaluate(`(async () => {
-      document.getElementById('nav-recent').click();
-      await new Promise(r => setTimeout(r, 250));
-      const recentRows = document.querySelectorAll('#app-main .row-item').length;
-      document.getElementById('nav-operations').click();
+      const inp = document.getElementById('q');
+      inp.value = '';
+      document.querySelectorAll('#hub-primary-nav button')[1]?.click();
       await new Promise(r => setTimeout(r, 200));
-      const qaRows = document.querySelectorAll('#app-main .row-item').length;
-      return { recentRows, qaRows };
+      const recentBuckets = document.querySelectorAll('#view .date-bucket').length;
+      document.querySelectorAll('#hub-primary-nav button')[3]?.click();
+      await new Promise(r => setTimeout(r, 200));
+      const hasQa = Boolean(document.querySelector('#view .qa-report'));
+      return { recentBuckets, hasQa };
     })()`);
-    assert.ok(opsChecks.recentRows >= 1);
-    assert.ok(opsChecks.qaRows >= 3);
+    assert.ok(opsChecks.recentBuckets >= 1);
+    assert.equal(opsChecks.hasQa, true);
 
     // Navigate to Classroom Projection shell in two independent Chrome windows/tabs.
     await navigateAndWait(chrome.client, `http://127.0.0.1:${hub.hubPort}/projection`);
@@ -778,12 +765,20 @@ test('Real Chrome Isolation Negative Control: malicious active decks record stri
       await sleep(500);
     }
 
-    // Also perform a real CDP user-gesture mouse click inside the stage iframe on D4's giant <a> link!
-    const box = await chrome.client.evaluate(`(() => {
+    // Enter immersive stage mode on D4 so the real CDP user-gesture mouse click lands directly inside
+    // the full-viewport sandboxed #stage-frame on D4's giant <a> link!
+    const box = await chrome.client.evaluate(`(async () => {
+      for (let i = 0; i < 30; i++) {
+        const b = document.getElementById('btn-start');
+        if (b && !b.disabled) { b.click(); break; }
+        await new Promise(r => setTimeout(r, 100));
+      }
+      await new Promise(r => setTimeout(r, 120));
       const f = document.getElementById('stage-frame');
       const r = f.getBoundingClientRect();
-      return { x: r.left + 80, y: r.top + 60 };
+      return { x: r.left + 80, y: r.top + 60, inStage: document.body.classList.contains('stage-present') };
     })()`);
+    assert.equal(box.inStage, true, 'D4 should enter stage-present before user-gesture click probe');
     await chrome.client.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
     await chrome.client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
     await sleep(500);
@@ -1148,31 +1143,29 @@ test('Real Chrome E2E (Step 1 R2): slot projection target, classic view/q handof
     assert.equal(opsLanding.pathname, '/');
     assert.equal(opsLanding.hasQa, true);
 
-    // 2b-classic: Direct /classic?view=operations still works cleanly while /classic remains available.
-    await navigateAndWait(chrome.client, `${baseUrl}/classic?view=operations`);
-    const classicOps = await waitUntil(`(() => {
-      const nav = document.getElementById('nav-operations');
-      const hasForm = Boolean(document.getElementById('course-fb-form'));
-      return (nav && nav.classList.contains('on') && hasForm) ? { tab: nav.dataset.tab } : null;
-    })()`);
-    assert.equal(classicOps.tab, 'operations');
-
-    // 2c: Direct /classic?view=search&q=Limits still honors classic query params cleanly.
-    await navigateAndWait(chrome.client, `${baseUrl}/classic?view=search&q=Limits`);
-    const classicSearch = await waitUntil(`(() => {
-      const nav = document.getElementById('nav-search');
-      const inp = document.getElementById('global-search');
-      const cards = Array.from(document.querySelectorAll('#app-main article.card'));
-      if (!nav || !nav.classList.contains('on') || !inp || cards.length === 0) return null;
+    // 2b-retired: /classic returns 404 after Step 5 retirement, while /recent, /materials, and /?q=Limits render natively in index.html.
+    const retiredResp = await fetch(`${baseUrl}/classic`);
+    assert.equal(retiredResp.status, 404, '/classic must return 404 after Step 5 retirement');
+    await navigateAndWait(chrome.client, `${baseUrl}/recent`);
+    const deepRecent = await waitUntil(`Boolean(document.querySelector('.recent-bar')) && document.querySelectorAll('#hub-primary-nav button')[1]?.classList.contains('on')`);
+    assert.equal(deepRecent, true);
+    await navigateAndWait(chrome.client, `${baseUrl}/materials`);
+    const deepLib = await waitUntil(`Boolean(document.querySelector('#view .lib-bar') && document.querySelector('#view table.res'))`);
+    assert.equal(deepLib, true);
+    await navigateAndWait(chrome.client, `${baseUrl}/?q=Limits`);
+    const deepSearch = await waitUntil(`(() => {
+      const inp = document.getElementById('q');
+      const groups = Array.from(document.querySelectorAll('#view .search-group'));
+      if (!inp || groups.length === 0) return null;
       return {
         queryVal: inp.value,
-        cardCount: cards.length,
-        allCardsText: cards.map(c => c.textContent || '').join(' | ')
+        groupCount: groups.length,
+        allText: groups.map(g => g.textContent || '').join(' | ')
       };
     })()`);
-    assert.equal(classicSearch.queryVal, 'Limits');
-    assert.ok(classicSearch.cardCount >= 1);
-    assert.ok(classicSearch.allCardsText.includes('CALC1-L01_Limits_Student.pdf'));
+    assert.equal(deepSearch.queryVal, 'Limits');
+    assert.ok(deepSearch.groupCount >= 1);
+    assert.ok(deepSearch.allText.includes('CALC1-L01_Limits_Student.pdf'));
 
     // 2d: From "/", type "Limits" and press Enter -> renders native live Search view right on "/"!
     await navigateAndWait(chrome.client, `${baseUrl}/`);
@@ -2512,93 +2505,7 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
     })()`);
     await waitUntil(`(document.getElementById('gfexisting')?.textContent || '').includes('course_rule_ev')`);
 
-    // === R3 Classic UI (/classic): prior-slot historical feedback is strictly read-only in Operations AND Lesson Modal;
-    //     current Derivatives lesson & course feedback still update normally via Classic! ===
-    await navigateAndWait(chrome.client, `${baseUrl}/classic`);
-    await waitUntil(`Boolean(document.getElementById('nav-operations'))`);
-    await chrome.client.evaluate(`document.getElementById('nav-operations')?.click()`);
-    await waitUntil(`Boolean(document.querySelector('.row-item[data-fb-id="${contAddrFb.id}"]'))`);
-
-    const classicOpsState = await chrome.client.evaluate(`(() => {
-      const inspect = (id) => {
-        const el = document.querySelector('.row-item[data-fb-id="' + id + '"]');
-        const sel = el ? el.querySelector('select[data-ops-fb]') : null;
-        return el ? {
-          priorReadonly: el.getAttribute('data-prior-readonly'),
-          selectCount: el.querySelectorAll('select').length,
-          selectValue: sel ? sel.value : null,
-          text: el.textContent || ''
-        } : null;
-      };
-      return {
-        contOpen: inspect(${JSON.stringify(contOpenFb.id)}),
-        contAddr: inspect(${JSON.stringify(contAddrFb.id)}),
-        deriv: inspect(${JSON.stringify(derivFb.id)}),
-        course: inspect(${JSON.stringify(courseFbId)})
-      };
-    })()`);
-    assert.equal(classicOpsState.contOpen?.priorReadonly, '1');
-    assert.equal(classicOpsState.contOpen?.selectCount, 0, 'Classic Operations must render prior-slot open feedback strictly read-only with 0 selects');
-    assert.ok(classicOpsState.contOpen?.text.includes('调课前历史（只读）'));
-    assert.equal(classicOpsState.contAddr?.priorReadonly, '1');
-    assert.equal(classicOpsState.contAddr?.selectCount, 0, 'Classic Operations must render prior-slot addressed feedback strictly read-only with 0 selects');
-    assert.ok(classicOpsState.contAddr?.text.includes('orig_continuity_evidence.pdf'));
-    assert.equal(classicOpsState.deriv?.priorReadonly, null);
-    assert.equal(classicOpsState.deriv?.selectCount, 1, 'Current Derivatives lesson feedback must stay editable in Classic');
-    assert.equal(classicOpsState.course?.priorReadonly, null);
-    assert.equal(classicOpsState.course?.selectCount, 1, 'Course-level feedback must stay editable in Classic');
-
-    // Update current Derivatives feedback & course-level feedback from Classic Operations (proving Classic still works cleanly with fingerprint).
-    await chrome.client.evaluate(`(() => {
-      const sel = document.querySelector('select[data-ops-fb="${derivFb.id}"]');
-      if (sel) {
-        sel.value = 'declined';
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    })()`);
-    await waitUntil(`document.querySelector('.row-item[data-fb-id="${derivFb.id}"]')?.getAttribute('data-fb-status') === 'declined'`);
-    await chrome.client.evaluate(`(() => {
-      const sel = document.querySelector('select[data-ops-fb="${courseFbId}"]');
-      if (sel) {
-        sel.value = 'open';
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    })()`);
-    await waitUntil(`document.querySelector('.row-item[data-fb-id="${courseFbId}"]')?.getAttribute('data-fb-status') === 'open'`);
-
-    // Check Classic Calendar lesson modal #modal-history-records preserves evidence read-only with 0 selects,
-    // and current Derivatives feedback status <select data-fb-status> also works with fingerprint metadata.
-    await chrome.client.evaluate(`(() => {
-      document.getElementById('nav-calendar')?.click();
-      for (let i = 0; i < 2; i++) {
-        if (document.querySelector('.lesson-card[data-lesson-id="${derivedLessonId}"]')) break;
-        document.getElementById('cal-next')?.click();
-      }
-    })()`);
-    await waitUntil(`Boolean(document.querySelector('.lesson-card[data-lesson-id="${derivedLessonId}"]'))`);
-    await chrome.client.evaluate(`document.querySelector('.lesson-card[data-lesson-id="${derivedLessonId}"]')?.click()`);
-    await waitUntil(`Boolean(document.getElementById('modal-history-records'))`);
-    const classicModalHistory = await chrome.client.evaluate(`(() => {
-      const box = document.getElementById('modal-history-records');
-      if (box) box.open = true;
-      return {
-        selectCount: box ? box.querySelectorAll('select,button').length : -1,
-        text: box?.textContent || ''
-      };
-    })()`);
-    assert.equal(classicModalHistory.selectCount, 0);
-    assert.ok(classicModalHistory.text.includes('orig_continuity_evidence.pdf'));
-
-    await chrome.client.evaluate(`(() => {
-      const sel = document.querySelector('select[data-fb-status="${derivFb.id}"]');
-      if (sel) {
-        sel.value = 'addressed';
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    })()`);
-    await waitUntil(`document.querySelector('#modal-body .row-item[data-fb-id="${derivFb.id}"]')?.getAttribute('data-fb-status') === 'addressed'`);
-
-    // Final backend ledger check: historical Continuity entries & evidence remained 100% untouched across both new UI and Classic!
+    // Final backend ledger check: historical Continuity entries & evidence remained 100% untouched while current Derivatives & course feedback updated!
     const opsFinal = await (await fetch(`${baseUrl}/api/operations`)).json();
     const byIdFinal = Object.fromEntries(opsFinal.operations.feedback.map((e) => [e.id, e]));
     assert.equal(byIdFinal[contOpenFb.id].status, 'open');
@@ -2606,7 +2513,7 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
     assert.equal(byIdFinal[contAddrFb.id].status, 'addressed');
     assert.equal(byIdFinal[contAddrFb.id].addressed_by, 'orig_continuity_evidence.pdf');
     assert.equal(byIdFinal[derivFb.id].status, 'addressed');
-    assert.equal(byIdFinal[courseFbId].status, 'open');
+    assert.equal(byIdFinal[courseFbId].status, 'addressed');
 
     const unexpectedErrors = pageErrors.filter((raw) => {
       try {
@@ -2625,6 +2532,767 @@ test('Real Chrome E2E (Step 3 R2): same-page rebuild locks drifted modal without
     });
     assert.equal(pageErrors.length - unexpectedErrors.length, 1, 'Expected exactly 1 intentional 409 Conflict network log from stale modal Decline test');
     assert.deepEqual(unexpectedErrors, [], `Expected 0 unexpected errors in Step 3 R3 E2E, got: ${unexpectedErrors.join('; ')}`);
+  });
+});
+
+test('Real Chrome E2E (Step 4): 1:1 Projection cover, course tabs, Start/Home Paused-Resume HUD, Folder safety, Calendar locate, and AB U1 demo deck', async () => {
+  await withCleanup(async (register) => {
+    const hub = await startTeachingHub(['serve', '--demo', '--port', '0']);
+    register(() => hub.stop());
+    const chrome = await launchChrome();
+    register(() => chrome.stop());
+
+    const pageErrors = [];
+    let allowInjectedStage503 = false;
+    chrome.client.on('Runtime.exceptionThrown', (params) => {
+      pageErrors.push(JSON.stringify(params.exceptionDetails || params));
+    });
+    chrome.client.on('Log.entryAdded', (params) => {
+      if (params.entry && params.entry.level === 'error') {
+        const entryUrl = String(params.entry.url || '');
+        const entryText = String(params.entry.text || '');
+        if (allowInjectedStage503 && entryUrl.includes(`127.0.0.1:${hub.stagePort}/s/`) && entryText.includes('503')) {
+          return;
+        }
+        pageErrors.push(JSON.stringify(params.entry));
+      }
+    });
+
+    const baseUrl = `http://127.0.0.1:${hub.hubPort}`;
+    const waitUntil = async (expr, timeoutMs = 6000) => {
+      const start = Date.now();
+      let last;
+      while (Date.now() - start < timeoutMs) {
+        last = await chrome.client.evaluate(expr);
+        if (last) return last;
+        await sleep(80);
+      }
+      throw new Error(`Timed out waiting for condition: ${expr} (last=${JSON.stringify(last)})`);
+    };
+
+    await navigateAndWait(chrome.client, `${baseUrl}/projection`);
+    await waitUntil(`document.querySelectorAll('#lesson-directory .lesson-item').length >= 4 && document.querySelectorAll('#course-track .course-tab').length >= 3`);
+
+    // 1. Initial all-history cover state: idle badge, 0 stage-frame, course tabs with ready counts.
+    const initCover = await chrome.client.evaluate(`({
+      status: document.getElementById('cover-status-badge')?.getAttribute('data-state'),
+      hasFrame: Boolean(document.getElementById('stage-frame')),
+      startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+      courseTabCount: document.querySelectorAll('#course-track .course-tab').length,
+      lessonCount: document.querySelectorAll('#lesson-directory .lesson-item').length
+    })`);
+    assert.equal(initCover.status, 'idle');
+    assert.equal(initCover.hasFrame, false);
+    assert.equal(initCover.startDisabled, true);
+    assert.ok(initCover.courseTabCount >= 3);
+    assert.ok(initCover.lessonCount >= 4);
+
+    // 2. Course switcher filters directory to CALC1 and back to All cleanly.
+    await chrome.client.evaluate(`document.querySelector('#course-track .course-tab[data-course-tab="CALC1"]')?.click()`);
+    const calcOnly = await waitUntil(`(() => {
+      const items = Array.from(document.querySelectorAll('#lesson-directory .lesson-item'));
+      return items.length > 0 && items.every(b => b.dataset.courseId === 'CALC1') ? items.length : null;
+    })()`);
+    assert.ok(calcOnly >= 2);
+    await chrome.client.evaluate(`document.querySelector('#course-track .course-tab[data-course-tab=""]')?.click()`);
+    await waitUntil(`document.querySelectorAll('#lesson-directory .lesson-item').length === ${initCover.lessonCount}`);
+
+    // 3. Select CALC1-L01 -> ready badge, roadmap topic pills, strict sandbox="" static_only AB U1 deck, verified handout, Folder default-off popover.
+    await chrome.client.evaluate(`document.querySelector('#lesson-directory .lesson-item[data-lesson-id="CALC1-L01"]')?.click()`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && !document.getElementById('btn-start')?.disabled && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'CALC1::CALC1-L01'`);
+    const readyState = await chrome.client.evaluate(`({
+      status: document.getElementById('cover-status-badge')?.getAttribute('data-state'),
+      roadmap: document.getElementById('cover-roadmap')?.textContent || '',
+      subtitle: document.getElementById('active-lesson-subtitle')?.textContent || '',
+      startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+      handoutDisabled: Boolean(document.getElementById('btn-handout')?.disabled),
+      calHref: document.getElementById('btn-calendar')?.getAttribute('href') || '',
+      sandbox: document.getElementById('stage-frame')?.getAttribute('sandbox'),
+      stageSrc: document.getElementById('stage-frame')?.getAttribute('src') || '',
+      hostOpacityOnCover: getComputedStyle(document.getElementById('stage-host')).opacity,
+      hostPointerOnCover: getComputedStyle(document.getElementById('stage-host')).pointerEvents
+    })`);
+    assert.equal(readyState.status, 'ready');
+    assert.ok(readyState.roadmap.includes('K1–K7') && readyState.roadmap.includes('Q1–Q7'));
+    assert.ok(readyState.roadmap.includes('1.1') && readyState.roadmap.includes('1.2'));
+    assert.ok(readyState.subtitle.includes('16'));
+    assert.equal(readyState.hostOpacityOnCover, '0', 'Cover must stay pure (no visible half-page iframe under hero)');
+    assert.equal(readyState.hostPointerOnCover, 'none');
+    assert.equal(readyState.startDisabled, false);
+    assert.equal(readyState.handoutDisabled, false);
+    assert.equal(readyState.calHref, '/?view=day&date=2026-09-07');
+    assert.equal(readyState.sandbox, '');
+    const deckHtml = await (await fetch(readyState.stageSrc)).text();
+    assert.ok(deckHtml.includes('Continuity at a Point and on an Interval'));
+    assert.ok(deckHtml.includes('KaTeX_Main'));
+    assert.ok(deckHtml.includes('data-key="Q7c"'));
+    assert.ok(deckHtml.includes('data:image/svg+xml;base64,'));
+    assert.equal(deckHtml.toLowerCase().includes('<script'), false);
+    // P1-2: Real R3 Q4 jump discontinuity at x=0 left limit = 2, right limit = -1, f(0) = -1.
+    assert.ok(deckHtml.includes('\\lim\\limits_{x\\to0^-}f(x)=2'));
+    assert.ok(deckHtml.includes('\\lim\\limits_{x\\to0^+}f(x)=-1'));
+    assert.equal(deckHtml.includes('\\lim\\limits_{x\\to0^+}f(x)=1'), false);
+
+    // 3b. Step 4 R2 P1-1: switching to PHYS1-L01 with an artificially delayed response must IMMEDIATELY unmount
+    // the previous Calculus deck, keep Start/Enter blocked until Physics is confirmed ready, and stay on Physics
+    // error state (never falling back to Calculus) if Physics fails to load.
+    await chrome.client.evaluate(`(() => {
+      window.__thOrigFetch = window.fetch.bind(window);
+      window.__thSelectGate = null;
+      window.__thSelectMode = 'delay';
+      window.fetch = function(input, init) {
+        const url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (url.includes('/api/projection/session/select') && window.__thSelectMode !== 'pass') {
+          const mode = window.__thSelectMode;
+          const orig = window.__thOrigFetch;
+          return new Promise((resolve, reject) => {
+            window.__thSelectGate = () => {
+              if (mode === 'fail') {
+                reject(new Error('Simulated physics deck timeout'));
+              } else {
+                orig(input, init).then(resolve, reject);
+              }
+            };
+          });
+        }
+        return window.__thOrigFetch(input, init);
+      };
+      document.querySelector('#lesson-directory .lesson-item[data-lesson-id="PHYS1-L01"]')?.click();
+    })()`);
+    await waitUntil(`typeof window.__thSelectGate === 'function'`);
+    const midDelay = await chrome.client.evaluate(`(() => {
+      // Attempt BOTH clicking Start and pressing Enter while Physics is still loading.
+      document.getElementById('btn-start')?.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      return {
+        eyebrow: document.getElementById('cover-eyebrow')?.textContent || '',
+        title: document.getElementById('active-lesson-title')?.textContent || '',
+        status: document.getElementById('cover-status-badge')?.getAttribute('data-state'),
+        hasFrame: Boolean(document.getElementById('stage-frame')),
+        startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+        inStagePresent: document.body.classList.contains('stage-present')
+      };
+    })()`);
+    assert.ok(midDelay.eyebrow.includes('PHYSICS I') && midDelay.title.includes('Kinematics'));
+    assert.equal(midDelay.status, 'loading');
+    assert.equal(midDelay.hasFrame, false, 'Previous Calculus iframe must be unmounted immediately on lesson switch');
+    assert.equal(midDelay.startDisabled, true, 'Start button must be disabled until newly selected deck is ready');
+    assert.equal(midDelay.inStagePresent, false, 'Start/Enter must NOT enter stage with stale Calculus deck');
+
+    // Release delayed Physics response -> becomes ready -> Enter enters stage showing Physics (never Calculus).
+    await chrome.client.evaluate(`(() => { window.__thSelectMode = 'pass'; window.__thSelectGate(); })()`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && !document.getElementById('btn-start')?.disabled && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'PHYS1::PHYS1-L01'`);
+    const physReady = await chrome.client.evaluate(`(() => {
+      document.body.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      return {
+        inStagePresent: document.body.classList.contains('stage-present'),
+        frameLesson: document.getElementById('stage-frame')?.getAttribute('data-lesson-key') || '',
+        stageSrc: document.getElementById('stage-frame')?.getAttribute('src') || ''
+      };
+    })()`);
+    assert.equal(physReady.inStagePresent, true);
+    assert.equal(physReady.frameLesson, 'PHYS1::PHYS1-L01');
+    const physDeckHtml = await (await fetch(physReady.stageSrc)).text();
+    assert.ok(physDeckHtml.includes('Physics Kinematics Deck'));
+    assert.equal(physDeckHtml.includes('Continuity at a Point'), false);
+    await chrome.client.evaluate(`document.getElementById('thHomeBtn')?.click()`);
+    await waitUntil(`!document.body.classList.contains('stage-present')`);
+
+    // Switch back to CALC1-L01 (ready), then switch to PHYS1-L01 with a failing select response -> must remain on Physics error state, NEVER falling back to Calculus!
+    await chrome.client.evaluate(`document.querySelector('#lesson-directory .lesson-item[data-lesson-id="CALC1-L01"]')?.click()`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'CALC1::CALC1-L01'`);
+    await chrome.client.evaluate(`(() => {
+      window.__thSelectGate = null;
+      window.__thSelectMode = 'fail';
+      document.querySelector('#lesson-directory .lesson-item[data-lesson-id="PHYS1-L01"]')?.click();
+    })()`);
+    await waitUntil(`typeof window.__thSelectGate === 'function'`);
+    await chrome.client.evaluate(`(() => { window.__thSelectMode = 'pass'; window.__thSelectGate(); })()`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'error'`);
+    const failState = await chrome.client.evaluate(`(() => {
+      window.fetch = window.__thOrigFetch;
+      document.getElementById('btn-start')?.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      return {
+        eyebrow: document.getElementById('cover-eyebrow')?.textContent || '',
+        title: document.getElementById('active-lesson-title')?.textContent || '',
+        status: document.getElementById('cover-status-badge')?.getAttribute('data-state'),
+        hasFrame: Boolean(document.getElementById('stage-frame')),
+        startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+        inStagePresent: document.body.classList.contains('stage-present'),
+        emptyText: document.getElementById('empty-stage')?.textContent || ''
+      };
+    })()`);
+    assert.ok(failState.eyebrow.includes('PHYSICS I') && failState.title.includes('Kinematics'), 'Failure must stay on Physics lesson, not fall back to Calculus');
+    assert.equal(failState.status, 'error');
+    assert.equal(failState.hasFrame, false);
+    assert.equal(failState.startDisabled, true);
+    assert.equal(failState.inStagePresent, false);
+    assert.ok(failState.emptyText.includes('Simulated physics deck timeout'));
+
+    // 3c. Step 4 R3 P1: Real Chrome CDP Fetch injection where session/select SUCCEEDS (200)
+    //     but the stage deck document returns HTTP 503 (tested at BOTH Request stage and Response stage!).
+    //     iframe.onload MUST NOT falsely mark ready; Start & Enter must stay blocked; retryable error shown;
+    //     after recovery, Retry loads ONLY Physics (never falling back to Calculus) with strict sandbox="".
+    await chrome.client.evaluate(`document.querySelector('#lesson-directory .lesson-item[data-lesson-id="CALC1-L01"]')?.click()`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && !document.getElementById('btn-start')?.disabled && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'CALC1::CALC1-L01'`);
+
+    let cdpStage503Mode = 'off';
+    const onFetchPaused = (params) => {
+      if (cdpStage503Mode === 'request' || cdpStage503Mode === 'response') {
+        chrome.client.send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 503,
+          responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+          body: Buffer.from('<!doctype html><html><body><h1>503 Service Unavailable</h1></body></html>').toString('base64')
+        }).catch(() => {});
+      } else {
+        chrome.client.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+      }
+    };
+    chrome.client.on('Fetch.requestPaused', onFetchPaused);
+    try {
+      // (a) Request-stage 503 on stage document after select succeeds.
+      allowInjectedStage503 = true;
+      cdpStage503Mode = 'request';
+      await chrome.client.send('Fetch.enable', {
+        patterns: [{ urlPattern: `http://127.0.0.1:${hub.stagePort}/s/*`, requestStage: 'Request' }]
+      });
+      await chrome.client.evaluate(`document.querySelector('#lesson-directory .lesson-item[data-lesson-id="PHYS1-L01"]')?.click()`);
+      await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'error'`);
+      const stage503Req = await chrome.client.evaluate(`(() => {
+        document.getElementById('btn-start')?.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        return {
+          eyebrow: document.getElementById('cover-eyebrow')?.textContent || '',
+          title: document.getElementById('active-lesson-title')?.textContent || '',
+          status: document.getElementById('cover-status-badge')?.getAttribute('data-state'),
+          hasFrame: Boolean(document.getElementById('stage-frame')),
+          startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+          inStagePresent: document.body.classList.contains('stage-present'),
+          retryVisible: getComputedStyle(document.getElementById('empty-actions')).display !== 'none'
+        };
+      })()`);
+      assert.ok(stage503Req.eyebrow.includes('PHYSICS I') && stage503Req.title.includes('Kinematics'));
+      assert.equal(stage503Req.status, 'error');
+      assert.equal(stage503Req.hasFrame, false, '503 stage iframe must be torn down, never treated as ready');
+      assert.equal(stage503Req.startDisabled, true);
+      assert.equal(stage503Req.inStagePresent, false, 'Start/Enter must NOT enter stage on HTTP 503 deck');
+      assert.equal(stage503Req.retryVisible, true, 'Retry action must be visible on delivery failure');
+
+      // (b) Response-stage 503 (stage_server returns 200, wire response rewritten to 503 before Chrome renders it).
+      cdpStage503Mode = 'response';
+      await chrome.client.send('Fetch.enable', {
+        patterns: [{ urlPattern: `http://127.0.0.1:${hub.stagePort}/s/*`, requestStage: 'Response' }]
+      });
+      await chrome.client.evaluate(`document.getElementById('btn-stage-retry')?.click()`);
+      await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'error' && document.getElementById('empty-stage')?.textContent.includes('DELIVERED_BODY_MISMATCH')`);
+      const stage503Resp = await chrome.client.evaluate(`(() => {
+        document.getElementById('btn-start')?.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        return {
+          eyebrow: document.getElementById('cover-eyebrow')?.textContent || '',
+          title: document.getElementById('active-lesson-title')?.textContent || '',
+          hasFrame: Boolean(document.getElementById('stage-frame')),
+          startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+          inStagePresent: document.body.classList.contains('stage-present'),
+          retryVisible: getComputedStyle(document.getElementById('empty-actions')).display !== 'none'
+        };
+      })()`);
+      assert.ok(stage503Resp.eyebrow.includes('PHYSICS I') && stage503Resp.title.includes('Kinematics'));
+      assert.equal(stage503Resp.hasFrame, false);
+      assert.equal(stage503Resp.startDisabled, true);
+      assert.equal(stage503Resp.inStagePresent, false);
+      assert.equal(stage503Resp.retryVisible, true);
+
+      // (c) Recover (disable 503 injection) and click Retry -> loads ONLY Physics with strict sandbox="".
+      cdpStage503Mode = 'off';
+      await chrome.client.send('Fetch.disable');
+      allowInjectedStage503 = false;
+      await chrome.client.evaluate(`document.getElementById('btn-stage-retry')?.click()`);
+      await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && !document.getElementById('btn-start')?.disabled && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'PHYS1::PHYS1-L01'`);
+      const recovered = await chrome.client.evaluate(`(() => {
+        document.body.focus();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        return {
+          inStagePresent: document.body.classList.contains('stage-present'),
+          frameLesson: document.getElementById('stage-frame')?.getAttribute('data-lesson-key') || '',
+          sandbox: document.getElementById('stage-frame')?.getAttribute('sandbox'),
+          stageSrc: document.getElementById('stage-frame')?.getAttribute('src') || ''
+        };
+      })()`);
+      assert.equal(recovered.inStagePresent, true);
+      assert.equal(recovered.frameLesson, 'PHYS1::PHYS1-L01');
+      assert.equal(recovered.sandbox, '', 'Iframe sandbox="" isolation must not be relaxed');
+      const recoveredHtml = await (await fetch(recovered.stageSrc)).text();
+      assert.ok(recoveredHtml.includes('Physics Kinematics Deck'));
+      assert.ok(recoveredHtml.includes('KaTeX_Main'));
+      assert.ok(recoveredHtml.includes('data:image/svg+xml;base64,'));
+      assert.equal(recoveredHtml.includes('Continuity at a Point'), false);
+      const physHandoutBtnDisabled = await chrome.client.evaluate(`Boolean(document.getElementById('btn-handout')?.disabled)`);
+      assert.equal(physHandoutBtnDisabled, false, 'PHYS1-L01 Worksheet button must be enabled with verified grant');
+      const physPdfResp = await fetch(`${baseUrl}/api/projection/handout?course_id=PHYS1&lesson_id=PHYS1-L01`);
+      assert.equal(physPdfResp.status, 200);
+      assert.ok((await physPdfResp.text()).startsWith('%PDF-'));
+      await chrome.client.evaluate(`document.getElementById('thHomeBtn')?.click()`);
+      await waitUntil(`!document.body.classList.contains('stage-present')`);
+    } finally {
+      cdpStage503Mode = 'off';
+      allowInjectedStage503 = false;
+      await chrome.client.send('Fetch.disable').catch(() => {});
+    }
+
+    // Re-select CALC1-L01 cleanly for Folder/Start/Home/EN/Calendar assertions.
+    await chrome.client.evaluate(`document.querySelector('#lesson-directory .lesson-item[data-lesson-id="CALC1-L01"]')?.click()`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && !document.getElementById('btn-start')?.disabled && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'CALC1::CALC1-L01'`);
+
+    // Check Folder popover respects allow_local_file_actions=false default-off security.
+    await chrome.client.evaluate(`document.getElementById('btn-folder')?.click()`);
+    await waitUntil(`document.getElementById('folder-popover')?.classList.contains('open')`);
+    const folderInfo = await chrome.client.evaluate(`({
+      deckText: document.getElementById('folder-deck-val')?.textContent || '',
+      hoText: document.getElementById('folder-handout-val')?.textContent || '',
+      revealDisplay: document.getElementById('btn-folder-reveal')?.style.display || '',
+      noteText: document.getElementById('folder-policy-note')?.textContent || ''
+    })`);
+    assert.ok(folderInfo.deckText.includes('deck.html'));
+    assert.ok(folderInfo.hoText.includes('CALC1-L01_Limits_Student.pdf'));
+    assert.equal(folderInfo.revealDisplay, 'none', 'Local reveal button must stay hidden when allow_local_file_actions=false');
+    assert.ok(folderInfo.noteText.includes('/api/reveal'));
+    await chrome.client.evaluate(`document.getElementById('btn-folder-close')?.click()`);
+    await waitUntil(`!document.getElementById('folder-popover')?.classList.contains('open')`);
+
+    // 4. Start lesson -> Immersive Stage Mode with floating #thHomeBtn HUD -> P1-2 Blackout (B/Esc/button/click) -> Home (H/click) returns to Cover in Paused/Resume state!
+    const coverFooterState = await chrome.client.evaluate(`(() => {
+      const caps = Array.from(document.querySelectorAll('#cover-footer .kb-cap')).map(el => el.textContent.trim());
+      return { caps, text: document.getElementById('cover-footer')?.textContent || '' };
+    })()`);
+    assert.deepEqual(coverFooterState.caps, ['F', '↵', '↑ ↓', 'H', 'B', 'Esc'], 'Cover footer must only advertise implemented Web-shell shortcuts');
+    assert.equal(coverFooterState.caps.includes('Space'), false, 'Unimplemented Space shortcut must not be advertised');
+    assert.equal(coverFooterState.caps.includes('T'), false, 'Unimplemented T shortcut must not be advertised');
+
+    await chrome.client.evaluate(`document.getElementById('btn-start')?.click()`);
+    await waitUntil(`document.body.classList.contains('stage-present')`);
+    const stageHudState = await chrome.client.evaluate(`(() => {
+      const f = document.getElementById('stage-frame');
+      const r = f ? f.getBoundingClientRect() : { width: 0, height: 0 };
+      const hb = document.getElementById('thHomeBtn');
+      const hr = hb ? hb.getBoundingClientRect() : { width: 0, height: 0 };
+      return { w: r.width, h: r.height, homeVisible: hr.width > 0 && hr.height > 0, sandbox: f ? f.getAttribute('sandbox') : null };
+    })()`);
+    assert.ok(stageHudState.w >= 700 && stageHudState.h >= 400, `Expected full-viewport stage iframe, got ${JSON.stringify(stageHudState)}`);
+    assert.equal(stageHudState.homeVisible, true, 'Floating #thHomeBtn must be visible in Stage Present mode');
+    assert.equal(stageHudState.sandbox, '', 'Iframe sandbox="" isolation must remain strict');
+
+    // Step 4 R5 P1-2: Pressing B in Stage Present must raise full-viewport opaque blackout curtain covering #stage-frame without relaxing sandbox="".
+    await chrome.client.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true, cancelable: true }))`);
+    await waitUntil(`document.body.classList.contains('stage-blackout')`);
+    const blackoutOn = await chrome.client.evaluate(`(() => {
+      const c = document.getElementById('stage-blackout');
+      const f = document.getElementById('stage-frame');
+      const host = document.getElementById('stage-host');
+      const cr = c ? c.getBoundingClientRect() : { width: 0, height: 0 };
+      const fr = f ? f.getBoundingClientRect() : { width: 0, height: 0 };
+      const cs = c ? getComputedStyle(c) : null;
+      const hs = host ? getComputedStyle(host) : null;
+      const hitTop = document.elementFromPoint(Math.floor(window.innerWidth / 2), Math.floor(window.innerHeight / 2));
+      return {
+        bodyBlackout: document.body.classList.contains('stage-blackout'),
+        inStagePresent: document.body.classList.contains('stage-present'),
+        display: cs ? cs.display : '',
+        opacity: cs ? cs.opacity : '',
+        bg: cs ? cs.backgroundColor : '',
+        curtainZ: cs ? Number(cs.zIndex) : 0,
+        hostZ: hs ? Number(hs.zIndex) : 0,
+        coversFrame: cr.width >= fr.width && cr.height >= fr.height && cr.width >= 700 && cr.height >= 400,
+        centerHitInsideCurtain: Boolean(c && hitTop && (hitTop === c || c.contains(hitTop))),
+        ariaHidden: c ? c.getAttribute('aria-hidden') : null,
+        sandbox: f ? f.getAttribute('sandbox') : null
+      };
+    })()`);
+    assert.equal(blackoutOn.bodyBlackout, true);
+    assert.equal(blackoutOn.inStagePresent, true);
+    assert.equal(blackoutOn.display, 'flex');
+    assert.equal(blackoutOn.opacity, '1');
+    assert.ok(blackoutOn.curtainZ > blackoutOn.hostZ, `Expected blackout zIndex (${blackoutOn.curtainZ}) > stage-host zIndex (${blackoutOn.hostZ})`);
+    assert.equal(blackoutOn.coversFrame, true, 'Blackout curtain must completely cover #stage-frame');
+    assert.equal(blackoutOn.centerHitInsideCurtain, true, 'Center viewport hit-test must land on #stage-blackout curtain, obscuring #stage-frame');
+    assert.equal(blackoutOn.ariaHidden, 'false');
+    assert.equal(blackoutOn.sandbox, '', 'Blackout must not relax iframe sandbox=""');
+
+    // Esc clears blackout without exiting Stage Present.
+    await chrome.client.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+    await waitUntil(`!document.body.classList.contains('stage-blackout')`);
+    const afterEsc = await chrome.client.evaluate(`({
+      blackout: document.body.classList.contains('stage-blackout'),
+      inStagePresent: document.body.classList.contains('stage-present'),
+      ariaHidden: document.getElementById('stage-blackout')?.getAttribute('aria-hidden')
+    })`);
+    assert.equal(afterEsc.blackout, false);
+    assert.equal(afterEsc.inStagePresent, true);
+    assert.equal(afterEsc.ariaHidden, 'true');
+
+    // HUD Blackout button toggles curtain on, clicking curtain dismisses it.
+    await chrome.client.evaluate(`document.getElementById('btn-stage-blackout')?.click()`);
+    await waitUntil(`document.body.classList.contains('stage-blackout')`);
+    await chrome.client.evaluate(`document.getElementById('stage-blackout')?.click()`);
+    await waitUntil(`!document.body.classList.contains('stage-blackout')`);
+
+    // Pressing H while blacked out clears blackout AND returns to Cover cleanly.
+    await chrome.client.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'B', bubbles: true, cancelable: true }))`);
+    await waitUntil(`document.body.classList.contains('stage-blackout')`);
+    await chrome.client.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true }))`);
+    await waitUntil(`!document.body.classList.contains('stage-present') && !document.body.classList.contains('stage-blackout')`);
+    const pausedCover = await chrome.client.evaluate(`({
+      status: document.getElementById('cover-status-badge')?.getAttribute('data-state'),
+      startText: document.getElementById('start-label')?.textContent || '',
+      hasPausedPill: Boolean(document.querySelector('#lesson-directory .lesson-item.active .mini-tag.paused')),
+      blackoutCleared: !document.body.classList.contains('stage-blackout')
+    })`);
+    assert.equal(pausedCover.status, 'paused');
+    assert.equal(pausedCover.hasPausedPill, true);
+    assert.equal(pausedCover.blackoutCleared, true);
+
+    // 5. Bilingual EN toggle translates Cover cleanly without layout error.
+    await chrome.client.evaluate(`document.getElementById('btn-lang')?.click()`);
+    await waitUntil(`document.getElementById('start-label')?.textContent === 'Resume'`);
+    const enCheck = await chrome.client.evaluate(`({
+      startText: document.getElementById('start-label')?.textContent || '',
+      wsText: document.getElementById('handout-label')?.textContent || '',
+      calText: document.getElementById('calendar-label')?.textContent || '',
+      folderText: document.getElementById('folder-label')?.textContent || ''
+    })`);
+    assert.equal(enCheck.startText, 'Resume');
+    assert.equal(enCheck.wsText, 'Worksheet');
+    assert.equal(enCheck.calText, 'Calendar');
+    assert.equal(enCheck.folderText, 'Folder');
+
+    // 6. Clicking Calendar quick link lands directly on Day View for 2026-09-07 with CALC1-L01 AB U1 slides & worksheets!
+    await chrome.client.evaluate(`document.getElementById('btn-calendar')?.click()`);
+    await waitUntil(`location.pathname === '/' && (document.querySelector('#view .day-bar h2')?.textContent || '').includes('2026-09-07')`);
+    const dayLocate = await chrome.client.evaluate(`({
+      heading: document.querySelector('#view .day-bar h2')?.textContent || '',
+      viewText: document.getElementById('view')?.textContent || ''
+    })`);
+    assert.ok(dayLocate.heading.includes('2026-09-07'));
+    assert.ok(dayLocate.viewText.includes('CALC1-L01_Limits_Homework_Student.pdf'));
+    assert.ok(dayLocate.viewText.includes('CALC1-L01_Limits_Student.pdf'));
+
+    // 7. Step 4 R2 P1-3: open CALC1-L02 (2026-09-09 Derivatives as Instantaneous Rates), click its linked practice PDF, and verify actual opened PDF matches Derivatives/Rate of Change (not Limit Laws).
+    await navigateAndWait(chrome.client, `${baseUrl}/?view=day&date=2026-09-09`);
+    await waitUntil(`(document.querySelector('#view .day-bar h2')?.textContent || '').includes('2026-09-09')`);
+    await chrome.client.evaluate(`(() => {
+      const el = Array.from(document.querySelectorAll('#view .f')).find(node => (node.getAttribute('title') || '').includes('CALC1-L02_Derivatives_Practice.pdf'));
+      el?.click();
+    })()`);
+    await waitUntil(`document.getElementById('file-inspector')?.classList.contains('show')`);
+    const l02Day = await chrome.client.evaluate(`(() => {
+      const a = document.querySelector('#file-inspector a[href*="/api/file"]');
+      return {
+        text: document.getElementById('view')?.textContent || '',
+        inspectorText: document.getElementById('file-inspector')?.textContent || '',
+        href: a ? a.getAttribute('href') : ''
+      };
+    })()`);
+    assert.ok(l02Day.text.includes('Derivatives as Instantaneous Rates'));
+    assert.ok(l02Day.inspectorText.includes('CALC1-L02_Derivatives_Practice.pdf'));
+    assert.ok(l02Day.href.includes('CALC1-L02_Derivatives_Practice.pdf'));
+    const l02PdfResp = await fetch(`${baseUrl}${l02Day.href}`);
+    assert.equal(l02PdfResp.status, 200);
+    const l02PdfBuf = Buffer.from(await l02PdfResp.arrayBuffer()).toString('latin1');
+    assert.ok(l02PdfBuf.includes('Average and Instantaneous Rate of Change'));
+    assert.ok(l02PdfBuf.includes('Unit 2 Lesson 1 Derivatives Practice'));
+    assert.equal(l02PdfBuf.includes('Limit Laws'), false);
+
+    // 8. Calendar week & day views for Physics I: clicking PHYS1-L01 on Calendar prefers the 2-page PDF worksheet,
+    // and clicking Markdown notes serves inline text/plain; charset=utf-8 (never text/markdown download trap).
+    await navigateAndWait(chrome.client, `${baseUrl}/?view=cal`);
+    await waitUntil(`Boolean(document.querySelector('#view .grp[data-lesson-id="PHYS1-L01"] .pill'))`);
+    await chrome.client.evaluate(`document.querySelector('#view .grp[data-lesson-id="PHYS1-L01"] .pill')?.click()`);
+    await waitUntil(`document.getElementById('file-inspector')?.classList.contains('show')`);
+    const physCalPick = await chrome.client.evaluate(`(() => {
+      const a = document.querySelector('#file-inspector a[href*="/api/file"]');
+      return {
+        name: document.getElementById('fi-name')?.textContent || '',
+        href: a ? a.getAttribute('href') : ''
+      };
+    })()`);
+    assert.equal(physCalPick.name, 'PHYS1-L01_Kinematics_Student.pdf');
+    assert.ok(physCalPick.href.includes('PHYS1-L01_Kinematics_Student.pdf'));
+    const physCalPdfResp = await fetch(`${baseUrl}${physCalPick.href}`);
+    assert.equal(physCalPdfResp.status, 200);
+    assert.equal(physCalPdfResp.headers.get('content-type'), 'application/pdf');
+
+    await navigateAndWait(chrome.client, `${baseUrl}/?view=day&date=2026-09-08`);
+    await waitUntil(`(document.querySelector('#view .day-bar h2')?.textContent || '').includes('2026-09-08')`);
+    await chrome.client.evaluate(`(() => {
+      const el = Array.from(document.querySelectorAll('#view .f')).find(node => (node.getAttribute('title') || '').includes('PHYS1-L01_Kinematics_Booklet_Student_v2.md'));
+      el?.click();
+    })()`);
+    await waitUntil(`document.getElementById('file-inspector')?.classList.contains('show')`);
+    const physMdHref = await chrome.client.evaluate(`document.querySelector('#file-inspector a[href*="/api/file"]')?.getAttribute('href') || ''`);
+    assert.ok(physMdHref.includes('PHYS1-L01_Kinematics_Booklet_Student_v2.md'));
+    const physMdResp = await fetch(`${baseUrl}${physMdHref}`);
+    assert.equal(physMdResp.status, 200);
+    assert.equal(physMdResp.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.ok((physMdResp.headers.get('content-disposition') || '').includes('inline'));
+
+    assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in Step 4 E2E, got: ${pageErrors.join('; ')}`);
+  });
+});
+
+test('Real Chrome E2E (Step 4 R4): space & CJK entry filenames succeed while 503 and truncated 200 stay blocked and retryable', async () => {
+  await withCleanup(async (register) => {
+    const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-step4-r4-e2e-'));
+    logResource({ kind: 'tmpdir', path: wsDir });
+    register(() => fs.rmSync(wsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+    fs.mkdirSync(path.join(wsDir, 'schedules'), { recursive: true });
+    const spaceDir = path.join(wsDir, 'courses', 'Calculus_I', 'projection', 'L01_space');
+    const cjkDir = path.join(wsDir, 'courses', 'Calculus_I', 'projection', 'L02_cjk');
+    fs.mkdirSync(spaceDir, { recursive: true });
+    fs.mkdirSync(cjkDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(wsDir, 'schedules', 'calc1.csv'),
+      [
+        'lesson_id,date,period,title,kind,topics,notes',
+        'CALC1-L01,2026-09-07,P1,Continuity With Space Entry,lesson,1.2,Space filename test',
+        'CALC1-L02,2026-09-09,P1,Continuity With Chinese Entry,lesson,1.3,Chinese filename test'
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'teachinghub.json'),
+      JSON.stringify(
+        {
+          schema_version: 'teachinghub-config-1',
+          workspace_name: 'Step4 R4 URL Encoding Workspace',
+          locale: 'zh-CN',
+          server: { host: '127.0.0.1', port: 0 },
+          courses: [
+            {
+              id: 'CALC1',
+              name: 'Calculus I',
+              short: 'Calc I',
+              color: '#2C5D82',
+              root: 'courses/Calculus_I',
+              schedule: { format: 'csv', path: 'schedules/calc1.csv' }
+            }
+          ],
+          projection: {
+            enabled: true,
+            static_only: true,
+            allow_sandboxed_active_decks: false,
+            decks_glob: 'courses/*/projection/*/BUILD.json'
+          }
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(spaceDir, 'BUILD.json'),
+      JSON.stringify({ title: 'Continuity Lesson (Space Entry)', lesson_id: 'CALC1-L01', entry_html: 'Continuity lesson.html' }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(spaceDir, 'Continuity lesson.html'),
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Space Entry</title></head><body><h1>Space Entry Continuity Deck</h1><p>Verified static projection content with spaces in entry filename.</p></body></html>',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(cjkDir, 'BUILD.json'),
+      JSON.stringify({ title: '微积分连续性课件', lesson_id: 'CALC1-L02', entry_html: '微积分 连续性课件.html' }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(cjkDir, '微积分 连续性课件.html'),
+      '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>中文课件</title></head><body><h1>中文连续性演示课件</h1><p>包含中文与空格入口文件名的静态投屏内容。</p></body></html>',
+      'utf8'
+    );
+
+    const hub = await startTeachingHub(['serve', '--workspace', wsDir, '--port', '0']);
+    register(() => hub.stop());
+    const chrome = await launchChrome();
+    register(() => chrome.stop());
+
+    const pageErrors = [];
+    let allowInjected503 = false;
+    chrome.client.on('Runtime.exceptionThrown', (params) => {
+      pageErrors.push(JSON.stringify(params.exceptionDetails || params));
+    });
+    chrome.client.on('Log.entryAdded', (params) => {
+      if (params.entry && params.entry.level === 'error') {
+        const entryUrl = String(params.entry.url || '');
+        const entryText = String(params.entry.text || '');
+        if (allowInjected503 && entryUrl.includes(`127.0.0.1:${hub.stagePort}/s/`) && entryText.includes('503')) {
+          return;
+        }
+        pageErrors.push(JSON.stringify(params.entry));
+      }
+    });
+
+    const baseUrl = `http://127.0.0.1:${hub.hubPort}`;
+    const waitUntil = async (expr, timeoutMs = 6000) => {
+      const start = Date.now();
+      let last;
+      while (Date.now() - start < timeoutMs) {
+        last = await chrome.client.evaluate(expr);
+        if (last) return last;
+        await sleep(80);
+      }
+      throw new Error(`Timed out waiting for condition: ${expr} (last=${JSON.stringify(last)})`);
+    };
+
+    await navigateAndWait(chrome.client, `${baseUrl}/projection`);
+    await waitUntil(`document.querySelectorAll('#lesson-directory .lesson-item').length === 2`);
+
+    // 1. Entry filename with SPACE ("Continuity lesson.html") -> ready, Start enters stage cleanly with sandbox="".
+    await chrome.client.evaluate(`document.querySelector('#lesson-directory .lesson-item[data-lesson-id="CALC1-L01"]')?.click()`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && !document.getElementById('btn-start')?.disabled && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'CALC1::CALC1-L01'`);
+    const spaceState = await chrome.client.evaluate(`(() => {
+      document.getElementById('btn-start')?.click();
+      return {
+        inStagePresent: document.body.classList.contains('stage-present'),
+        sandbox: document.getElementById('stage-frame')?.getAttribute('sandbox'),
+        src: document.getElementById('stage-frame')?.getAttribute('src') || ''
+      };
+    })()`);
+    assert.equal(spaceState.inStagePresent, true);
+    assert.equal(spaceState.sandbox, '');
+    assert.ok(spaceState.src.endsWith('/Continuity%20lesson.html'), spaceState.src);
+    const spaceHtml = await (await fetch(spaceState.src)).text();
+    assert.ok(spaceHtml.includes('Space Entry Continuity Deck'));
+    await chrome.client.evaluate(`document.getElementById('thHomeBtn')?.click()`);
+    await waitUntil(`!document.body.classList.contains('stage-present')`);
+
+    // 2. Entry filename with CHINESE + SPACE ("微积分 连续性课件.html") -> ready, Enter enters stage with ONLY current deck!
+    await chrome.client.evaluate(`document.querySelector('#lesson-directory .lesson-item[data-lesson-id="CALC1-L02"]')?.click()`);
+    await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && !document.getElementById('btn-start')?.disabled && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'CALC1::CALC1-L02'`);
+    const cjkState = await chrome.client.evaluate(`(() => {
+      document.body.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      return {
+        inStagePresent: document.body.classList.contains('stage-present'),
+        sandbox: document.getElementById('stage-frame')?.getAttribute('sandbox'),
+        src: document.getElementById('stage-frame')?.getAttribute('src') || ''
+      };
+    })()`);
+    assert.equal(cjkState.inStagePresent, true);
+    assert.equal(cjkState.sandbox, '');
+    assert.ok(cjkState.src.endsWith('/%E5%BE%AE%E7%A7%AF%E5%88%86%20%E8%BF%9E%E7%BB%AD%E6%80%A7%E8%AF%BE%E4%BB%B6.html'), cjkState.src);
+    const cjkHtml = await (await fetch(cjkState.src)).text();
+    assert.ok(cjkHtml.includes('中文连续性演示课件'));
+    assert.equal(cjkHtml.includes('Space Entry Continuity Deck'), false);
+    await chrome.client.evaluate(`document.getElementById('thHomeBtn')?.click()`);
+    await waitUntil(`!document.body.classList.contains('stage-present')`);
+
+    // 3. Inject HTTP 503 AND truncated 200 on CALC1-L01 ("Continuity lesson.html") -> both stay blocked & retryable;
+    //    after recovery, Retry projects ONLY CALC1-L01 without falling back to CALC1-L02.
+    let mode = 'off';
+    const onPaused = (params) => {
+      if (mode === '503') {
+        chrome.client.send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 503,
+          responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+          body: Buffer.from('<h1>503</h1>').toString('base64')
+        }).catch(() => {});
+      } else if (mode === 'truncate') {
+        // Even with HTTP 200 + Timing-Allow-Origin, a truncated body fails entry_bytes verification!
+        chrome.client.send('Fetch.fulfillRequest', {
+          requestId: params.requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: 'Content-Type', value: 'text/html; charset=utf-8' },
+            { name: 'Timing-Allow-Origin', value: `http://127.0.0.1:${hub.hubPort}` }
+          ],
+          body: Buffer.from('<!doctype html><html><h1').toString('base64')
+        }).catch(() => {});
+      } else {
+        chrome.client.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+      }
+    };
+    chrome.client.on('Fetch.requestPaused', onPaused);
+    try {
+      allowInjected503 = true;
+      mode = '503';
+      await chrome.client.send('Fetch.enable', {
+        patterns: [{ urlPattern: `http://127.0.0.1:${hub.stagePort}/s/*`, requestStage: 'Request' }]
+      });
+      await chrome.client.evaluate(`document.querySelector('#lesson-directory .lesson-item[data-lesson-id="CALC1-L01"]')?.click()`);
+      await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'error'`);
+      const blocked503 = await chrome.client.evaluate(`(() => {
+        document.getElementById('btn-start')?.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        return {
+          title: document.getElementById('active-lesson-title')?.textContent || '',
+          hasFrame: Boolean(document.getElementById('stage-frame')),
+          startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+          inStagePresent: document.body.classList.contains('stage-present'),
+          retryVisible: getComputedStyle(document.getElementById('empty-actions')).display !== 'none'
+        };
+      })()`);
+      assert.ok(blocked503.title.includes('Continuity With Space Entry'));
+      assert.equal(blocked503.hasFrame, false);
+      assert.equal(blocked503.startDisabled, true);
+      assert.equal(blocked503.inStagePresent, false);
+      assert.equal(blocked503.retryVisible, true);
+
+      // Truncated HTTP 200 response at Response stage (stage_server sent full 200, wire truncated body).
+      allowInjected503 = false;
+      mode = 'truncate';
+      await chrome.client.send('Fetch.enable', {
+        patterns: [{ urlPattern: `http://127.0.0.1:${hub.stagePort}/s/*`, requestStage: 'Response' }]
+      });
+      await chrome.client.evaluate(`document.getElementById('btn-stage-retry')?.click()`);
+      await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'error' && document.getElementById('empty-stage')?.textContent.includes('DELIVERED_BODY_MISMATCH')`);
+      const blockedTrunc = await chrome.client.evaluate(`(() => {
+        document.getElementById('btn-start')?.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        return {
+          title: document.getElementById('active-lesson-title')?.textContent || '',
+          hasFrame: Boolean(document.getElementById('stage-frame')),
+          startDisabled: Boolean(document.getElementById('btn-start')?.disabled),
+          inStagePresent: document.body.classList.contains('stage-present'),
+          retryVisible: getComputedStyle(document.getElementById('empty-actions')).display !== 'none'
+        };
+      })()`);
+      assert.ok(blockedTrunc.title.includes('Continuity With Space Entry'));
+      assert.equal(blockedTrunc.hasFrame, false);
+      assert.equal(blockedTrunc.startDisabled, true);
+      assert.equal(blockedTrunc.inStagePresent, false);
+      assert.equal(blockedTrunc.retryVisible, true);
+
+      // Recover and click Retry -> CALC1-L01 succeeds with strict sandbox="".
+      mode = 'off';
+      await chrome.client.send('Fetch.disable');
+      await chrome.client.evaluate(`document.getElementById('btn-stage-retry')?.click()`);
+      await waitUntil(`document.getElementById('cover-status-badge')?.getAttribute('data-state') === 'ready' && !document.getElementById('btn-start')?.disabled && document.getElementById('stage-frame')?.getAttribute('data-lesson-key') === 'CALC1::CALC1-L01'`);
+      const recovered = await chrome.client.evaluate(`(() => {
+        document.body.focus();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        return {
+          inStagePresent: document.body.classList.contains('stage-present'),
+          frameLesson: document.getElementById('stage-frame')?.getAttribute('data-lesson-key') || '',
+          sandbox: document.getElementById('stage-frame')?.getAttribute('sandbox'),
+          src: document.getElementById('stage-frame')?.getAttribute('src') || ''
+        };
+      })()`);
+      assert.equal(recovered.inStagePresent, true);
+      assert.equal(recovered.frameLesson, 'CALC1::CALC1-L01');
+      assert.equal(recovered.sandbox, '');
+      assert.ok(recovered.src.endsWith('/Continuity%20lesson.html'));
+    } finally {
+      mode = 'off';
+      allowInjected503 = false;
+      await chrome.client.send('Fetch.disable').catch(() => {});
+    }
+
+    assert.deepEqual(pageErrors, [], `Expected 0 console/page errors in Step 4 R4 E2E, got: ${pageErrors.join('; ')}`);
   });
 });
 }

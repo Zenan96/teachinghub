@@ -51,6 +51,13 @@ Sandboxed active decks have an opaque `null` origin and cannot access `window.pa
 
 No file paths, workspace payloads, or API tokens are ever sent into the stage iframe.
 
+### Verified Delivery, Trusted-Shell Blackout & Web Shortcuts
+
+- **Verified Delivery Before Entry**: Switching lessons immediately unmounts the previous deck iframe and blocks **Start** / `Enter` until `POST /api/projection/session/status` and `PerformanceResourceTiming` (with canonical URL percent-encoding for spaces and non-ASCII filenames) confirm HTTP `200` delivery matching the expected byte length. Delivery failures (`503`, truncated responses, inactive leases) stay in a retryable error state on the selected lesson and never fall back to a previous course's deck.
+- **Trusted-Shell Blackout (`B`)**: While presenting, pressing `B` (or clicking **Blackout** in the floating stage HUD) raises a full-viewport opaque parent-shell curtain (`#stage-blackout`) above the stage iframe without relaxing `<iframe sandbox="">` isolation. Pressing `B`, `Esc`, or clicking the curtain restores the stage; pressing `H` or returning to Cover clears blackout automatically.
+- **Implemented Web-Shell Shortcuts**: `F` (Full screen), `↵` (Start/Resume), `↑ ↓` (Switch lessons on Cover), `H` (Return to Cover Home), `B` (Blackout while presenting), `Esc` (Dismiss blackout or exit non-fullscreen stage).
+- **Web Fallback Boundaries vs. Planned `v0.2` Native macOS App**: Browser projection uses drag-to-screen + Fullscreen API, browser PDF tabs for verified handouts, default-off read-only folder inspection (`server.allow_local_file_actions: false`), and two-origin iframe sandboxing rather than AppKit `NSScreen` / `PDFKit` / Finder / `WKContentWorld`.
+
 ## 2. Independent Student Handout Grants
 
 Scanner discovery (`scanner.py`) and deck `BUILD.json` metadata (`ws_pdf`, `ws_pdf_sha256`) are treated strictly as **unverified candidates**. They never enable student handout projection by themselves.

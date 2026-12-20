@@ -6,27 +6,45 @@
       "asset_class": "screenshot",
       "origin_type": "original_synthetic",
       "license": "MIT",
-      "generation_or_source": "Captured via headless Chrome CDP from TeachingHub serve --demo synthetic workspace (en locale)",
-      "bytes": 61031,
-      "sha256": "9e5ae82c6744858f6105c8ace93fcb218cd0ded109c0a90bd80fcd691afab8b3"
+      "generation_or_source": "Captured via headless Chrome CDP (1440x640, metadata-stripped PNG) from TeachingHub serve --demo Teacher Console Calendar Week View (en locale)",
+      "bytes": 69994,
+      "sha256": "bb63dfe1c96db8e8a8305a0d620847c10a5343d357b65ef45471539dcd2fa647"
     },
     {
       "path": "docs/assets/demo-console-zh.png",
       "asset_class": "screenshot",
       "origin_type": "original_synthetic",
       "license": "MIT",
-      "generation_or_source": "Captured via headless Chrome CDP from TeachingHub serve --demo synthetic workspace (zh-CN locale)",
-      "bytes": 64791,
-      "sha256": "7a9f3693a3eb8b6f2db5750c35cb2fe91f0d2401eb6d854ab14457e203153b7e"
+      "generation_or_source": "Captured via headless Chrome CDP (1440x640, metadata-stripped PNG) from TeachingHub serve --demo Teacher Console Calendar Week View (zh-CN locale)",
+      "bytes": 72337,
+      "sha256": "8e68add2e6c08297186fcd90d1b8628cd393a172fb3a5ba3a4650f4c73b4f1a5"
+    },
+    {
+      "path": "docs/assets/demo-projection-cover.png",
+      "asset_class": "screenshot",
+      "origin_type": "original_synthetic",
+      "license": "MIT",
+      "generation_or_source": "Captured via headless Chrome CDP (1440x900, metadata-stripped PNG) from TeachingHub serve --demo /projection Cover Home (en locale)",
+      "bytes": 96589,
+      "sha256": "33857c3f9ec846484d48773a7a42a277a1815473b1dd668d6934d4daac269f69"
     },
     {
       "path": "docs/assets/demo-projection-stage.png",
       "asset_class": "screenshot",
       "origin_type": "original_synthetic",
       "license": "MIT",
-      "generation_or_source": "Captured via headless Chrome CDP from TeachingHub serve --demo /projection synthetic workspace",
-      "bytes": 115612,
-      "sha256": "bfbf38a880bed9c6808954acc29a212aa87ef4ea44276bf38787fa4deff302ae"
+      "generation_or_source": "Captured via headless Chrome CDP (1440x900, metadata-stripped PNG) from TeachingHub serve --demo /projection isolated static_only stage (original Physics I APMath R3 Kinematics K1 + floating HUD)",
+      "bytes": 120590,
+      "sha256": "d71f481d83f74911b623a7062ad70ec12e088ba8a0a16c52ed7df0a8058b8a20"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/homework/CALC1-L01_Limits_Homework_Student.pdf",
+      "asset_class": "example_document",
+      "origin_type": "author_original_sample",
+      "license": "MIT",
+      "generation_or_source": "Author-original AP Calculus AB Unit 1 Lesson 4 Continuity student homework v2.0 PDF (sanitized, uncompressed-xref stdlib-verifiable, MIT demo asset)",
+      "bytes": 83382,
+      "sha256": "f14a12003e9cc446e5729bee5a758bada20c2a6fe46a2023d768ed2afcb90b53"
     },
     {
       "path": "examples/demo-workspace/courses/Calculus_I/notes/U1_Limits_Summary_Student_v1.md",
@@ -34,8 +52,8 @@
       "origin_type": "original_synthetic",
       "license": "MIT",
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 189,
-      "sha256": "da7825f0ae06f6fe6ac1a90c968edc0aad16e6b78186bf6436d4d9829fb41602"
+      "bytes": 558,
+      "sha256": "93652e456499c9565870dfbac70addca40aa49da53ddcb6bba3c7f226e801941"
     },
     {
       "path": "examples/demo-workspace/courses/Calculus_I/notes/U1_Limits_Summary_Student_v2.md",
@@ -43,53 +61,62 @@
       "origin_type": "original_synthetic",
       "license": "MIT",
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 246,
-      "sha256": "7178c776112522002b16f36f45aa58a9f16188aaab41d903e0179128981d1e68"
+      "bytes": 1135,
+      "sha256": "03827dade579ac6f1642970903a2be1289a6777e0b03947d11b9d9493fc7f20b"
     },
     {
       "path": "examples/demo-workspace/courses/Calculus_I/projection/L01_limits/BUILD.json",
       "asset_class": "example_document",
       "origin_type": "original_synthetic",
       "license": "MIT",
-      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 175,
-      "sha256": "b8d082f0232db9f8a1239fcf6f705a86c9f79c5b1813a35b310923e1f2403f3e"
+      "generation_or_source": "TeachingHub demo projection deck build manifest (AP Calculus AB Unit 1 Lesson 4 Continuity, 16 screens)",
+      "bytes": 370,
+      "sha256": "878d145ae534acf685063f0477f4d445ca8181c22b9436848d6a1cadae5957a4"
     },
     {
       "path": "examples/demo-workspace/courses/Calculus_I/projection/L01_limits/deck.html",
       "asset_class": "example_html_deck",
-      "origin_type": "original_synthetic",
+      "origin_type": "author_original_sample",
+      "license": "MIT (author-original lesson content & KaTeX 0.18 CSS); SIL OFL-1.1 (embedded KaTeX WOFF2 fonts; see THIRD_PARTY_NOTICES.md)",
+      "generation_or_source": "Author-authorized curated sample: AP Calculus AB Unit 1 Lesson 4 Continuity 16-screen R3 classroom projection deck compiled to zero-script static_only HTML with KaTeX 0.18.4 typography and pure-vector TikZ SVGs",
+      "bytes": 784183,
+      "sha256": "73df5e9627992d41ddd884ea8f6c1b74dca52708f6ab67228eee4683a75deb93"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Calculus_I/slides/CALC1-L01_Limits_Slides_Teacher.pdf",
+      "asset_class": "example_document",
+      "origin_type": "author_original_sample",
       "license": "MIT",
-      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 1134,
-      "sha256": "09cdc3714f707e6723389aee860dd77ca1516af00bb941c69b8d1a78ee35f11f"
+      "generation_or_source": "Author-original AP Calculus AB Unit 1 Lesson 4 Continuity teacher slides v2.0 PDF (sanitized, metadata-clean, MIT demo asset)",
+      "bytes": 228832,
+      "sha256": "aa71483eaeb1385be459c5d6600be03df19e7648daf4029cc6c004fe4c3b121c"
     },
     {
       "path": "examples/demo-workspace/courses/Calculus_I/worksheets/CALC1-L01_Limits_Student.pdf",
       "asset_class": "example_document",
-      "origin_type": "original_synthetic",
+      "origin_type": "author_original_sample",
       "license": "MIT",
-      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 894,
-      "sha256": "03bf759ddf30d9751ea4ef7eebc607a12c9832ed751164a3f781b8e2075094f5"
+      "generation_or_source": "Author-original AP Calculus AB Unit 1 Lesson 4 Continuity student worksheet v2.0 PDF (sanitized, uncompressed-xref stdlib-verifiable, MIT demo asset)",
+      "bytes": 198625,
+      "sha256": "7efb58f095facbbf85449ce3ac83b1b5d01cd728237b2ee93e7d9eabbc9be072"
     },
     {
       "path": "examples/demo-workspace/courses/Calculus_I/worksheets/CALC1-L01_Limits_Teacher_Key.pdf",
       "asset_class": "example_document",
-      "origin_type": "original_synthetic",
+      "origin_type": "author_original_sample",
       "license": "MIT",
-      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 861,
-      "sha256": "ea86eab7a65f4ff4e120fde7f065546e7fc9757d22cc9946eadc3b552d82ef8e"
+      "generation_or_source": "Author-original AP Calculus AB Unit 1 Lesson 4 Continuity teacher worksheet key v2.0 PDF (sanitized, metadata-clean, MIT demo asset)",
+      "bytes": 201540,
+      "sha256": "aa5210a70227dc09a06dcdc1e8063aaf8eed98878a60629998e2b0876a4044da"
     },
     {
       "path": "examples/demo-workspace/courses/Calculus_I/worksheets/CALC1-L02_Derivatives_Practice.pdf",
       "asset_class": "example_document",
-      "origin_type": "original_synthetic",
+      "origin_type": "author_original_sample",
       "license": "MIT",
-      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 798,
-      "sha256": "95e16452bca5fe8431f4c5fa12e3c3265b1e1d7302dc006a9e3e025f4d0fb9b6"
+      "generation_or_source": "Author-original AP Calculus AB Unit 2 Lesson 1 average and instantaneous rate of change practice v2.0 PDF (sanitized, metadata-clean, MIT demo asset)",
+      "bytes": 27475,
+      "sha256": "06f81322b03fcdaede9d49dc4eaa0dd3a22ecb48461e2b54ab11113b979c20a4"
     },
     {
       "path": "examples/demo-workspace/courses/Physics_I/notes/PHYS1-L01_Kinematics_Booklet_Student_v1.md",
@@ -97,8 +124,8 @@
       "origin_type": "original_synthetic",
       "license": "MIT",
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 115,
-      "sha256": "57cf9cc79a5e28cacd699fa8ebb6e2644f5d5b02992b2e6870a70fa7deefb939"
+      "bytes": 562,
+      "sha256": "026b8f602898ed3bd2f0999fa2742efccdc348888dd8bb8682e4ae3aeed27fe5"
     },
     {
       "path": "examples/demo-workspace/courses/Physics_I/notes/PHYS1-L01_Kinematics_Booklet_Student_v2.md",
@@ -106,26 +133,35 @@
       "origin_type": "original_synthetic",
       "license": "MIT",
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 148,
-      "sha256": "78bcd58ba12b446fe09fd27e7568eb8c90ca668b8447d8033f170e6fd55d26b9"
+      "bytes": 1020,
+      "sha256": "1c9684d9667ce6e48935a104dd5e19c2dd1e758745c0bed24c07359b6c0b23e5"
     },
     {
       "path": "examples/demo-workspace/courses/Physics_I/projection/L01_kinematics/BUILD.json",
       "asset_class": "example_document",
       "origin_type": "original_synthetic",
       "license": "MIT",
-      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 134,
-      "sha256": "37e7295400e20cb6b39fd70296fbd244309f3e66d48469a9adfa8ade18ba1664"
+      "generation_or_source": "TeachingHub demo projection deck build manifest (Physics I Unit 1 Lesson 1 Kinematics, 4 screens + linked student worksheet)",
+      "bytes": 355,
+      "sha256": "d71c7b619a8a8972f40bfde712be47bcb1346bc27709b27e5e0386154d857398"
     },
     {
       "path": "examples/demo-workspace/courses/Physics_I/projection/L01_kinematics/deck.html",
       "asset_class": "example_html_deck",
       "origin_type": "original_synthetic",
+      "license": "MIT (original content & KaTeX 0.18 CSS); SIL OFL-1.1 (embedded KaTeX WOFF2 fonts; see THIRD_PARTY_NOTICES.md)",
+      "generation_or_source": "Original APMath-style Physics I Unit 1 Lesson 1 Kinematics 4-screen R3 classroom projection deck compiled to zero-script static_only HTML with KaTeX 0.18.4 typography and pure-vector TikZ SVGs",
+      "bytes": 488041,
+      "sha256": "b11f512dc48d0811697108feeeca331c4cc58d6addc8c4ce265f56f616e5fe74"
+    },
+    {
+      "path": "examples/demo-workspace/courses/Physics_I/worksheets/PHYS1-L01_Kinematics_Student.pdf",
+      "asset_class": "example_document",
+      "origin_type": "original_synthetic",
       "license": "MIT",
-      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 2166,
-      "sha256": "35609aa7f2ef00f2ea776336c9e9dde04c6e88097d5918a7dbfbc764ba6873f7"
+      "generation_or_source": "Original 2-page A4 APMath-spec LuaLaTeX Physics I Unit 1 Kinematics student worksheet PDF (TeX Gyre Heros + TeX Gyre Termes Math, 5.55cm pure-vector TikZ graphs, sanitized uncompressed-xref stdlib-verifiable, MIT demo asset)",
+      "bytes": 48215,
+      "sha256": "70077a90c0fc79ee0c95aeb9c19969912cb08db63b50d21c2ef23351329fd823"
     },
     {
       "path": "examples/demo-workspace/schedules/calc1.csv",
@@ -160,8 +196,8 @@
       "origin_type": "original_synthetic",
       "license": "MIT",
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 946,
-      "sha256": "3f8ab434d581a2129c6d0ed95ac1b4ef9616c4db531448cbdb8920878aed1907"
+      "bytes": 1038,
+      "sha256": "9843613257033398697b9ae23a18cf77767c964ddb345bc5c91bae1c5763af2d"
     },
     {
       "path": "examples/demo-workspace/seed_state/print_state.seed.json",
@@ -169,17 +205,17 @@
       "origin_type": "original_synthetic",
       "license": "MIT",
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 261,
-      "sha256": "25ac7f4d87718f692c65523ca1d20a48f235c8a1df92f80da4c47f211db71f9b"
+      "bytes": 518,
+      "sha256": "d289407bed71cc436cbb57588ad566926869ed781de5300e3337fc4f8075731f"
     },
     {
       "path": "examples/demo-workspace/seed_state/student_grants.seed.json",
       "asset_class": "example_seed",
       "origin_type": "original_synthetic",
       "license": "MIT",
-      "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
-      "bytes": 565,
-      "sha256": "44707aa7e8536d92d2302d8b3fd889ca1a17c0e670464eac9bbab82abf774a48"
+      "generation_or_source": "TeachingHub demo student handout projection grant seed (pinned to CALC1-L01 Continuity v2.0 and PHYS1-L01 Kinematics student worksheets)",
+      "bytes": 1065,
+      "sha256": "4ba5b3c7d6368d5411cf2fa0c4269bb826326883481495e2ea972ff125728871"
     },
     {
       "path": "examples/demo-workspace/teachinghub.json",
@@ -189,15 +225,6 @@
       "generation_or_source": "TeachingHub Phase 2 original synthetic demo generator",
       "bytes": 1649,
       "sha256": "a077b28b95dd4f9908a2c4b236ed006b2989d7940e0836fbe4c426f7b6da60ab"
-    },
-    {
-      "path": "teachinghub/web/classic.html",
-      "asset_class": "other_asset",
-      "origin_type": "original_synthetic",
-      "license": "MIT",
-      "generation_or_source": "TeachingHub OSS clean-room UI retained at /classic during 5-step live UI port (renamed from teachinghub/web/index.html)",
-      "bytes": 64439,
-      "sha256": "968dd9b619e91192c4a9b71d71774629639dc7b84dc74fe2508c47f0c11d9557"
     }
   ]
 }

@@ -99,6 +99,13 @@ class RegisteredDeck:
     entry_rel: str
     title: str
     lesson_id: str | None
+    subtitle: str | None = None
+    code: str | None = None
+    screens: int | None = None
+    core: tuple[str, ...] = ()
+    optional: tuple[str, ...] = ()
+    first_pool: str | None = None
+    first_seconds: int | None = None
 
 
 @dataclass(frozen=True)
@@ -119,6 +126,7 @@ class StageSessionRegistry:
         self._sessions: dict[str, ActiveDeckLease] = {}
         self._session_seq: dict[str, int] = {}
         self._tokens: dict[str, str] = {}
+        self._deliveries: dict[str, dict[str, Any]] = {}
         self._max_sessions = max(1, int(max_sessions))
         self._ttl_seconds = float(ttl_seconds)
 
@@ -133,6 +141,7 @@ class StageSessionRegistry:
             self._session_seq.pop(sid, None)
             if old is not None:
                 self._tokens.pop(old.lease_token, None)
+                self._deliveries.pop(old.lease_token, None)
 
     def select_deck(
         self,
@@ -162,6 +171,7 @@ class StageSessionRegistry:
             prev = self._sessions.pop(sid, None)
             if prev is not None:
                 self._tokens.pop(prev.lease_token, None)
+                self._deliveries.pop(prev.lease_token, None)
 
             if deck is None:
                 return sid, None, False
@@ -173,6 +183,7 @@ class StageSessionRegistry:
                 self._session_seq.pop(oldest_sid, None)
                 if evicted is not None:
                     self._tokens.pop(evicted.lease_token, None)
+                    self._deliveries.pop(evicted.lease_token, None)
 
             lease_token = secrets.token_hex(16)
             lease = ActiveDeckLease(
@@ -208,6 +219,107 @@ class StageSessionRegistry:
             if live_deck is None or live_deck.deck_dir != lease.deck.deck_dir:
                 return None
             return lease
+
+    def record_entry_delivery(
+        self,
+        lease_token: str,
+        *,
+        delivered: bool,
+        status: int | None,
+        content_bytes: int | None,
+    ) -> None:
+        """Record actual stage entry document delivery status for an active lease."""
+        if not isinstance(lease_token, str) or not LEASE_TOKEN_RE.fullmatch(lease_token):
+            return
+        with self._lock:
+            if lease_token not in self._tokens:
+                return
+            self._deliveries[lease_token] = {
+                "delivered": bool(delivered),
+                "status": status,
+                "entry_bytes": content_bytes,
+            }
+
+    def get_lease_status(
+        self,
+        session_id: str,
+        *,
+        lease_token: str,
+        deck_id: str,
+        seq: int | None,
+        current_decks: dict[str, RegisteredDeck],
+    ) -> dict[str, Any]:
+        """Verify whether an exact `(session_id, lease_token, deck_id, seq)` is active and delivered HTTP 200."""
+        if (
+            not isinstance(session_id, str)
+            or not SESSION_ID_RE.fullmatch(session_id)
+            or not isinstance(lease_token, str)
+            or not LEASE_TOKEN_RE.fullmatch(lease_token)
+            or not isinstance(deck_id, str)
+            or not DECK_ID_RE.fullmatch(deck_id)
+        ):
+            return {
+                "active": False,
+                "delivered": False,
+                "delivery_status": None,
+                "entry_bytes": None,
+                "reason_code": "LEASE_INACTIVE",
+            }
+        now = time.monotonic()
+        with self._lock:
+            self._evict_expired_unlocked(now)
+            lease = self._sessions.get(session_id)
+            if (
+                lease is None
+                or lease.lease_token != lease_token
+                or lease.deck_id != deck_id
+                or (seq is not None and lease.seq != seq)
+            ):
+                return {
+                    "active": False,
+                    "delivered": False,
+                    "delivery_status": None,
+                    "entry_bytes": None,
+                    "reason_code": "LEASE_INACTIVE",
+                }
+            live_deck = current_decks.get(lease.deck_id)
+            if live_deck is None or live_deck.deck_dir != lease.deck.deck_dir:
+                return {
+                    "active": False,
+                    "delivered": False,
+                    "delivery_status": None,
+                    "entry_bytes": None,
+                    "reason_code": "LEASE_INACTIVE",
+                }
+            rec = self._deliveries.get(lease_token)
+            if rec is None:
+                return {
+                    "active": True,
+                    "delivered": False,
+                    "delivery_status": None,
+                    "entry_bytes": None,
+                    "reason_code": "ENTRY_NOT_DELIVERED",
+                }
+            if (
+                rec["delivered"]
+                and rec["status"] == 200
+                and isinstance(rec["entry_bytes"], int)
+                and rec["entry_bytes"] > 0
+            ):
+                return {
+                    "active": True,
+                    "delivered": True,
+                    "delivery_status": 200,
+                    "entry_bytes": rec["entry_bytes"],
+                    "reason_code": "DELIVERED",
+                }
+            return {
+                "active": True,
+                "delivered": False,
+                "delivery_status": rec["status"],
+                "entry_bytes": None,
+                "reason_code": "ENTRY_DELIVERY_FAILED",
+            }
 
 
 def compute_deck_id(build_rel: str) -> str:
@@ -265,10 +377,32 @@ def discover_registered_decks(
                 continue
             entry_rel = entry_path.relative_to(deck_dir).as_posix()
             lesson_id = None
+            subtitle = None
+            code = None
+            screens = None
+            core: tuple[str, ...] = ()
+            optional: tuple[str, ...] = ()
+            first_pool = None
+            first_seconds = None
             try:
                 bmeta = json.loads(build_path.read_text(encoding="utf-8"))
-                if isinstance(bmeta, dict) and isinstance(bmeta.get("lesson_id"), str) and bmeta["lesson_id"].strip():
-                    lesson_id = bmeta["lesson_id"].strip()
+                if isinstance(bmeta, dict):
+                    if isinstance(bmeta.get("lesson_id"), str) and bmeta["lesson_id"].strip():
+                        lesson_id = bmeta["lesson_id"].strip()
+                    if isinstance(bmeta.get("subtitle"), str) and bmeta["subtitle"].strip():
+                        subtitle = bmeta["subtitle"].strip()
+                    if isinstance(bmeta.get("code"), str) and bmeta["code"].strip():
+                        code = bmeta["code"].strip()
+                    if type(bmeta.get("screens")) is int and bmeta["screens"] > 0:
+                        screens = bmeta["screens"]
+                    if isinstance(bmeta.get("core"), list):
+                        core = tuple(str(x).strip() for x in bmeta["core"] if isinstance(x, str) and x.strip())
+                    if isinstance(bmeta.get("optional"), list):
+                        optional = tuple(str(x).strip() for x in bmeta["optional"] if isinstance(x, str) and x.strip())
+                    if isinstance(bmeta.get("first_pool"), str) and bmeta["first_pool"].strip():
+                        first_pool = bmeta["first_pool"].strip()
+                    if type(bmeta.get("first_seconds")) is int and bmeta["first_seconds"] >= 0:
+                        first_seconds = bmeta["first_seconds"]
             except Exception:
                 pass
         except (PathSecurityError, OSError):
@@ -283,6 +417,13 @@ def discover_registered_decks(
             entry_rel=entry_rel,
             title=str(cand.get("title") or deck_dir.name),
             lesson_id=lesson_id,
+            subtitle=subtitle,
+            code=code,
+            screens=screens,
+            core=core,
+            optional=optional,
+            first_pool=first_pool,
+            first_seconds=first_seconds,
         )
     return decks
 
@@ -334,6 +475,13 @@ class ProjectionStageServer(ThreadingHTTPServer):
             return f"http://[::1]:{hp} http://localhost:{hp}"
         return f"http://127.0.0.1:{hp} http://localhost:{hp}"
 
+    @property
+    def hub_timing_allow_origin(self) -> str:
+        hp = self.hub_port
+        if self.address_family == socket.AF_INET6:
+            return f"http://[::1]:{hp}, http://localhost:{hp}"
+        return f"http://127.0.0.1:{hp}, http://localhost:{hp}"
+
     def get_decks(self) -> dict[str, RegisteredDeck]:
         try:
             pair = self.snapshot_store.read_pair()
@@ -361,7 +509,8 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
         content_type: str,
         *,
         csp: str | None = None,
-    ) -> None:
+        timing_allow_origin: str | None = None,
+    ) -> bool:
         # Stage NEVER returns 3xx redirects and NEVER emits CORS headers.
         assert not (300 <= code < 400), "stage server must never emit 3xx redirects"
         self.send_response(code)
@@ -370,14 +519,17 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if timing_allow_origin:
+            self.send_header("Timing-Allow-Origin", timing_allow_origin)
         if csp:
             self.send_header("Content-Security-Policy", csp)
         self.send_header("Content-Length", str(len(body)))
         try:
             self.end_headers()
             self.wfile.write(body)
+            return True
         except (BrokenPipeError, ConnectionResetError):
-            pass
+            return False
 
     def _host_ok(self) -> bool:
         hosts = self.headers.get_all("Host", [])
@@ -427,8 +579,13 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
             return
 
         decoded_rel = urllib.parse.unquote(asset_rel)
+        is_entry = decoded_rel == lease.deck.entry_rel
         parts = [p for p in decoded_rel.split("/") if p]
         if not parts or any(p.startswith(".") for p in parts) or parts[-1] == "BUILD.json":
+            if is_entry:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=False, status=403, content_bytes=None
+                )
             self._send_stage(403, b"forbidden deck path\n", "text/plain; charset=utf-8")
             return
 
@@ -441,30 +598,72 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
             )
             st = os.lstat(target)
         except (PathSecurityError, OSError):
+            if is_entry:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=False, status=403, content_bytes=None
+                )
             self._send_stage(403, b"path containment rejected\n", "text/plain; charset=utf-8")
             return
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            if is_entry:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=False, status=403, content_bytes=None
+                )
             self._send_stage(403, b"non-regular file rejected\n", "text/plain; charset=utf-8")
             return
 
         ext = target.suffix.lower()
         if ext not in ALLOWED_STAGE_ASSET_EXTS:
+            if is_entry:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=False, status=403, content_bytes=None
+                )
             self._send_stage(403, b"disallowed deck asset extension\n", "text/plain; charset=utf-8")
             return
         if TEACHER_SIGNAL_RE.search(f"{decoded_rel} {target.name}"):
+            if is_entry:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=False, status=403, content_bytes=None
+                )
             self._send_stage(403, b"teacher-signal asset forbidden on stage\n", "text/plain; charset=utf-8")
             return
         active_mode = is_sandboxed_active_mode(self.server.config)
         if not active_mode and ext in {".js", ".mjs", ".cjs"}:
+            if is_entry:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=False, status=403, content_bytes=None
+                )
             self._send_stage(403, b"scripts blocked in static_only mode\n", "text/plain; charset=utf-8")
             return
 
-        raw_bytes = target.read_bytes()
+        try:
+            raw_bytes = target.read_bytes()
+        except OSError:
+            if is_entry:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=False, status=503, content_bytes=None
+                )
+            self._send_stage(503, b"stage deck unreadable\n", "text/plain; charset=utf-8")
+            return
         if ext in {".html", ".htm"}:
             if not active_mode:
                 sanitized = sanitize_static_html(raw_bytes.decode("utf-8", errors="replace"))
                 raw_bytes = sanitized.encode("utf-8")
-            self._send_stage(200, raw_bytes, "text/html; charset=utf-8", csp=self._stage_csp())
+            if is_entry:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=True, status=200, content_bytes=len(raw_bytes)
+                )
+            sent = self._send_stage(
+                200,
+                raw_bytes,
+                "text/html; charset=utf-8",
+                csp=self._stage_csp(),
+                timing_allow_origin=self.server.hub_timing_allow_origin if is_entry else None,
+            )
+            if is_entry and not sent:
+                self.server.sessions.record_entry_delivery(
+                    lease.lease_token, delivered=False, status=None, content_bytes=None
+                )
             return
 
         guessed, _ = mimetypes.guess_type(target.name)

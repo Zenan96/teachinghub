@@ -46,6 +46,9 @@ from teachinghub.stage_server import ProjectionStageServer, is_sandboxed_active_
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_POST_BYTES = 4 * 1024 * 1024
 ACTIVE_CONTENT_EXTS = frozenset({".html", ".htm", ".xhtml", ".svg", ".svgz", ".xml", ".js", ".mjs"})
+# Plain-text / Markdown / LaTeX notes must be served as text/plain; charset=utf-8
+# so browsers preview them inline instead of triggering downloads under nosniff.
+INLINE_PLAIN_TEXT_EXTS = frozenset({".md", ".markdown", ".txt", ".tex", ".csv", ".json"})
 SAFE_LOCAL_OPEN_EXTS = frozenset(
     {
         ".pdf",
@@ -383,6 +386,9 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
             ctype = "text/plain; charset=utf-8"
             headers["Content-Disposition"] = f'attachment; filename="{safe_name}"'
             headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+        elif ext in INLINE_PLAIN_TEXT_EXTS:
+            ctype = "text/plain; charset=utf-8"
+            headers["Content-Disposition"] = f'inline; filename="{safe_name}"'
         else:
             guessed, _ = mimetypes.guess_type(target.name)
             ctype = guessed or "application/octet-stream"
@@ -401,11 +407,8 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
         if path == "/favicon.ico":
             self._send(204, b"", content_type="image/x-icon")
             return
-        if path in {"/", "/index.html", "/calendar"}:
+        if path in {"/", "/index.html", "/calendar", "/materials", "/recent"}:
             self._serve_web_file("index.html", "text/html; charset=utf-8", is_html=True)
-            return
-        if path in {"/classic", "/classic.html", "/materials", "/recent"}:
-            self._serve_web_file("classic.html", "text/html; charset=utf-8", is_html=True)
             return
         if path == "/adapter.js":
             self._serve_web_file("adapter.js", "application/javascript; charset=utf-8")
@@ -748,6 +751,13 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         {
                             "deck_id": deck.deck_id,
                             "title": deck.title,
+                            "subtitle": deck.subtitle,
+                            "code": deck.code,
+                            "screens": deck.screens,
+                            "core": list(deck.core),
+                            "optional": list(deck.optional),
+                            "first_pool": deck.first_pool,
+                            "first_seconds": deck.first_seconds,
                             "entry_rel": deck.entry_rel,
                             "verified": False,
                         }
@@ -770,6 +780,8 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                         "period": slot.get("period", ""),
                         "title": slot["title"],
                         "kind": slot["kind"],
+                        "topics": list(slot.get("topics") or []),
+                        "notes": str(slot.get("notes") or ""),
                         "decks": matched_decks,
                         "handout_grant": verdict,
                         "student_candidates": student_candidates,
@@ -784,6 +796,18 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                     "pointer_lesson": pointer_lesson,
                     "schedule_stale": schedule_stale,
                     "schedule_error": schedule_error,
+                    "capabilities": {
+                        "allow_local_file_actions": bool(active_cfg.server.allow_local_file_actions),
+                    },
+                    "courses": [
+                        {
+                            "id": c.id,
+                            "name": c.name,
+                            "short": c.short,
+                            "color": c.color,
+                        }
+                        for c in active_cfg.courses
+                    ],
                     "lessons": lessons_out,
                 },
             )
@@ -1252,17 +1276,44 @@ class TeachingHubHandler(BaseHTTPRequestHandler):
                 )
                 return
             assert lease is not None
-            stage_url = f"{stage_origin}/s/{lease.lease_token}/{deck.entry_rel}" if stage_origin else ""
+            encoded_entry = urllib.parse.quote(deck.entry_rel, safe="/")
+            stage_url = f"{stage_origin}/s/{lease.lease_token}/{encoded_entry}" if stage_origin else ""
             self._send_json(
                 200,
                 {
                     "ok": True,
                     "session_id": sid,
                     "deck_id": deck.deck_id,
+                    "lease_token": lease.lease_token,
+                    "seq": lease.seq,
                     "stage_url": stage_url,
                     "stale": False,
                 },
             )
+            return
+
+        if path == "/api/projection/session/status":
+            if not self.server.config.projection.enabled or self.server.stage_server is None:
+                self._send_json(403, {"ok": False, "error": "classroom projection disabled in config"})
+                return
+            raw_sid = str(body.get("session_id") or "").strip()
+            raw_tok = str(body.get("lease_token") or "").strip()
+            raw_deck = str(body.get("deck_id") or "").strip()
+            raw_seq = body.get("seq")
+            seq_val: int | None = None
+            if raw_seq is not None:
+                if type(raw_seq) is not int or raw_seq < 0:
+                    self._send_json(400, {"ok": False, "error": "seq must be a non-negative integer"})
+                    return
+                seq_val = raw_seq
+            status_info = self.server.stage_server.sessions.get_lease_status(
+                raw_sid,
+                lease_token=raw_tok,
+                deck_id=raw_deck,
+                seq=seq_val,
+                current_decks=self.server.stage_server.get_decks(),
+            )
+            self._send_json(200, {"ok": True, **status_info})
             return
 
         if path == "/api/projection/grant":

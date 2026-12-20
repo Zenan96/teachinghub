@@ -71,6 +71,7 @@ python3 -m teachinghub init --workspace ./my-workspace --name "My Courses" --loc
 
 - `host`: **Loopback-only**. Allowed values are `"127.0.0.1"`, `"::1"`, and `"localhost"`. Any non-loopback host (`0.0.0.0`, `::`, LAN IP, external hostname) is rejected fail-closed at both config load and server startup.
 - `port`: Integer `0..65535` (default `8787`; `0` binds an ephemeral local port).
+- `allow_local_file_actions` (default `false`): Controls optional desktop convenience endpoints `POST /api/open` and `POST /api/reveal`. When `false`, the console uses safe read-only `#file-inspector` browser previews (`/api/file?rel=...`) and read-only folder inspection; enabling `true` still enforces strict CSRF, loopback-only host checks, workspace containment, non-symlink checks, and safe extension allowlists.
 
 ### `courses`
 

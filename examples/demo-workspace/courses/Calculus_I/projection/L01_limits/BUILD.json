@@ -1,6 +1,16 @@
 {
-  "title": "Calculus I · L01 Limits and Continuity",
+  "title": "Continuity at a Point and on an Interval",
+  "subtitle": "Unit 1 · Limits and Continuity",
+  "code": "U1L4",
   "lesson_id": "CALC1-L01",
   "entry_html": "deck.html",
+  "screens": 16,
+  "core": [
+    "K1–K7",
+    "Q1–Q7"
+  ],
+  "optional": [],
+  "first_pool": "K1",
+  "first_seconds": 120,
   "ws_pdf": "../../worksheets/CALC1-L01_Limits_Student.pdf"
 }

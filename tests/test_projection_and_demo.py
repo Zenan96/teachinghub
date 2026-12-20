@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -1258,6 +1259,307 @@ class TestStageServerAndDemoCli(unittest.TestCase):
                 self.assertEqual(code, 200)
                 cat = json.loads(raw)
                 self.assertIsNone(cat["pointer_lesson"])
+                self.assertEqual(cat["capabilities"]["allow_local_file_actions"], False)
+                self.assertGreaterEqual(len(cat["courses"]), 2)
+                calc_l01 = next(l for l in cat["lessons"] if l["course_id"] == "CALC1" and l["lesson_id"] == "CALC1-L01")
+                self.assertEqual(calc_l01["topics"], ["1.1", "1.2"])
+                self.assertTrue(calc_l01["handout_grant"]["allowed"])
+                self.assertGreaterEqual(len(calc_l01["decks"]), 1)
+
+                # Verify real sanitized AB U1 student handout PDF is delivered 200 and starts with %PDF-.
+                c_ho, _, raw_ho = _http_request(
+                    server.bound_port,
+                    "GET",
+                    "/api/projection/handout?course_id=CALC1&lesson_id=CALC1-L01",
+                )
+                self.assertEqual(c_ho, 200)
+                self.assertTrue(raw_ho.startswith(b"%PDF-"))
+                self.assertGreater(len(raw_ho), 10000)
+
+                # Verify static_only stage delivers multi-screen vector AB U1 Continuity deck with zero scripts.
+                same_origin = {
+                    "Origin": f"http://127.0.0.1:{server.bound_port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                c_sel, _, raw_sel = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"session_id": None, "deck_id": calc_l01["decks"][0]["deck_id"], "seq": 1}).encode("utf-8"),
+                )
+                self.assertEqual(c_sel, 200, raw_sel)
+                sel_data = json.loads(raw_sel)
+                stage_url = sel_data["stage_url"]
+                parsed = urllib.parse.urlparse(stage_url)
+
+                # Step 4 R3 P1: Before stage entry HTML is delivered, session/status must report delivered=False!
+                c_st0, _, raw_st0 = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/session/status",
+                    headers=same_origin,
+                    body=json.dumps({
+                        "session_id": sel_data["session_id"],
+                        "lease_token": sel_data["lease_token"],
+                        "deck_id": sel_data["deck_id"],
+                        "seq": sel_data["seq"],
+                    }).encode("utf-8"),
+                )
+                self.assertEqual(c_st0, 200)
+                st0 = json.loads(raw_st0)
+                self.assertEqual(st0["active"], True)
+                self.assertEqual(st0["delivered"], False)
+                self.assertEqual(st0["reason_code"], "ENTRY_NOT_DELIVERED")
+
+                c_deck, hdrs_deck, raw_deck = _http_request(parsed.port, "GET", parsed.path)
+                self.assertEqual(c_deck, 200)
+                self.assertNotIn("access-control-allow-origin", hdrs_deck)
+                self.assertIn(f"http://127.0.0.1:{server.bound_port}", hdrs_deck.get("timing-allow-origin", ""))
+
+                # After 200 delivery, session/status confirms delivered=True with exact entry_bytes.
+                c_st1, _, raw_st1 = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/session/status",
+                    headers=same_origin,
+                    body=json.dumps({
+                        "session_id": sel_data["session_id"],
+                        "lease_token": sel_data["lease_token"],
+                        "deck_id": sel_data["deck_id"],
+                        "seq": sel_data["seq"],
+                    }).encode("utf-8"),
+                )
+                self.assertEqual(c_st1, 200)
+                st1 = json.loads(raw_st1)
+                self.assertEqual(st1["active"], True)
+                self.assertEqual(st1["delivered"], True)
+                self.assertEqual(st1["delivery_status"], 200)
+                self.assertEqual(st1["entry_bytes"], len(raw_deck))
+                self.assertEqual(st1["reason_code"], "DELIVERED")
+
+                # Switching session to None immediately invalidates prior lease status (LEASE_INACTIVE).
+                c_clr, _, _ = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"session_id": sel_data["session_id"], "deck_id": None, "seq": 2}).encode("utf-8"),
+                )
+                self.assertEqual(c_clr, 200)
+                c_st2, _, raw_st2 = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/session/status",
+                    headers=same_origin,
+                    body=json.dumps({
+                        "session_id": sel_data["session_id"],
+                        "lease_token": sel_data["lease_token"],
+                        "deck_id": sel_data["deck_id"],
+                        "seq": sel_data["seq"],
+                    }).encode("utf-8"),
+                )
+                self.assertEqual(c_st2, 200)
+                st2 = json.loads(raw_st2)
+                self.assertEqual(st2["active"], False)
+                self.assertEqual(st2["delivered"], False)
+                self.assertEqual(st2["reason_code"], "LEASE_INACTIVE")
+                deck_txt = raw_deck.decode("utf-8")
+                self.assertIn("Limits and Continuity", deck_txt)
+                self.assertIn("data:image/svg+xml;base64,", deck_txt)
+                self.assertNotIn("<script", deck_txt.lower())
+                self.assertIn("script-src 'none'", hdrs_deck.get("content-security-policy", ""))
+
+                # Real Dec 2026 R3 U1L4 16-screen Continuity deck: verify Q4/K4 jump discontinuity at x=0
+                # matches the embedded TikZ SVG (left limit = 2, right limit = -1, f(0) = -1) with KaTeX typography.
+                self.assertEqual(calc_l01["decks"][0]["screens"], 16)
+                self.assertEqual(calc_l01["decks"][0]["code"], "U1L4")
+                self.assertEqual(calc_l01["decks"][0]["core"], ["K1–K7", "Q1–Q7"])
+                self.assertIn("KaTeX_Main", deck_txt)
+                self.assertEqual(len(re.findall(r'<section class="th-screen"', deck_txt)), 16)
+                m_q4 = re.search(
+                    r'<section class="th-screen" id="screen-6" data-key="Q4">([\s\S]*?)</section>\n<section class="th-screen" id="screen-7"',
+                    deck_txt,
+                )
+                self.assertIsNotNone(m_q4)
+                q4_html = m_q4.group(1)
+                self.assertIn(r"\lim\limits_{x\to0^-}f(x)=2", q4_html)
+                self.assertIn(r"\lim\limits_{x\to0^+}f(x)=-1", q4_html)
+                self.assertIn("f(0)=-1", q4_html)
+                self.assertNotIn(r"\lim\limits_{x\to0^+}f(x)=1", q4_html)
+                m_svg4 = re.search(r'data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)', q4_html)
+                self.assertIsNotNone(m_svg4)
+                import base64
+                svg4_xml = base64.b64decode(m_svg4.group(1)).decode("utf-8")
+                # SVG open circle at (0, 2) -> (200.74463, 117.09961) and solid dot at (0, -1) -> (200.74463, 54.36768).
+                self.assertIn("M200.74463 117.09961", svg4_xml)
+                self.assertIn("M200.74463 54.36768", svg4_xml)
+
+                # Step 4 R2 P1-3: CALC1-L02 schedule, index, and opened practice PDF must match Derivatives / Rate of Change.
+                c_idx, _, raw_idx = _http_request(server.bound_port, "GET", "/api/index")
+                self.assertEqual(c_idx, 200)
+                idx_payload = json.loads(raw_idx)
+                l02_slot = next(s for s in idx_payload["schedules"] if s["course_id"] == "CALC1" and s["lesson_id"] == "CALC1-L02")
+                self.assertEqual(l02_slot["title"], "Derivatives as Instantaneous Rates")
+                self.assertEqual(l02_slot["topics"], ["2.1"])
+                l02_mat = next(
+                    m for m in idx_payload["materials"]
+                    if m["rel"] == "courses/Calculus_I/worksheets/CALC1-L02_Derivatives_Practice.pdf"
+                )
+                self.assertEqual(l02_mat["lesson_id"], "CALC1-L02")
+                c_l02, _, raw_l02 = _http_request(
+                    server.bound_port,
+                    "GET",
+                    "/api/file?rel=courses/Calculus_I/worksheets/CALC1-L02_Derivatives_Practice.pdf",
+                )
+                self.assertEqual(c_l02, 200)
+                self.assertTrue(raw_l02.startswith(b"%PDF-"))
+                self.assertIn(b"Average and Instantaneous Rate of Change", raw_l02)
+                self.assertIn(b"Unit 2 Lesson 1 Derivatives Practice", raw_l02)
+                self.assertNotIn(b"Limit Laws", raw_l02)
+
+                # APMath-grade Physics I R3 demo deck + granted 2-page student worksheet PDF.
+                phys_l01 = next(l for l in cat["lessons"] if l["course_id"] == "PHYS1" and l["lesson_id"] == "PHYS1-L01")
+                self.assertEqual(phys_l01["decks"][0]["screens"], 4)
+                self.assertEqual(phys_l01["decks"][0]["code"], "U1L1")
+                self.assertTrue(phys_l01["handout_grant"]["allowed"])
+                c_pho, _, raw_pho = _http_request(
+                    server.bound_port,
+                    "GET",
+                    "/api/projection/handout?course_id=PHYS1&lesson_id=PHYS1-L01",
+                )
+                self.assertEqual(c_pho, 200)
+                self.assertTrue(raw_pho.startswith(b"%PDF-"))
+                self.assertIn(b"audience:student; course:PHYS1; lesson:PHYS1-L01; topic:1.1", raw_pho)
+
+                c_psel, _, raw_psel = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({
+                        "session_id": sel_data["session_id"],
+                        "deck_id": phys_l01["decks"][0]["deck_id"],
+                        "seq": 3,
+                    }).encode("utf-8"),
+                )
+                self.assertEqual(c_psel, 200, raw_psel)
+                psel_data = json.loads(raw_psel)
+                p_parsed = urllib.parse.urlparse(psel_data["stage_url"])
+                c_pdeck, hdrs_pdeck, raw_pdeck = _http_request(p_parsed.port, "GET", p_parsed.path)
+                self.assertEqual(c_pdeck, 200)
+                pdeck_txt = raw_pdeck.decode("utf-8")
+                self.assertEqual(len(re.findall(r'<section class="th-screen"', pdeck_txt)), 4)
+                self.assertIn("Physics Kinematics Deck", pdeck_txt)
+                self.assertIn("KaTeX_Main", pdeck_txt)
+                self.assertIn("data:image/svg+xml;base64,", pdeck_txt)
+                self.assertNotIn("<script", pdeck_txt.lower())
+                self.assertIn("script-src 'none'", hdrs_pdeck.get("content-security-policy", ""))
+                # Prompt screens (<article class="paper">) must NEVER reveal ws-fill answers before Answer is toggled.
+                for label, html_doc in (("CALC1", deck_txt), ("PHYS1", pdeck_txt)):
+                    papers = re.findall(r'<article class="paper"[^>]*>([\s\S]*?)</article>', html_doc)
+                    self.assertGreater(len(papers), 0, label)
+                    for paper in papers:
+                        self.assertNotIn("ws-fill", paper, f"{label} student prompt leaked ws-fill answer")
+                self.assertIn('<mark class="ws-fill', pdeck_txt)
+
+                # Markdown notes must serve inline as text/plain; charset=utf-8 so browsers preview instead of downloading.
+                c_md, hdrs_md, raw_md = _http_request(
+                    server.bound_port,
+                    "GET",
+                    "/api/file?rel=courses/Physics_I/notes/PHYS1-L01_Kinematics_Booklet_Student_v2.md",
+                )
+                self.assertEqual(c_md, 200)
+                self.assertEqual(hdrs_md.get("content-type"), "text/plain; charset=utf-8")
+                self.assertIn("inline", hdrs_md.get("content-disposition", ""))
+                self.assertIn(b"Physics I Unit 1 Kinematics Booklet", raw_md)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_stage_url_percent_encoding_and_delivery_status_for_spaces_and_cjk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = build_synthetic_workspace(Path(tmp) / "ws_url_encoding")
+            space_dir = ws / "courses" / "Calc1" / "projection" / "L01_space"
+            cjk_dir = ws / "courses" / "Phys1" / "projection" / "L01_cjk"
+            space_dir.mkdir(parents=True, exist_ok=True)
+            cjk_dir.mkdir(parents=True, exist_ok=True)
+            (space_dir / "BUILD.json").write_text(
+                json.dumps({"title": "Continuity Space Deck", "lesson_id": "CALC1-L01", "entry_html": "Continuity lesson.html"}),
+                encoding="utf-8",
+            )
+            (space_dir / "Continuity lesson.html").write_text(
+                "<!doctype html><html><body><h1>Continuity Space Entry</h1></body></html>",
+                encoding="utf-8",
+            )
+            (cjk_dir / "BUILD.json").write_text(
+                json.dumps({"title": "微积分中文课件", "lesson_id": "PHYS1-L01", "entry_html": "微积分 连续性.html"}),
+                encoding="utf-8",
+            )
+            (cjk_dir / "微积分 连续性.html").write_text(
+                "<!doctype html><html><head><meta charset='utf-8'></head><body><h1>微积分连续性</h1></body></html>",
+                encoding="utf-8",
+            )
+            server = create_server(ws, port=0, stage_port=0, auto_build=True)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                c_cat, _, raw_cat = _http_request(server.bound_port, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat, 200)
+                cat = json.loads(raw_cat)
+                space_deck = next(
+                    d for l in cat["lessons"] for d in l["decks"] if d["entry_rel"] == "Continuity lesson.html"
+                )
+                cjk_deck = next(
+                    d for l in cat["lessons"] for d in l["decks"] if d["entry_rel"] == "微积分 连续性.html"
+                )
+                same_origin = {
+                    "Origin": f"http://127.0.0.1:{server.bound_port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                sid = None
+                for seq_num, (deck, expected_suffix) in enumerate(
+                    [
+                        (space_deck, "/Continuity%20lesson.html"),
+                        (cjk_deck, "/%E5%BE%AE%E7%A7%AF%E5%88%86%20%E8%BF%9E%E7%BB%AD%E6%80%A7.html"),
+                    ],
+                    start=1,
+                ):
+                    c_sel, _, raw_sel = _http_request(
+                        server.bound_port,
+                        "POST",
+                        "/api/projection/session/select",
+                        headers=same_origin,
+                        body=json.dumps({"session_id": sid, "deck_id": deck["deck_id"], "seq": seq_num}).encode("utf-8"),
+                    )
+                    self.assertEqual(c_sel, 200, raw_sel)
+                    sel_data = json.loads(raw_sel)
+                    sid = sel_data["session_id"]
+                    self.assertTrue(sel_data["stage_url"].endswith(expected_suffix), sel_data["stage_url"])
+                    parsed = urllib.parse.urlparse(sel_data["stage_url"])
+                    c_doc, hdrs_doc, raw_doc = _http_request(parsed.port, "GET", parsed.path)
+                    self.assertEqual(c_doc, 200)
+                    self.assertIn(f"http://127.0.0.1:{server.bound_port}", hdrs_doc.get("timing-allow-origin", ""))
+                    c_st, _, raw_st = _http_request(
+                        server.bound_port,
+                        "POST",
+                        "/api/projection/session/status",
+                        headers=same_origin,
+                        body=json.dumps({
+                            "session_id": sid,
+                            "lease_token": sel_data["lease_token"],
+                            "deck_id": sel_data["deck_id"],
+                            "seq": sel_data["seq"],
+                        }).encode("utf-8"),
+                    )
+                    self.assertEqual(c_st, 200)
+                    st = json.loads(raw_st)
+                    self.assertEqual(st["active"], True)
+                    self.assertEqual(st["delivered"], True)
+                    self.assertEqual(st["delivery_status"], 200)
+                    self.assertEqual(st["entry_bytes"], len(raw_doc))
             finally:
                 server.shutdown()
                 server.server_close()

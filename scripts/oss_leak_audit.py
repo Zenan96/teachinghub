@@ -29,7 +29,7 @@ MANIFEST_REL_PATH = "assets/ASSET_PROVENANCE_MANIFEST.json"
 MANIFEST_SCHEMA_VERSION = "teachinghub-asset-provenance-1"
 PRIVATE_RULES_SCHEMA_VERSION = "oss-private-rules-1"
 
-ALLOWED_ORIGIN_TYPES = frozenset({"original_synthetic", "oss_third_party"})
+ALLOWED_ORIGIN_TYPES = frozenset({"original_synthetic", "author_original_sample", "oss_third_party"})
 ALLOWED_ASSET_CLASSES = frozenset(
     {
         "example_html_deck",
@@ -66,6 +66,7 @@ CORE_ROOT_FILES = frozenset(
         "README.md",
         "README.zh-CN.md",
         "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
         "SECURITY.md",
         "CONTRIBUTING.md",
         MANIFEST_REL_PATH,
@@ -247,6 +248,8 @@ def is_core_source_path(rel_path: str) -> bool:
     if re.fullmatch(r"tests/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\.(?:py|m?js|cjs)", norm):
         return True
     if re.fullmatch(r"docs/[A-Za-z0-9._-]+\.md", norm):
+        return True
+    if re.fullmatch(r"LICENSES/[A-Za-z0-9._-]+\.txt", norm):
         return True
     return False
 

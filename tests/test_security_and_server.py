@@ -260,18 +260,18 @@ class TestSecurityAndServer(unittest.TestCase):
                 code, _, _ = _http_request(port, "GET", "/api/search-index?index_sha256=" + ("0" * 64))
                 self.assertEqual(code, 409)
 
-                # 3. UI HTML, classic HTML, adapter.js, search.js, and bilingual i18n JSON endpoints serve cleanly.
-                for url in ("/", "/classic", "/adapter.js", "/search.js", "/i18n/zh-CN.json", "/i18n/en.json", "/api/operations", "/api/recent"):
+                # 3. UI HTML (including /calendar, /materials, /recent aliases), adapter.js, search.js, and i18n JSON serve cleanly;
+                #    retired /classic & /classic.html return 404.
+                for url in ("/", "/calendar", "/materials", "/recent", "/adapter.js", "/search.js", "/i18n/zh-CN.json", "/i18n/en.json", "/api/operations", "/api/recent"):
                     code, _, _ = _http_request(port, "GET", url)
                     self.assertEqual(code, 200, f"failed GET {url}")
                 code_root, hdrs_root, raw_root = _http_request(port, "GET", "/")
                 self.assertEqual(code_root, 200)
                 self.assertIn('id="hub-chrome"', raw_root.decode("utf-8"))
                 self.assertIn("default-src 'self'", hdrs_root.get("content-security-policy", ""))
-                code_cls, hdrs_cls, raw_cls = _http_request(port, "GET", "/classic")
-                self.assertEqual(code_cls, 200)
-                self.assertIn('id="global-search"', raw_cls.decode("utf-8"))
-                self.assertIn("default-src 'self'", hdrs_cls.get("content-security-policy", ""))
+                for retired_url in ("/classic", "/classic.html"):
+                    code_ret, _, _ = _http_request(port, "GET", retired_url)
+                    self.assertEqual(code_ret, 404, f"retired route {retired_url} must return 404")
                 code_adp, hdrs_adp, raw_adp = _http_request(port, "GET", "/adapter.js")
                 self.assertEqual(code_adp, 200)
                 self.assertIn("javascript", hdrs_adp.get("content-type", ""))

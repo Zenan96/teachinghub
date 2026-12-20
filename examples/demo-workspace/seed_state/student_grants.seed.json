@@ -8,10 +8,22 @@
       "lesson_content_sha256": "9b3ed78b1971b32adaf3e7808a0db765833f1a44f37f928e46301a0b6507cc3f",
       "audience": "student",
       "rel_path": "courses/Calculus_I/worksheets/CALC1-L01_Limits_Student.pdf",
-      "bytes": 894,
-      "sha256": "03bf759ddf30d9751ea4ef7eebc607a12c9832ed751164a3f781b8e2075094f5",
+      "bytes": 198625,
+      "sha256": "7efb58f095facbbf85449ce3ac83b1b5d01cd728237b2ee93e7d9eabbc9be072",
       "status": "active",
       "granted_at": "2026-09-07T08:00:00Z"
+    },
+    {
+      "course_id": "PHYS1",
+      "lesson_id": "PHYS1-L01",
+      "lesson_id_source": "explicit",
+      "lesson_content_sha256": "d2290d82029263e98b154d66ee4fe0fac231dc01a8ccd67ef9eadc94f2adbd70",
+      "audience": "student",
+      "rel_path": "courses/Physics_I/worksheets/PHYS1-L01_Kinematics_Student.pdf",
+      "bytes": 48215,
+      "sha256": "70077a90c0fc79ee0c95aeb9c19969912cb08db63b50d21c2ef23351329fd823",
+      "status": "active",
+      "granted_at": "2026-09-08T08:00:00Z"
     }
   ]
 }

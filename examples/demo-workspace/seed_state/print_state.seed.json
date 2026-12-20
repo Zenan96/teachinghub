@@ -5,8 +5,15 @@
       "printed": true,
       "ready": true,
       "copies": 24,
-      "note": "Synthetic demo handout ready",
+      "note": "U1L4 Continuity student worksheets printed and collated.",
       "updated_at": "2026-09-07T08:00:00Z"
+    },
+    "lesson:PHYS1:PHYS1-L01": {
+      "printed": true,
+      "ready": true,
+      "copies": 24,
+      "note": "U1L1 Kinematics motion-graph worksheets printed (2 pages duplex).",
+      "updated_at": "2026-09-08T08:00:00Z"
     }
   }
 }

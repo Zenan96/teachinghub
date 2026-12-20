@@ -853,7 +853,7 @@ const FALLBACK_ZH_UI={
   today_lessons:'今日课次', lessons_unit:'节', library_pacing:'资料库与 Pacing',
   theme_mode:'明暗模式', theme_light:'浅色', theme_dark:'深色', theme_auto:'跟随系统',
   theme_light_toast:'浅色外观', theme_dark_toast:'深色外观', theme_auto_toast:'跟随系统外观',
-  lang_btn:'EN', lang_title:'切换界面语言', classic_link:'经典界面',
+  lang_btn:'EN', lang_title:'切换界面语言',
   migrating_toast:'该视图将在后续步骤迁移',
   status_checking:'校对中', status_building:'重建中', status_fresh:'索引最新', status_stale:'资料变动', status_error:'校对失败',
   status_tip_suffix:'点击重新校对磁盘', materials_count:'{count} 份资料', indexed_at:'索引于',
@@ -1121,7 +1121,7 @@ function injectCourseVars(rawIndex){
   el.textContent=decls?`:root{${decls}}`:'';
 }
 
-/* ---- Local civil date (preserves timezone rollover fix from OSS classic) ---- */
+/* ---- Local civil date (preserves timezone rollover fix across positive/negative UTC offsets) ---- */
 function formatLocalIsoDate(d){
   const dt=d instanceof Date?d:new Date();
   const y=String(dt.getFullYear()).padStart(4,'0');
@@ -1130,6 +1130,7 @@ function formatLocalIsoDate(d){
   return y+'-'+m+'-'+day;
 }
 function todayISO(){if(O&&typeof O.today==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(O.today))return O.today;return formatLocalIsoDate();}
+window.TeachingHubDateUtils={formatLocalIsoDate,startOfWeekIso:(iso)=>calendarDisplayWeek(iso,false),addDaysIso:(iso,delta)=>calendarCivilDate(iso,delta)};
 
 let toastTimer=null;
 function toast(msg){const e=$('#toast');if(!e)return;e.textContent=msg;e.className='s';if(typeof clearTimeout==='function')clearTimeout(toastTimer);if(typeof setTimeout==='function')toastTimer=setTimeout(()=>e.className='',2200);}
@@ -1363,7 +1364,20 @@ function slideForSeg(s,seg){
 function materialForSeg(s,seg){
   const lk=lessonKind(s);
   if(lk==='exam'||lk==='quiz'){const af=assessmentFor(s);if(af)return af;}
-  return slideForSeg(s,seg)||((s.materials||[]).map(i=>MB[i]).find(m=>m&&m.status!=='archive'&&m.ext!=='tex')||null);
+  const sl=slideForSeg(s,seg);
+  if(sl)return sl;
+  const cands=(s.materials||[]).map(i=>MB[i]).filter(m=>m&&m.status!=='archive'&&m.ext!=='tex');
+  if(!cands.length)return null;
+  // Prefer PDF worksheets/handouts over older plain-text notes, and newer versions over older ones.
+  const rankKind=k=>k==='ws'?0:k==='hw'?1:k==='quiz'||k==='exam'?2:k==='notes'?3:4;
+  const sorted=[...cands].sort((a,b)=>{
+    const ap=a.ext==='pdf'?0:1, bp=b.ext==='pdf'?0:1;
+    if(ap!==bp)return ap-bp;
+    const ak=rankKind(a.kind), bk=rankKind(b.kind);
+    if(ak!==bk)return ak-bk;
+    return String(b.name||'').localeCompare(String(a.name||''));
+  });
+  return sorted[0]||null;
 }
 function openSeg(id,si){
   const s=SB[id];if(!s)return;
@@ -1652,7 +1666,8 @@ window.TeachingHubLessonScope={
   findLessonSlot,
   filterLessonMaterials,
   filterLessonFeedback,
-  partitionLessonRecords
+  partitionLessonRecords,
+  isPriorSlotFeedback
 };
 window.TeachingHubLessonModal={
   createLessonModalController,
@@ -2607,9 +2622,9 @@ function gfCategoryLabel(cat){
   };
   return map[cat]||cat||t('gf_cat_other');
 }
-function isPriorSlotFeedback(entry){
+function isPriorSlotFeedback(entry,schedulesOpt){
   if(!entry||entry.scope!=='lesson')return false;
-  const slot=findLessonSlot(D?.schedule,entry.course_id,entry.lesson_id);
+  const slot=findLessonSlot(Array.isArray(schedulesOpt)?schedulesOpt:D?.schedule,entry.course_id,entry.lesson_id);
   if(!slot)return true;
   if(slot.lesson_id_source==='slot_derived'){
     return !slot.lesson_content_sha256||entry.lesson_content_sha256!==slot.lesson_content_sha256;
@@ -3463,7 +3478,6 @@ function renderBar(){
       <button type="button" class="pop-item" onclick="openMenu='';cur=todayISO();setView('day')"><span>${esc(t('today_lessons'))}</span><span class="pi-r">${D?teachingRowsOn(todayISO()).length+' '+esc(t('lessons_unit')):''}</span></button>
       <button type="button" class="pop-item" onclick="openMenu='';setView('library')"><span>${esc(t('library_pacing'))}</span></button>
       <button type="button" class="pop-item" onclick="openMenu='';location.href='/projection'"><span>${esc(t('projection_page'))}</span></button>
-      <button type="button" class="pop-item" onclick="openMenu='';location.href='/classic'"><span>${esc(t('classic_link'))}</span></button>
       <div class="pop-sep"></div>
       <button type="button" class="pop-item" onclick="cycleTheme()"><span>${esc(t('theme_mode'))}</span><span class="pi-r">${esc(themeLabel)}</span></button>
     </div>`;
@@ -3678,14 +3692,16 @@ async function triggerRebuild(){
   }
 }
 
-function parseHomeInitialParams(searchStr){
+function parseHomeInitialParams(searchStr,pathname){
   const raw=typeof searchStr==='string'?searchStr:(typeof location!=='undefined'&&location&&typeof location.search==='string'?location.search:'');
-  if(!raw||raw==='?')return {view:'cal',query:''};
+  const path=typeof pathname==='string'?pathname:(typeof location!=='undefined'&&location&&typeof location.pathname==='string'?location.pathname:'/');
+  const defaultView=path==='/recent'?'recent':(path==='/materials'?'library':'cal');
+  if(!raw||raw==='?')return {view:defaultView,query:''};
   const params=new URLSearchParams(raw);
   const v=(params.get('view')||'').trim().toLowerCase();
   const q=(params.get('q')||'').trim();
-  const map={cal:'cal',calendar:'cal',day:'day',recent:'recent',book:'book',booklets:'book',library:'library',materials:'library',ops:'ops',operations:'ops',qa:'ops'};
-  return {view:map[v]||'cal',query:q};
+  const map={cal:'cal',calendar:'cal',day:'day',recent:'recent',book:'book',booklets:'book',library:'library',materials:'library',ops:'ops',operations:'ops',qa:'ops',search:defaultView};
+  return {view:map[v]||defaultView,query:q};
 }
 
 window.TeachingHubHome={
@@ -3751,7 +3767,16 @@ window.TeachingHubHome={
     const initLang=preferredLocale||(raw.locale==='en'?'en':'zh-CN');
     await loadUiLocale(initLang);
     applyRawIndex(raw,searchData);
-    cur=todayISO();calFocus=calendarFocusDate();sel=view==='recent'?-1:0;render();
+    const rawDate=(new URLSearchParams(location.search).get('date')||'').trim();
+    const validInitDate=(() => {
+      const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate);
+      if(!m)return '';
+      const dt=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]));
+      return (dt.getFullYear()===Number(m[1])&&dt.getMonth()===Number(m[2])-1&&dt.getDate()===Number(m[3]))?rawDate:'';
+    })();
+    cur=validInitDate||todayISO();
+    calFocus=validInitDate||calendarFocusDate();
+    sel=view==='recent'?-1:0;render();
     if(mode==='cal')requestAnimationFrame(()=>locateCalendar(true));
     checkStale(true);
   }catch(e){

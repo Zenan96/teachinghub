@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "teachinghub"
 version = "0.1.0"
 description = "Local-first, offline-ready teaching workspace and classroom projection hub."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT AND OFL-1.1"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES/OFL-1.1.txt"]
 requires-python = ">=3.9"
 dependencies = []
 

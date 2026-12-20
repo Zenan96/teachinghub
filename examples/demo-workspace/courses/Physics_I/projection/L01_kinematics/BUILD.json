@@ -1,6 +1,16 @@
 {
-  "title": "Physics I · L01 Kinematics Motion Graphs",
+  "title": "Kinematics Graphs",
+  "subtitle": "Unit 1 · One-Dimensional Kinematics",
+  "code": "U1L1",
   "lesson_id": "PHYS1-L01",
   "entry_html": "deck.html",
-  "ws_pdf": null
+  "screens": 4,
+  "core": [
+    "K1–K2",
+    "Q1–Q2"
+  ],
+  "optional": [],
+  "first_pool": "K1",
+  "first_seconds": 120,
+  "ws_pdf": "../../worksheets/PHYS1-L01_Kinematics_Student.pdf"
 }

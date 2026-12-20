@@ -454,6 +454,82 @@ class TestOssLeakAuditNegativeControls(unittest.TestCase):
         self.assertIn("eol=lf", gitattributes_text)
         self.assertIn("timeout-minutes", ci_text)
         self.assertIn("cancel-in-progress: true", ci_text)
+        notices_path = REPO_ROOT / "THIRD_PARTY_NOTICES.md"
+        ofl_path = REPO_ROOT / "LICENSES" / "OFL-1.1.txt"
+        self.assertTrue(notices_path.is_file())
+        self.assertTrue(ofl_path.is_file())
+        notices_text = notices_path.read_text(encoding="utf-8")
+        ofl_text = ofl_path.read_text(encoding="utf-8")
+        for token in (
+            "Copyright (c) 2009-2010, Design Science, Inc.",
+            "Copyright (c) 2014-2018 Khan Academy",
+            "KaTeX_AMS",
+            "KaTeX_Main",
+            "KaTeX_Math",
+            "KaTeX_Size1",
+            "KaTeX_Size2",
+            "KaTeX_Size3",
+            "KaTeX_Size4",
+            "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007",
+            "TERMINATION",
+            "DISCLAIMER",
+            "Permission is hereby granted, free of charge",
+        ):
+            self.assertIn(token, notices_text, f"THIRD_PARTY_NOTICES.md missing required notice text: {token}")
+        self.assertIn("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007", ofl_text)
+        self.assertIn("Design Science, Inc.", ofl_text)
+        self.assertIn("KaTeX_AMS", ofl_text)
+        pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn("THIRD_PARTY_NOTICES.md", pyproject_text)
+        self.assertIn("LICENSES/OFL-1.1.txt", pyproject_text)
+
+    def test_author_original_sample_origin_type_accepted_and_unknown_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = _init_clean_repo(base)
+            rules = _write_private_rules(base)
+            sample = repo / "examples" / "demo-workspace" / "sample.pdf"
+            sample.parent.mkdir(parents=True)
+            data = b"%PDF-1.4\n%author original sample\n%%EOF\n"
+            sample.write_bytes(data)
+            manifest_path = repo / "assets" / "ASSET_PROVENANCE_MANIFEST.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "teachinghub-asset-provenance-1",
+                        "assets": [
+                            {
+                                "path": "examples/demo-workspace/sample.pdf",
+                                "asset_class": "example_document",
+                                "origin_type": "author_original_sample",
+                                "license": "MIT",
+                                "generation_or_source": "Author-authorized original sample",
+                                "bytes": len(data),
+                                "sha256": hashlib.sha256(data).hexdigest(),
+                            }
+                        ],
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (repo / "THIRD_PARTY_NOTICES.md").write_text("# Third-Party Notices\n", encoding="utf-8")
+            (repo / "LICENSES").mkdir(exist_ok=True)
+            (repo / "LICENSES" / "OFL-1.1.txt").write_text("SIL OPEN FONT LICENSE Version 1.1\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "Add author original sample and third-party notices")
+            rc_ok, res_ok, _, _ = _run_audit(repo, "--require-commits", "--private-rules-file", str(rules))
+            self.assertEqual(rc_ok, 0, res_ok)
+            self.assertTrue(res_ok["passed"])
+
+            # Unknown origin_type must still fail closed.
+            bad_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            bad_manifest["assets"][0]["origin_type"] = "unverified_external"
+            manifest_path.write_text(json.dumps(bad_manifest, indent=2) + "\n", encoding="utf-8")
+            rc_bad, res_bad, _, _ = _run_audit(repo, "--require-commits", "--private-rules-file", str(rules))
+            self.assertNotEqual(rc_bad, 0)
+            self.assertFalse(res_bad["passed"])
 
 
 if __name__ == "__main__":

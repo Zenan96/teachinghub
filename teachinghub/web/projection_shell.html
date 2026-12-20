@@ -8,7 +8,7 @@
 <script>
 (function () {
   try {
-    var t = localStorage.getItem('th-theme') || 'auto';
+    var t = localStorage.getItem('th-ui-theme') || localStorage.getItem('th-theme') || 'auto';
     var resolved = (t === 'light' || t === 'dark')
       ? t
       : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -20,85 +20,771 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --bg:#f5f2eb; --panel:#fdfcf9; --subtle:#f3efe6; --hover:#ebe6da;
-  --line:#e6e0d4; --line-strong:#d4ccbc; --tx:#1f1d1a; --dim:#756c5e;
-  --accent:#2c5d82; --accent-soft:rgba(44,93,130,.10);
-  --ok-soft:#ebf5f0; --ok-tx:#215440; --ok-bd:#c1dfd1;
-  --warn-soft:#f9f0d8; --warn-tx:#7f550d; --warn-bd:#e5ca8c;
-  --err-soft:#f9ebe9; --err-tx:#8e2c27; --err-bd:#e8c4bf;
+  --canvas:#f8f4eb; --rail:#fbf7ee; --panel:#fcf9f2; --card:#ffffff;
+  --row-bg:rgba(247,242,231,.72); --row-hover:#f2ece0; --planned-pill:#f0eadf;
+  --subtle:#f2ecdf; --track:#efe9dc; --hover:#e6dfcf;
+  --line:#ddd4c3; --line-track:#dbd2c0; --line-soft:#eae2d3; --line-card:#dcd3c1;
+  --line-row:#e8e0d0; --line-footer:#e6dec9; --line-strong:#d5ccba; --divider:#e3dac9;
+  --tx:#1e2420; --ink-soft:#2f3932; --tab-tx:#3f4b43; --key-tx:#3b463f;
+  --dim:#4b574e; --meta:#5e6961; --muted:#6d7870; --planned-tx:#6e7871; --planned-meta:#88918a; --head-muted:#7b857e;
+  --forest:#1b5e4b; --forest-deep:#134739; --forest-press:#0e382c;
+  --forest-soft:#e5f0ea; --forest-bd:#9bc0ae; --forest-chip-bd:#b8cec2; --forest-cnt:#dceae2;
+  --amber-bg:#faf0dc; --amber-tx:#8a4508; --amber-bd:#dfc08b; --amber-dot:#c46a10;
+  --today-bg:#fceee4; --today-tx:#9a3d0b; --today-bd:#e3b28d; --today-border:rgba(217,139,78,.75); --today-tri:#b85a14;
+  --next-border:rgba(139,181,162,.8);
+  --err-bg:#fbeceb; --err-tx:#8e2920; --err-bd:#deb0ab; --err-dot:#c0392b;
+  --idle-bg:#efe9dc; --idle-tx:#4b574e; --idle-bd:#d5ccba; --idle-dot:#7b857e;
+  --start-shadow:0 3px 9px rgba(19,71,57,.20);
+  --start-shadow-hov:0 4px 12px rgba(19,71,57,.28);
+  --pad-x:clamp(22px,4.2vw,64px);
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Helvetica Neue",Arial,sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,Monaco,Consolas,monospace;
 }
 html[data-resolved-theme="dark"]{
-  --bg:#151310; --panel:#1e1b17; --subtle:#191613; --hover:#2b2620;
-  --line:#312b24; --line-strong:#433b31; --tx:#efeae0; --dim:#9d9384;
-  --accent:#78a9cc; --accent-soft:rgba(120,169,204,.16);
-  --ok-soft:rgba(114,181,154,.14); --ok-tx:#8ecab2; --ok-bd:rgba(114,181,154,.28);
-  --warn-soft:rgba(217,155,46,.14); --warn-tx:#ecc36c; --warn-bd:rgba(217,155,46,.28);
-  --err-soft:rgba(214,110,104,.15); --err-tx:#f0a6a1; --err-bd:rgba(214,110,104,.30);
+  --canvas:#151310; --rail:#1c1915; --panel:#201c17; --card:#26221c;
+  --row-bg:rgba(36,31,25,.75); --row-hover:#2c261f; --planned-pill:#27221c;
+  --subtle:#26211b; --track:#221e19; --hover:#302a23;
+  --line:#342e27; --line-track:#383129; --line-soft:#2b2620; --line-card:#3c352d;
+  --line-row:#2e2821; --line-footer:#2c2620; --line-strong:#463e34; --divider:#3a332b;
+  --tx:#efeae0; --ink-soft:#dcd5c9; --tab-tx:#b8afa1; --key-tx:#cfc7ba;
+  --dim:#b2a99b; --meta:#9a9184; --muted:#8c8477; --planned-tx:#8e8679; --planned-meta:#766f64; --head-muted:#857d71;
+  --forest:#3d8f77; --forest-deep:#2e7661; --forest-press:#225b4a;
+  --forest-soft:rgba(61,143,119,.18); --forest-bd:rgba(95,173,149,.40); --forest-chip-bd:rgba(95,173,149,.36); --forest-cnt:rgba(61,143,119,.24);
+  --amber-bg:rgba(217,155,46,.16); --amber-tx:#ecc36c; --amber-bd:rgba(217,155,46,.34); --amber-dot:#e2a83e;
+  --today-bg:rgba(217,139,78,.18); --today-tx:#f2b582; --today-bd:rgba(217,139,78,.36); --today-border:rgba(217,139,78,.60); --today-tri:#f2b582;
+  --next-border:rgba(95,173,149,.55);
+  --err-bg:rgba(214,110,104,.16); --err-tx:#f0a6a1; --err-bd:rgba(214,110,104,.32); --err-dot:#e06c64;
+  --idle-bg:#27231e; --idle-tx:#b2a99b; --idle-bd:#3c352d; --idle-dot:#8c8477;
+  --start-shadow:0 4px 12px rgba(0,0,0,.38);
+  --start-shadow-hov:0 6px 16px rgba(0,0,0,.48);
 }
+
 html,body{height:100%}
-body{background:var(--bg);color:var(--tx);font:14px/1.45 var(--font);display:flex;flex-direction:column}
-button,.btn{
-  appearance:none;display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:6px;
-  border:1px solid var(--line-strong);background:var(--panel);color:var(--tx);cursor:pointer;
-  text-decoration:none;font-size:13px;font-weight:500;white-space:nowrap;
-}
-button:hover:not(:disabled),.btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
-button:disabled{opacity:.48;cursor:not-allowed}
-.topbar{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
-.topbar h1{font-size:15px;font-weight:650}
-.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--subtle);font-size:12px}
-.pill.ok{background:var(--ok-soft);color:var(--ok-tx);border-color:var(--ok-bd)}
-.pill.warn{background:var(--warn-soft);color:var(--warn-tx);border-color:var(--warn-bd)}
-.pill.err{background:var(--err-soft);color:var(--err-tx);border-color:var(--err-bd)}
+body{background:var(--canvas);color:var(--tx);font:14px/1.45 var(--font);overflow:hidden}
+button,a{font-family:inherit;color:inherit;text-decoration:none}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(--forest);outline-offset:2px}
+.ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .mono{font-family:var(--mono);font-size:11.5px}
-.spacer{flex:1}
-.layout{flex:1;display:grid;grid-template-columns:310px 1fr;min-height:0}
-@media (max-width:860px){.layout{grid-template-columns:1fr;grid-template-rows:220px 1fr}}
-.sidebar{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
-.lesson-item{display:flex;flex-direction:column;gap:4px;padding:9px 10px;border:1px solid var(--line);border-left:4px solid var(--course-color,var(--accent));border-radius:7px;background:var(--subtle);cursor:pointer;text-align:left}
-.lesson-item.active{background:var(--panel);border-color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.08)}
-.lesson-row{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--dim)}
-.pointer{color:var(--accent);font-weight:700;margin-right:3px}
-.stage-wrap{display:flex;flex-direction:column;min-height:0;background:var(--bg)}
-.stage-bar{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--subtle);border-bottom:1px solid var(--line);flex-wrap:wrap}
-.stage-host{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center}
-#stage-frame{width:100%;height:100%;border:0;background:#fff}
-.empty-stage{padding:30px;color:var(--dim);text-align:center}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* ---- Pure Full-Height Cover Shell (1:1 THCoverCanvas) ---- */
+.cover-shell{
+  position:relative;z-index:2;height:100vh;height:100dvh;width:100%;
+  display:flex;flex-direction:column;background:var(--canvas);overflow:hidden;
+}
+
+/* Top Cover Header (THCoverCanvas: 60px high, padX, 1px #DDD4C3 rule + 3px Forest Green notch) */
+.cover-header{
+  position:relative;flex:none;height:60px;padding:0 var(--pad-x);
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  background:var(--canvas);
+}
+@media (min-width:1520px) and (min-height:860px){.cover-header{height:66px}}
+@media (max-height:540px){.cover-header{height:52px}}
+.cover-header::after{
+  content:"";position:absolute;left:var(--pad-x);right:var(--pad-x);bottom:0;height:1px;background:var(--line);
+}
+.cover-header::before{
+  content:"";position:absolute;left:var(--pad-x);bottom:-1px;width:clamp(48px,4.5vw,84px);
+  height:3px;border-radius:1.5px;background:var(--forest);z-index:1;
+}
+.hdr-left{display:flex;align-items:center;gap:10px;min-width:0}
+.brand-lockup{display:inline-flex;align-items:baseline;min-width:0;white-space:nowrap}
+.brand-main{font-size:12.5px;font-weight:750;letter-spacing:.075em;color:var(--forest)}
+.brand-sub{font-size:12.5px;font-weight:500;color:var(--dim);margin-left:7px}
+@media (min-width:1520px) and (min-height:860px){.brand-main,.brand-sub{font-size:14px}}
+@media (max-width:1060px){.brand-sub{display:none}}
+
+/* Ultra-quiet ghost utility links (no boxy dashboard clutter) */
+.ghost-util{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  height:26px;padding:0 8px;border:0;border-radius:7px;background:transparent;
+  color:var(--meta);font-size:11.5px;font-weight:500;cursor:pointer;white-space:nowrap;
+  transition:background .12s,color .12s;
+}
+.ghost-util:hover{background:var(--track);color:var(--forest-deep)}
+.hdr-right{display:flex;align-items:center;gap:6px;min-width:0}
+.util-sep{width:1px;height:14px;background:var(--line);flex:none;margin:0 2px}
+@media (max-width:760px){.util-sep{display:none}}
+
+/* THCourseTrack (34px height, #EFE9DC, 1px #DBD2C0, radius 10px, 3px pad, 4px gap) */
+.course-track{
+  display:inline-flex;align-items:center;gap:4px;height:34px;padding:3px;
+  border-radius:10px;background:var(--track);border:1px solid var(--line-track);
+  max-width:100%;overflow-x:auto;scrollbar-width:none;
+}
+.course-track::-webkit-scrollbar{display:none}
+.course-tab{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:26px;padding:0 11px;border:0;border-radius:7.5px;background:transparent;
+  color:var(--tab-tx);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;
+  transition:background .12s,color .12s;
+}
+.course-tab:hover:not(.active){background:var(--hover);color:var(--tx)}
+.course-tab.active{background:var(--forest);color:#fff;font-weight:650}
+.course-cnt{
+  display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:17px;
+  padding:0 5px;border-radius:8.5px;background:var(--forest-cnt);color:var(--forest-deep);
+  font:700 10px/1 var(--mono);font-variant-numeric:tabular-nums;
+}
+.course-tab.active .course-cnt{background:rgba(255,255,255,.22);color:#fff}
+
+.stale-pill{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
+  border:1px solid var(--amber-bd);background:var(--amber-bg);color:var(--amber-tx);
+  font-size:11px;font-weight:600;white-space:nowrap;
+}
+
+/* ---- Split Body (THCatalogRail 308px + Centered Right Hero Pane) ---- */
+.cover-body{
+  flex:1;min-height:0;display:grid;grid-template-columns:308px minmax(0,1fr);
+  gap:24px;padding:16px var(--pad-x) 14px;
+}
+@media (min-width:1520px) and (min-height:860px){
+  .cover-body{grid-template-columns:332px minmax(0,1fr);gap:28px;padding:18px var(--pad-x) 16px}
+}
+@media (max-width:860px){
+  .cover-body{grid-template-columns:1fr;grid-template-rows:220px minmax(0,1fr);gap:14px;padding:12px var(--pad-x)}
+}
+
+/* THCatalogRail (#FBF7EE, 1px #DDD4C3, radius 14px) */
+.catalog-rail{
+  display:flex;flex-direction:column;min-height:0;border-radius:14px;
+  background:var(--rail);border:1px solid var(--line);overflow:hidden;
+}
+.rail-head{
+  flex:none;display:flex;align-items:center;gap:6px;padding:14px 12px 11px 16px;
+}
+.rail-title{
+  font-size:13px;font-weight:700;color:var(--tx);flex:1;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.rail-badge{
+  font-size:11px;font-weight:600;color:var(--forest-deep);white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.rail-refresh{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;
+  width:22px;height:22px;border:0;border-radius:6px;background:transparent;
+  color:var(--forest);cursor:pointer;flex:none;transition:background .12s;
+}
+.rail-refresh:hover{background:var(--forest-soft)}
+.rail-refresh .ic{width:13px;height:13px}
+.rail-sep{flex:none;height:1px;background:var(--line-soft);margin:0 14px}
+.catalog-list{
+  flex:1;min-height:0;overflow-y:auto;padding:10px 10px 12px;
+  display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;
+}
+
+/* THLessonRowButton (.lesson-item — 62px ready card, 32px planned row) */
+.lesson-item{
+  appearance:none;position:relative;width:100%;height:62px;flex:none;
+  display:flex;align-items:center;gap:10px;padding:0 12px;
+  border-radius:10.5px;border:1px solid var(--line-row);background:var(--row-bg);
+  color:var(--tx);text-align:left;cursor:pointer;
+  transition:background .12s,border-color .12s;
+}
+.lesson-item:hover:not(.active){background:var(--row-hover);border-color:var(--line)}
+.lesson-item.is-today:not(.active){background:var(--panel);border:1.1px solid var(--today-border)}
+.lesson-item.is-next:not(.active){background:var(--panel);border:1.1px solid var(--next-border)}
+.lesson-item.active{
+  background:var(--card);border:1.5px solid rgba(27,94,75,.85);
+}
+html[data-resolved-theme="dark"] .lesson-item.active{border-color:var(--forest)}
+.lesson-item.active:not(.is-today):not(.is-next)::before{
+  content:"";position:absolute;left:2px;top:10px;bottom:10px;width:3px;
+  border-radius:1.5px;background:var(--forest);
+}
+.lesson-item.active:not(.is-paused):not(.is-today):not(.is-next)::after{
+  content:"";position:absolute;right:12px;top:50%;transform:translateY(-50%);
+  width:6px;height:6px;border-radius:50%;background:var(--forest);
+}
+.lesson-item.active:not(.is-paused):not(.is-today):not(.is-next){padding-right:24px}
+
+/* Crisp playhead triangle on left edge for today / next-up */
+.pointer{
+  position:absolute;left:3px;top:50%;transform:translateY(-50%);
+  width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;
+  border-left:6px solid var(--forest);font-size:0;line-height:0;
+}
+.lesson-item.is-today .pointer{border-left-color:var(--today-tri)}
+
+/* Dynamic-width code pill (44..76px x 26px, radius 6.5px) */
+.code-badge{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:44px;max-width:78px;height:26px;padding:0 7px;border-radius:6.5px;flex:none;
+  background:var(--forest-soft);color:var(--forest-deep);
+  font:700 10.5px/1 var(--mono);font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.lesson-item.active .code-badge{background:var(--forest);color:#fff}
+
+.row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.row-title-line{display:flex;align-items:center;gap:6px;min-width:0}
+.lesson-title-text{
+  flex:1;min-width:0;font-size:13px;font-weight:500;color:var(--tx);line-height:1.25;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.lesson-item.active .lesson-title-text{font-weight:600}
+.lesson-meta-text{
+  font-size:11px;font-weight:400;color:var(--meta);line-height:1.2;
+  font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+
+.mini-tag{
+  flex:none;display:inline-flex;align-items:center;justify-content:center;
+  height:17px;padding:0 6px;border-radius:8.5px;font-size:9.5px;font-weight:700;
+  white-space:nowrap;border:1px solid var(--line);
+}
+.mini-tag.today{background:var(--today-bg);color:var(--today-tx);border-color:var(--today-bd)}
+.mini-tag.next{background:var(--forest-soft);color:var(--forest-deep);border-color:var(--forest-bd)}
+.mini-tag.paused{
+  height:19px;padding:0 6px;border-radius:9.5px;letter-spacing:.04em;
+  background:var(--amber-bg);color:var(--amber-tx);border-color:var(--amber-bd);
+}
+
+/* UPCOMING · PLANNED compact 32px muted rows (matches Projection.h lines 3195-3214) */
+.planned-heading{
+  margin:8px 4px 0;font-size:9.5px;font-weight:700;letter-spacing:.06em;
+  color:var(--head-muted);text-transform:uppercase;
+}
+.lesson-item.is-planned{
+  height:32px;padding:0 10px;gap:8px;border:1px solid transparent;
+  background:transparent;border-radius:8px;margin-top:-2px;
+}
+.lesson-item.is-planned:hover:not(.active){background:var(--track);border-color:transparent}
+.lesson-item.is-planned.active{background:var(--card);border:1.5px solid var(--line-strong)}
+.lesson-item.is-planned.active::before,.lesson-item.is-planned.active::after{display:none}
+.lesson-item.is-planned .code-badge{
+  min-width:34px;max-width:66px;height:20px;padding:0 6px;border-radius:5px;
+  background:var(--planned-pill);color:var(--head-muted);font-size:9.5px;font-weight:600;
+}
+.lesson-item.is-planned.active .code-badge{background:var(--track);color:var(--dim)}
+.lesson-item.is-planned .lesson-title-text{font-size:12px;font-weight:400;color:var(--planned-tx)}
+.lesson-item.is-planned .planned-date{
+  flex:none;font-size:10.5px;color:var(--planned-meta);font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.rail-empty{padding:24px 12px;font-size:12px;color:var(--muted);text-align:center;line-height:1.5}
+
+/* ---- Right Panel (Pure Centered detailStack directly on #F8F4EB canvas, ZERO outer box!) ---- */
+.right-pane{
+  min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;
+  padding:8px 12px;overflow-y:auto;
+}
+.detail-stack{
+  width:100%;max-width:720px;display:flex;flex-direction:column;align-items:center;
+  text-align:center;transform:translateY(-2px);
+}
+
+/* 1. THStatusBadge (28px pill, 12px halo + 7px dot, 11px bold tracked uppercase) */
+.status-badge{
+  display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 14px 0 11px;
+  border-radius:999px;border:1px solid var(--idle-bd);background:var(--idle-bg);color:var(--idle-tx);
+  font-size:11px;font-weight:700;letter-spacing:.085em;text-transform:uppercase;white-space:nowrap;
+}
+.status-badge .dot-wrap{
+  position:relative;width:12px;height:12px;border-radius:50%;display:inline-flex;
+  align-items:center;justify-content:center;background:rgba(123,133,126,.18);flex:none;
+}
+.status-badge .dot{width:7px;height:7px;border-radius:50%;background:var(--idle-dot)}
+.status-badge[data-state="ready"]{background:var(--forest-soft);border-color:var(--forest-bd);color:var(--forest-deep)}
+.status-badge[data-state="ready"] .dot-wrap{background:rgba(27,94,75,.18)}
+.status-badge[data-state="ready"] .dot{background:var(--forest)}
+.status-badge[data-state="paused"]{background:var(--amber-bg);border-color:var(--amber-bd);color:var(--amber-tx)}
+.status-badge[data-state="paused"] .dot-wrap{background:rgba(196,106,16,.18)}
+.status-badge[data-state="paused"] .dot{background:var(--amber-dot)}
+.status-badge[data-state="error"]{background:var(--err-bg);border-color:var(--err-bd);color:var(--err-tx)}
+.status-badge[data-state="error"] .dot-wrap{background:rgba(192,57,43,.18)}
+.status-badge[data-state="error"] .dot{background:var(--err-dot)}
+.status-badge[data-state="loading"]{background:var(--idle-bg);border-color:var(--idle-bd);color:var(--idle-tx)}
+
+/* 2. Eyebrow (+12px) */
+.hero-eyebrow{
+  margin-top:12px;font-size:11.5px;font-weight:700;letter-spacing:.05em;
+  color:var(--forest);text-transform:uppercase;max-width:100%;
+}
+/* 3. Headline (+6px) */
+.hero-headline{
+  margin-top:6px;font-size:clamp(26px,3vw,38px);font-weight:700;line-height:1.15;
+  letter-spacing:-.02em;color:var(--tx);max-width:680px;word-break:break-word;
+}
+/* 4. Subtitle (+8px) */
+.hero-subtitle{
+  margin-top:8px;font-size:15.5px;font-weight:400;line-height:1.38;
+  color:var(--dim);max-width:640px;font-variant-numeric:tabular-nums;
+}
+.hero-subtitle:empty{display:none}
+
+/* 5. THRoadmapView (+12px: CORE + #FCF9F2/#B8CEC2 chips | OPTIONAL/TOPICS + #F2ECDF/#DDD4C3 chips) */
+.roadmap{
+  margin-top:12px;display:flex;align-items:center;justify-content:center;
+  gap:5px;flex-wrap:wrap;min-height:24px;
+}
+.roadmap:empty{display:none;margin-top:0}
+.rm-cap{
+  font-size:9.5px;font-weight:700;letter-spacing:.085em;color:var(--muted);
+  text-transform:uppercase;margin-right:3px;
+}
+.rm-sep{width:1px;height:15px;background:var(--line);margin:0 7px;flex:none}
+.rm-pill{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:28px;height:23px;padding:0 8px;border-radius:5.5px;
+  font:600 11px/1 var(--mono);font-variant-numeric:tabular-nums;
+  background:var(--panel);border:1px solid var(--forest-chip-bd);color:var(--forest-deep);
+}
+.rm-pill.opt{
+  min-width:32px;font-weight:500;
+  background:var(--subtle);border-color:var(--line);color:var(--dim);
+}
+
+/* 6. THControlCard (+20px: 456x40, #FCF9F2, 1px #DCD3C1, radius 11px) */
+.control-card{
+  margin-top:20px;width:min(456px,100%);height:40px;padding:1px 2px;
+  border-radius:11px;background:var(--panel);border:1px solid var(--line-card);
+  display:flex;align-items:center;
+}
+.display-slot{
+  flex:1;min-width:0;height:36px;display:flex;align-items:center;gap:8px;
+  padding:0 8px 0 12px;border-radius:7.5px;transition:background .12s;
+}
+.display-slot:hover{background:var(--row-hover)}
+.display-slot .ic{width:14px;height:14px;color:var(--forest)}
+.control-card select{
+  appearance:none;-webkit-appearance:none;flex:1;min-width:0;height:100%;border:0;
+  background:transparent;color:var(--tx);font:500 12.5px var(--font);line-height:normal;
+  font-variant-numeric:tabular-nums;cursor:pointer;text-overflow:ellipsis;
+}
+.control-card select:disabled{color:var(--meta);cursor:default}
+.card-divider{width:1px;height:20px;background:var(--divider);flex:none;margin:0 2px}
+.inline-act{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  width:136px;height:36px;padding:0 10px;border:0;border-radius:7.5px;background:transparent;
+  color:var(--ink-soft);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none;
+  transition:background .12s,color .12s;
+}
+.inline-act:hover:not(:disabled){background:var(--row-hover);color:var(--forest-deep)}
+.inline-act .ic{width:12.5px;height:12.5px;color:var(--forest)}
+.inline-act .kbd{
+  display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:18px;
+  padding:0 5px;border-radius:5px;border:1px solid var(--line-strong);background:var(--track);
+  color:var(--dim);font:700 10px/1 var(--font);
+}
+
+/* 7. Standalone Sculpted Primary Start Button (+18px: 268x52, Forest Green, drop shadow) */
+.start-btn{
+  appearance:none;margin-top:18px;width:268px;max-width:100%;height:50px;padding:0 20px;
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  border-radius:12px;border:1px solid var(--forest-deep);background:var(--forest);color:#fff;
+  font-size:15px;font-weight:600;cursor:pointer;box-shadow:var(--start-shadow);
+  transition:background .12s,border-color .12s,box-shadow .12s;
+}
+.start-btn:hover:not(:disabled){background:var(--forest-deep);box-shadow:var(--start-shadow-hov)}
+.start-btn:active:not(:disabled){background:var(--forest-press);box-shadow:none}
+.start-btn:disabled{
+  background:#b4c7bf;border-color:#a6bbb2;color:rgba(248,244,235,.95);
+  box-shadow:none;cursor:not-allowed;
+}
+html[data-resolved-theme="dark"] .start-btn:disabled{background:#2d3d37;border-color:#354740;color:#8fa39b}
+.start-btn .ic{width:13px;height:13px}
+.start-btn .kbd{
+  display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;
+  padding:0 5px;border-radius:5px;background:rgba(255,255,255,.16);
+  border:1px solid rgba(255,255,255,.28);color:#fff;font:700 10.5px/1 var(--font);
+}
+
+/* 8. Quiet Status Line (+8px) & Error Retry Action */
+.status-line{
+  margin-top:10px;font-size:12.5px;font-weight:400;line-height:1.4;
+  color:var(--dim);max-width:560px;min-height:18px;
+}
+.status-line[data-tone="paused"]{color:var(--amber-tx)}
+.status-line[data-tone="error"]{color:var(--err-tx)}
+.empty-actions{margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px}
+.retry-btn{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:32px;padding:0 14px;border-radius:8px;border:1px solid var(--err-bd);
+  background:var(--panel);color:var(--err-tx);font-size:12.5px;font-weight:600;cursor:pointer;
+}
+.retry-btn:hover{background:var(--err-bg);border-color:var(--err-tx)}
+
+/* 9. Quiet Borderless Quick-Links Strip (+12px: Worksheet · Calendar · Folder) */
+.quick-row{
+  margin-top:12px;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;
+}
+.quick-link{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5.5px;
+  height:28px;padding:0 12px;border:0;border-radius:999px;background:transparent;
+  color:var(--dim);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;
+  transition:background .12s,color .12s;
+}
+.quick-link:hover:not(:disabled){background:var(--track);color:var(--forest-deep)}
+.quick-link .ic{width:12.5px;height:12.5px;color:var(--forest)}
+.quick-link:disabled{color:rgba(155,164,157,.75);cursor:not-allowed}
+.quick-link:disabled .ic{color:rgba(155,164,157,.65)}
+
+@media (min-width:1520px) and (min-height:860px){
+  .hero-eyebrow{margin-top:16px;font-size:13px}
+  .hero-headline{margin-top:8px;font-size:42px}
+  .hero-subtitle{margin-top:10px;font-size:18px}
+  .roadmap{margin-top:16px}
+  .control-card{margin-top:26px;width:min(520px,100%);height:42px}
+  .inline-act{width:148px}
+  .start-btn{margin-top:22px;width:304px;height:54px}
+  .status-line{margin-top:12px;font-size:14px}
+  .quick-row{margin-top:14px}
+}
+
+/* ---- Bottom Student-Safe Shortcut Bar (THCoverCanvas footer: 50px, #E6DEC9 rule) ---- */
+.cover-footer{
+  flex:none;height:50px;margin:0 var(--pad-x);border-top:1px solid var(--line-footer);
+  display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;
+  color:var(--meta);font-size:11.5px;
+}
+@media (min-width:1520px) and (min-height:860px){
+  .cover-footer{height:58px;gap:24px;font-size:12.5px}
+}
+@media (max-height:540px){.cover-footer{display:none}}
+.kb-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.kb-cap{
+  display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;
+  padding:0 5px;border-radius:5px;border:1px solid var(--line-strong);background:var(--panel);
+  color:var(--key-tx);font-size:10.5px;font-weight:600;line-height:1;
+}
+
+/* ---- Preloaded Isolated Stage Host (off-viewport on Cover to avoid OOPIF GPU bleed; full-viewport in stage-present) ---- */
+.stage-host{
+  position:fixed;left:-200vw;top:0;width:100vw;height:100vh;height:100dvh;
+  z-index:-1;opacity:0;visibility:hidden;pointer-events:none;overflow:hidden;
+  background:var(--canvas);display:flex;align-items:center;justify-content:center;
+}
+#stage-frame{width:100%;height:100%;border:0;background:var(--canvas);display:block}
+
+body.stage-present .cover-shell{visibility:hidden;pointer-events:none}
+body.stage-present .stage-host{left:0;top:0;inset:0;width:100%;height:100%;z-index:25;opacity:1;visibility:visible;pointer-events:auto}
+
+/* Trusted-shell full-viewport blackout curtain (covers sandboxed stage without relaxing isolation) */
+.stage-blackout-curtain{
+  display:none;position:fixed;inset:0;z-index:35;background:#141816;color:#f8f4eb;
+  flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  cursor:pointer;user-select:none;text-align:center;padding:24px;
+}
+.stage-blackout-curtain strong{font-size:clamp(22px,2.6vw,34px);font-weight:700;letter-spacing:-.01em}
+.stage-blackout-curtain span{font-size:clamp(13px,1.2vw,16px);color:rgba(248,244,235,.74)}
+body.stage-present.stage-blackout .stage-blackout-curtain{display:flex}
+
+/* ---- Floating Stage Present HUD (matches stage.js #thHomeBtn sage pill) ---- */
+.stage-hud{
+  display:none;position:fixed;top:12px;right:18px;z-index:30;
+  align-items:center;gap:6px;padding:4px 6px;border-radius:999px;
+  background:rgba(252,249,242,.92);border:1px solid var(--line-strong);
+  box-shadow:0 6px 20px rgba(0,0,0,.12);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+}
+html[data-resolved-theme="dark"] .stage-hud{background:rgba(32,28,23,.92)}
+body.stage-present .stage-hud{display:inline-flex}
+.hud-btn{
+  appearance:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;
+  border-radius:999px;border:1px solid transparent;background:transparent;color:var(--dim);
+  font-size:12px;font-weight:550;cursor:pointer;white-space:nowrap;
+  transition:background .12s,border-color .12s,color .12s;
+}
+.hud-btn:hover:not(:disabled){background:var(--track);color:var(--forest-deep)}
+.hud-btn:disabled{opacity:.42;cursor:not-allowed}
+.hud-btn .ic{width:13px;height:13px;color:var(--forest)}
+.hud-state{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
+  background:var(--track);border:1px solid var(--line);color:var(--dim);
+  font:600 11px/1.2 var(--mono);
+}
+.hud-state.is-empty{display:none}
+#thHomeBtn{
+  appearance:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px;
+  border-radius:999px;border:1.5px solid var(--forest-bd);background:var(--forest-soft);
+  color:var(--forest-deep);font-size:12px;font-weight:650;cursor:pointer;white-space:nowrap;
+}
+#thHomeBtn:hover{background:var(--card);border-color:var(--forest)}
+#thHomeBtn .ic{width:13px;height:13px;color:var(--forest)}
+
+/* ---- Read-only Folder / Projection Info Popover & Toast ---- */
+.modal-backdrop{
+  display:none;position:fixed;inset:0;z-index:40;background:rgba(20,24,21,.42);
+  align-items:center;justify-content:center;padding:16px;
+}
+.modal-backdrop.open{display:flex}
+.modal-card{
+  width:min(520px,100%);border-radius:14px;background:var(--panel);border:1px solid var(--line-strong);
+  padding:18px 20px;box-shadow:0 16px 40px rgba(0,0,0,.22);display:flex;flex-direction:column;gap:12px;
+}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.modal-head h2{font-size:15px;font-weight:700}
+.modal-btn{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;
+  height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line-strong);
+  background:var(--canvas);color:var(--tx);font-size:12.5px;font-weight:550;cursor:pointer;
+}
+.modal-btn:hover{border-color:var(--forest);color:var(--forest-deep);background:var(--forest-soft)}
+.meta-row{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:8px;background:var(--subtle);border:1px solid var(--line-soft)}
+.meta-row .lbl{font-size:11px;font-weight:650;color:var(--dim)}
+.meta-row .val{font-family:var(--mono);font-size:12px;word-break:break-all;color:var(--tx)}
+.meta-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.meta-pill{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
+  border:1px solid var(--line);background:var(--panel);color:var(--dim);font:600 11px/1.2 var(--mono);
+}
+.meta-pill.ok{background:var(--forest-soft);color:var(--forest-deep);border-color:var(--forest-bd)}
+.meta-pill.warn{background:var(--amber-bg);color:var(--amber-tx);border-color:var(--amber-bd)}
+.modal-note{font-size:12px;color:var(--dim);line-height:1.5}
+.modal-acts{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+
+#toast{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(10px);opacity:0;
+  pointer-events:none;z-index:50;padding:7px 14px;border-radius:9px;background:#1e2420;color:#f8f4eb;
+  font-size:12.5px;font-weight:550;transition:opacity .15s,transform .15s;
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
 </head>
 <body>
-<header class="topbar">
-  <a class="btn" href="/" id="btn-back">← Console</a>
-  <h1 id="shell-title">Classroom Projection</h1>
-  <span class="pill" id="mode-badge">static_only</span>
-  <span class="pill warn" id="schedule-stale-badge" style="display:none">Schedule changed · Rebuild index</span>
-  <span class="pill mono" id="stage-state-badge">—</span>
-  <span class="spacer"></span>
-  <button type="button" id="btn-handout" disabled>Student Handout</button>
-  <span class="pill" id="handout-reason">—</span>
-</header>
+<div class="cover-shell" id="cover-shell">
+  <header class="cover-header">
+    <div class="hdr-left">
+      <span class="brand-lockup">
+        <span class="brand-main" id="shell-title">CLASSROOM PROJECTION</span>
+        <span class="brand-sub" id="shell-sub">· TeachingHub</span>
+      </span>
+      <a class="ghost-util" href="/" id="btn-back">← 检索台</a>
+      <span class="stale-pill" id="schedule-stale-badge" style="display:none">课表已变更 · 请重建索引</span>
+    </div>
+    <div class="hdr-right">
+      <nav class="course-track" id="course-track" aria-label="Course filter"></nav>
+      <span class="util-sep" aria-hidden="true"></span>
+      <button type="button" class="ghost-util" id="btn-theme" title="Theme">自动</button>
+      <button type="button" class="ghost-util" id="btn-lang" title="Language">EN</button>
+    </div>
+  </header>
 
-<div class="layout">
-  <aside class="sidebar" id="lesson-directory"></aside>
-  <section class="stage-wrap">
-    <div class="stage-bar">
-      <strong id="active-lesson-title">—</strong>
-      <select id="deck-select" style="padding:4px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel)"></select>
-      <span class="pill mono" id="stage-origin-label">—</span>
-    </div>
-    <div class="stage-host" id="stage-host">
-      <div class="empty-stage" id="empty-stage">Select a lesson deck to project.</div>
-    </div>
-  </section>
+  <div class="cover-body">
+    <aside class="catalog-rail" aria-label="Lesson directory">
+      <div class="rail-head">
+        <span class="rail-title" id="rail-title">全部课程</span>
+        <span class="rail-badge" id="rail-badge">0 节就绪</span>
+        <button type="button" class="rail-refresh" id="btn-refresh" title="刷新本地投屏目录 (⌥⌘R)" aria-label="Refresh">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></svg>
+        </button>
+      </div>
+      <div class="rail-sep" aria-hidden="true"></div>
+      <div class="catalog-list" id="lesson-directory"></div>
+    </aside>
+
+    <section class="right-pane" id="hero-panel">
+      <div class="detail-stack">
+        <span class="status-badge" id="cover-status-badge" data-state="idle">
+          <span class="dot-wrap"><span class="dot"></span></span>
+          <span id="cover-status-text">课程投屏目录</span>
+        </span>
+        <div class="hero-eyebrow" id="cover-eyebrow">CLASSROOM PROJECTION</div>
+        <h1 class="hero-headline" id="active-lesson-title">TeachingHub</h1>
+        <div class="hero-subtitle" id="active-lesson-subtitle"></div>
+        <div class="roadmap" id="cover-roadmap"></div>
+
+        <div class="control-card" id="control-card">
+          <div class="display-slot">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <select id="deck-select" aria-label="Projection deck" disabled></select>
+          </div>
+          <span class="card-divider" aria-hidden="true"></span>
+          <button type="button" class="inline-act" id="btn-fullscreen">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5"/></svg>
+            <span id="fullscreen-label">全屏</span>
+            <span class="kbd">F</span>
+          </button>
+        </div>
+
+        <button type="button" class="start-btn" id="btn-start" disabled>
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+          <span id="start-label">开始授课</span>
+          <span class="kbd">↵</span>
+        </button>
+
+        <div class="status-line" id="empty-stage" data-tone="normal">请从左侧目录选择一节已就绪的课次开始投屏。</div>
+        <div class="empty-actions" id="empty-actions" style="display:none">
+          <button type="button" class="retry-btn" id="btn-stage-retry">重试加载</button>
+        </div>
+
+        <div class="quick-row">
+          <button type="button" class="quick-link" id="btn-handout" disabled>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span id="handout-label">学生讲义</span>
+          </button>
+          <a class="quick-link" href="/" id="btn-calendar">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span id="calendar-label">日历定位</span>
+          </a>
+          <button type="button" class="quick-link" id="btn-folder" disabled>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span id="folder-label">资料位置</span>
+          </button>
+        </div>
+
+        <span class="sr-only" id="handout-reason">—</span>
+      </div>
+    </section>
+  </div>
+
+  <footer class="cover-footer" id="cover-footer" aria-label="Keyboard shortcuts">
+    <span class="kb-item"><span class="kb-cap">F</span><span data-kb="kb_fullscreen">全屏</span></span>
+    <span class="kb-item"><span class="kb-cap">↵</span><span id="kb-start-text" data-kb="kb_start">开始</span></span>
+    <span class="kb-item"><span class="kb-cap">↑ ↓</span><span data-kb="kb_lessons">切换课次</span></span>
+    <span class="kb-item"><span class="kb-cap">H</span><span data-kb="kb_home">返回目录</span></span>
+    <span class="kb-item"><span class="kb-cap">B</span><span data-kb="kb_blackout">黑屏遮挡</span></span>
+    <span class="kb-item"><span class="kb-cap">Esc</span><span data-kb="kb_exit">退出</span></span>
+  </footer>
 </div>
+
+<div class="stage-host" id="stage-host"></div>
+
+<div class="stage-blackout-curtain" id="stage-blackout" role="button" tabindex="0" aria-hidden="true" aria-label="Resume screen">
+  <strong id="blackout-heading">画面已暂停遮挡</strong>
+  <span id="blackout-sub">按 B、Esc 或点击任意位置恢复授课画面</span>
+</div>
+
+<div class="stage-hud" id="stage-hud" role="toolbar" aria-label="Stage controls">
+  <span class="hud-state is-empty" id="stage-hud-state">—</span>
+  <button type="button" class="hud-btn" id="btn-stage-handout" disabled>
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+    <span id="stage-handout-label">学生讲义</span>
+  </button>
+  <button type="button" class="hud-btn" id="btn-stage-blackout" aria-pressed="false" title="黑屏遮挡画面 (B)">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    <span id="stage-blackout-label">黑屏</span>
+  </button>
+  <button type="button" class="hud-btn" id="btn-stage-fullscreen">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5"/></svg>
+    <span id="stage-fullscreen-label">全屏</span>
+  </button>
+  <button type="button" id="thHomeBtn" title="返回课程目录 (H / M)">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg>
+    <span id="home-label">目录</span>
+  </button>
+</div>
+
+<div class="modal-backdrop" id="folder-popover" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="folder-modal-title">当前课次投屏资料（只读）</h2>
+      <button type="button" class="modal-btn" id="btn-folder-close">关闭</button>
+    </div>
+    <div class="meta-row">
+      <span class="lbl" id="folder-deck-label">已选课件入口</span>
+      <span class="val" id="folder-deck-val">—</span>
+    </div>
+    <div class="meta-row">
+      <span class="lbl" id="folder-handout-label">已授权学生讲义</span>
+      <span class="val" id="folder-handout-val">—</span>
+    </div>
+    <div class="meta-row">
+      <span class="lbl" id="folder-stage-label">隔离投屏舞台与模式</span>
+      <div class="meta-badges">
+        <span class="meta-pill ok" id="mode-badge">static_only</span>
+        <span class="meta-pill" id="stage-origin-label">—</span>
+        <span class="meta-pill" id="stage-state-badge">—</span>
+      </div>
+    </div>
+    <p class="modal-note" id="folder-policy-note"></p>
+    <div class="modal-acts">
+      <button type="button" class="modal-btn" id="btn-folder-reveal" style="display:none">在文件管理器中定位</button>
+      <button type="button" class="modal-btn" id="btn-folder-ok">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 (function () {
   'use strict';
 
   const ALLOWED_MSG_TYPES = new Set(['stage:ready', 'stage:state']);
+
+  const FALLBACK_ZH_PROJ = {
+    page_title: 'TeachingHub · 课堂投屏',
+    brand: 'CLASSROOM PROJECTION',
+    brand_sub: 'TeachingHub',
+    back_console: '← 检索台',
+    all_courses: '全部课程',
+    ready_count: '{count} 节就绪',
+    planned_heading: '待排 · 暂无课件',
+    refresh_title: '刷新本地投屏目录 (⌥⌘R)',
+    refreshed_toast: '投屏目录已刷新',
+    refresh_fail: '刷新投屏目录失败：',
+    lang_toggle: 'EN',
+    theme_light: '浅色',
+    theme_dark: '深色',
+    theme_auto: '自动',
+    stale_badge: '课表已变更 · 请重建索引',
+    status_ready: '就绪 · 可开始投屏',
+    status_loading: '正在校验离线课件',
+    status_paused: '已暂停 · 答案已隐藏',
+    status_idle: '课程投屏目录',
+    status_unavailable: '课程投屏目录',
+    status_error: '投屏已中止',
+    status_msg_ready: '已就绪 · 开始授课后进入全屏投屏。',
+    status_msg_paused: '已暂停 · 答案已隐藏。',
+    status_msg_checking: '正在校验离线课件…',
+    today_tag: '今日',
+    next_tag: '下一节',
+    paused_tag: 'PAUSED',
+    no_deck: '无课件',
+    deck_count: '{count} 份课件',
+    screens_count: '{count} 页',
+    starts_with: '起始页 {pool} ({clock})',
+    paused_timer: '返回目录期间计时已暂停',
+    roadmap_core: 'CORE',
+    roadmap_optional: 'OPTIONAL',
+    roadmap_topics: 'TOPICS',
+    handout_ok: '讲义已授权',
+    handout_verified: '学生讲义已验证',
+    empty_prompt: '请从左侧目录选择一节已就绪的课次开始投屏。',
+    empty_no_deck: '当前课次尚未关联可投屏的离线课件。',
+    requested_unavailable: '请求的课次（{label}）暂无可用投屏课件，请从左侧目录选择其他课次。',
+    display_hint: '拖到投屏屏幕后按 F 全屏',
+    fullscreen_btn: '全屏',
+    exit_fullscreen_btn: '退出全屏',
+    start_btn: '开始授课',
+    resume_btn: '继续授课',
+    home_btn: '目录',
+    home_title: '返回课程目录 (H / M)',
+    link_worksheet: '学生讲义',
+    link_calendar: '日历定位',
+    link_folder: '资料位置',
+    folder_modal_title: '当前课次投屏资料（只读）',
+    folder_deck_label: '已选课件入口',
+    folder_handout_label: '已授权学生讲义',
+    folder_stage_label: '隔离投屏舞台与模式',
+    folder_none: '无',
+    folder_disabled_note: '本机文件定位（/api/reveal）默认关闭；如需在访达中定位，须在 teachinghub.json 显式开启 allow_local_file_actions。',
+    folder_reveal_btn: '在文件管理器中定位',
+    folder_revealed_toast: '已在文件管理器中定位',
+    folder_reveal_fail: '定位失败：',
+    close_btn: '关闭',
+    kb_fullscreen: '全屏',
+    kb_start: '开始',
+    kb_resume: '继续',
+    kb_lessons: '切换课次',
+    kb_home: '返回目录',
+    kb_blackout: '黑屏遮挡',
+    kb_exit: '退出',
+    blackout_btn: '黑屏',
+    blackout_title: '黑屏遮挡画面 (B)',
+    blackout_heading: '画面已暂停遮挡',
+    blackout_sub: '按 B、Esc 或点击任意位置恢复授课画面',
+    stage_loading: '正在校验离线课件…',
+    stage_load_error: '课件画面加载失败，请重试或选择其他课次。',
+    stage_delivery_failed: '课件文档未能成功交付，请重试',
+    retry_btn: '重试加载',
+    stage_failed: '投屏舞台授权失败：',
+    load_failed: '投屏目录加载失败：',
+    no_lessons: '当前筛选下暂无排课记录。'
+  };
 
   function parseWhitelistedStageMessage(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
@@ -151,7 +837,6 @@ button:disabled{opacity:.48;cursor:not-allowed}
           deck_id: deckId || null,
           seq: reqSeq
         });
-        // Never overwrite the established window sessionId with any response.
         return {
           reqSeq,
           isLatest: reqSeq === latestSeq && !data.stale,
@@ -234,12 +919,164 @@ button:disabled{opacity:.48;cursor:not-allowed}
     return (target.decks || []).length > 0 ? target : null;
   }
 
+  function computeCourseTabs(catalog) {
+    const lessons = (catalog && Array.isArray(catalog.lessons)) ? catalog.lessons : [];
+    const seen = new Map();
+    const configured = (catalog && Array.isArray(catalog.courses)) ? catalog.courses : [];
+    for (const c of configured) {
+      if (c && c.id && !seen.has(c.id)) {
+        seen.set(c.id, {
+          id: String(c.id),
+          name: String(c.name || c.id),
+          short: String(c.short || c.id),
+          color: String(c.color || '#1b5e4b'),
+          readyCount: 0,
+          totalCount: 0
+        });
+      }
+    }
+    for (const l of lessons) {
+      if (!l || !l.course_id) continue;
+      if (!seen.has(l.course_id)) {
+        seen.set(l.course_id, {
+          id: String(l.course_id),
+          name: String(l.course_name || l.course_id),
+          short: String(l.course_short || l.course_id),
+          color: String(l.course_color || '#1b5e4b'),
+          readyCount: 0,
+          totalCount: 0
+        });
+      }
+      const rec = seen.get(l.course_id);
+      rec.totalCount += 1;
+      if (Array.isArray(l.decks) && l.decks.length > 0) rec.readyCount += 1;
+    }
+    const list = Array.from(seen.values());
+    const allReady = list.reduce((n, c) => n + c.readyCount, 0);
+    return { allReady, courses: list };
+  }
+
+  function resolveCoverStatus(item, opts) {
+    const o = opts || {};
+    if (o.error) return 'error';
+    if (!item) return 'idle';
+    const hasDeck = Array.isArray(item.decks) && item.decks.length > 0;
+    if (!hasDeck) return 'unavailable';
+    if (o.loading) return 'loading';
+    if (o.paused) return 'paused';
+    return 'ready';
+  }
+
+  function isStageReadyForLesson(opts) {
+    const o = opts || {};
+    if (!o.selectedKey || !o.selectedDeckId) return false;
+    if (o.loading || o.error) return false;
+    if (!o.hasFrame) return false;
+    return o.mountedKey === o.selectedKey && o.mountedDeckId === o.selectedDeckId;
+  }
+
+  function canonicalizeStageUrl(stageUrl) {
+    if (!stageUrl || typeof stageUrl !== 'string') return '';
+    try {
+      const base = (typeof location !== 'undefined' && location && location.href)
+        ? location.href
+        : 'http://127.0.0.1/';
+      return new URL(stageUrl, base).href;
+    } catch (_) {
+      return stageUrl;
+    }
+  }
+
+  function verifyStageDeliveryResult(statusData, timingEntry) {
+    if (!statusData || statusData.ok !== true) {
+      return { ok: false, reasonCode: 'STATUS_REQUEST_FAILED', status: null };
+    }
+    if (!statusData.active) {
+      return {
+        ok: false,
+        reasonCode: statusData.reason_code || 'LEASE_INACTIVE',
+        status: typeof statusData.delivery_status === 'number' ? statusData.delivery_status : null
+      };
+    }
+    if (statusData.delivered !== true || statusData.delivery_status !== 200) {
+      return {
+        ok: false,
+        reasonCode: statusData.reason_code || 'ENTRY_NOT_DELIVERED',
+        status: typeof statusData.delivery_status === 'number' ? statusData.delivery_status : null
+      };
+    }
+    if (!Number.isInteger(statusData.entry_bytes) || statusData.entry_bytes <= 0) {
+      return { ok: false, reasonCode: 'INVALID_ENTRY_BYTES', status: statusData.delivery_status };
+    }
+    if (!timingEntry || typeof timingEntry !== 'object') {
+      return { ok: false, reasonCode: 'TIMING_ENTRY_MISSING', status: null };
+    }
+    if (
+      typeof timingEntry.responseStatus === 'number' &&
+      timingEntry.responseStatus > 0 &&
+      timingEntry.responseStatus !== 200
+    ) {
+      return { ok: false, reasonCode: 'HTTP_STATUS_MISMATCH', status: timingEntry.responseStatus };
+    }
+    if (timingEntry.encodedBodySize !== statusData.entry_bytes) {
+      return { ok: false, reasonCode: 'DELIVERED_BODY_MISMATCH', status: null };
+    }
+    return { ok: true, reasonCode: 'DELIVERED', status: 200 };
+  }
+
+  function formatLessonEyebrow(item) {
+    if (!item) return 'CLASSROOM PROJECTION';
+    const parts = [
+      String(item.course_name || item.course_short || item.course_id || '').toUpperCase(),
+      item.lesson_id || '',
+      item.date || '',
+      item.period || ''
+    ].filter(Boolean);
+    return parts.join('  ·  ');
+  }
+
+  function buildCalendarLocateUrl(item) {
+    if (!item || !item.date || !/^\d{4}-\d{2}-\d{2}$/.test(String(item.date))) return '/';
+    return '/?view=day&date=' + encodeURIComponent(String(item.date));
+  }
+
+  function isLocalRevealEnabled(catalog) {
+    return Boolean(catalog && catalog.capabilities && catalog.capabilities.allow_local_file_actions === true);
+  }
+
+  function fmtClock(seconds) {
+    const s = Math.max(0, Math.floor(Number(seconds) || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return String(m).padStart(2, '0') + ':' + String(rem).padStart(2, '0');
+  }
+
+  function resolveStageKeyAction(opts) {
+    const o = opts || {};
+    const key = String(o.key || '');
+    const k = key.toLowerCase();
+    if (!o.stagePresent) return 'none';
+    if (k === 'b') return o.stageBlackout ? 'blackout_off' : 'blackout_on';
+    if (key === 'Escape' && o.stageBlackout) return 'blackout_off';
+    if (k === 'h' || k === 'm' || (key === 'Escape' && !o.isFullscreen)) return 'exit_home';
+    return 'none';
+  }
+
   window.TeachingHubProjectionShell = {
     parseWhitelistedStageMessage,
     createSessionController,
     formatLocalIsoDate,
     parseRequestedProjectionTarget,
-    selectInitialProjectionLesson
+    selectInitialProjectionLesson,
+    computeCourseTabs,
+    resolveCoverStatus,
+    isStageReadyForLesson,
+    canonicalizeStageUrl,
+    verifyStageDeliveryResult,
+    formatLessonEyebrow,
+    buildCalendarLocateUrl,
+    isLocalRevealEnabled,
+    resolveStageKeyAction
   };
 
   async function postSessionSelect(payload) {
@@ -256,14 +1093,76 @@ button:disabled{opacity:.48;cursor:not-allowed}
     return data;
   }
 
+  async function postSessionStatus(payload) {
+    const res = await fetch('/api/projection/session/status', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || ('HTTP ' + res.status));
+    }
+    return data;
+  }
+
+  function readStageTimingEntry(stageUrl, iframe) {
+    if (typeof performance === 'undefined' || typeof performance.getEntriesByName !== 'function') {
+      return null;
+    }
+    const candidates = [];
+    if (iframe && typeof iframe.src === 'string' && iframe.src) {
+      candidates.push(iframe.src);
+    }
+    const canon = canonicalizeStageUrl(stageUrl);
+    if (canon && candidates.indexOf(canon) === -1) {
+      candidates.push(canon);
+    }
+    if (typeof stageUrl === 'string' && stageUrl && candidates.indexOf(stageUrl) === -1) {
+      candidates.push(stageUrl);
+    }
+    for (const candidate of candidates) {
+      const entries = performance.getEntriesByName(candidate);
+      if (entries && entries.length) {
+        return entries[entries.length - 1];
+      }
+    }
+    return null;
+  }
+
   const sessionController = createSessionController(postSessionSelect);
 
   const state = {
     catalog: null,
+    courseFilter: '',
     selectedKey: '',
     selectedDeckId: '',
-    stageState: null
+    mountedKey: '',
+    mountedDeckId: '',
+    stageLoading: false,
+    stageState: null,
+    stageError: '',
+    stagePresent: false,
+    stageBlackout: false,
+    pausedKeys: new Set(),
+    requestedNotice: '',
+    locale: 'zh-CN',
+    dict: { ...FALLBACK_ZH_PROJ }
   };
+
+  function t(key, vars) {
+    const raw = (state.dict && Object.prototype.hasOwnProperty.call(state.dict, key))
+      ? state.dict[key]
+      : FALLBACK_ZH_PROJ[key];
+    let out = String(raw !== undefined ? raw : key);
+    if (vars && typeof vars === 'object') {
+      for (const [k, v] of Object.entries(vars)) {
+        out = out.split('{' + k + '}').join(String(v));
+      }
+    }
+    return out;
+  }
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -282,49 +1181,732 @@ button:disabled{opacity:.48;cursor:not-allowed}
     return document.getElementById('stage-frame');
   }
 
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    if (!el || !el.classList) return;
+    el.textContent = String(msg || '');
+    el.classList.add('show');
+    if (typeof clearTimeout === 'function' && toastTimer) clearTimeout(toastTimer);
+    if (typeof setTimeout === 'function') {
+      toastTimer = setTimeout(() => {
+        if (el.classList) el.classList.remove('show');
+      }, 2200);
+    }
+  }
+
+  function selectedLessonItem() {
+    if (!state.catalog || !state.selectedKey) return null;
+    return (state.catalog.lessons || []).find(
+      (l) => lessonKey(l.course_id, l.lesson_id) === state.selectedKey
+    ) || null;
+  }
+
+  function selectedDeckItem(item) {
+    const decks = (item && item.decks) || [];
+    return decks.find((d) => d.deck_id === state.selectedDeckId) || decks[0] || null;
+  }
+
+  function visibleLessons() {
+    const all = (state.catalog && state.catalog.lessons) || [];
+    if (!state.courseFilter) return all;
+    return all.filter((l) => l.course_id === state.courseFilter);
+  }
+
+  function shortCodeForLesson(item) {
+    const d0 = (item && item.decks && item.decks[0]) || null;
+    if (d0 && d0.code) return String(d0.code);
+    const lid = String((item && item.lesson_id) || '');
+    if (!lid) return 'L';
+    if (lid.includes('@')) {
+      const p = lid.split('@');
+      return p[2] || p[0];
+    }
+    return lid.length > 9 ? lid.slice(-6) : lid;
+  }
+
+  function syncStagePresentUI() {
+    if (!state.stagePresent) state.stageBlackout = false;
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('stage-present', Boolean(state.stagePresent));
+      document.body.classList.toggle('stage-blackout', Boolean(state.stagePresent && state.stageBlackout));
+    }
+    const curtain = document.getElementById('stage-blackout');
+    if (curtain && curtain.setAttribute) {
+      curtain.setAttribute('aria-hidden', state.stagePresent && state.stageBlackout ? 'false' : 'true');
+    }
+    const blkBtn = document.getElementById('btn-stage-blackout');
+    if (blkBtn && blkBtn.setAttribute) {
+      blkBtn.setAttribute('aria-pressed', state.stagePresent && state.stageBlackout ? 'true' : 'false');
+    }
+    const isFs = Boolean(typeof document !== 'undefined' && document.fullscreenElement);
+    const fsLabel = isFs ? t('exit_fullscreen_btn') : t('fullscreen_btn');
+    const fl1 = document.getElementById('fullscreen-label');
+    const fl2 = document.getElementById('stage-fullscreen-label');
+    if (fl1) fl1.textContent = fsLabel;
+    if (fl2) fl2.textContent = fsLabel;
+  }
+
+  function setStageBlackout(next) {
+    if (!state.stagePresent) return false;
+    state.stageBlackout = Boolean(next);
+    syncStagePresentUI();
+    if (state.stageBlackout) {
+      const curtain = document.getElementById('stage-blackout');
+      if (curtain && typeof curtain.focus === 'function') curtain.focus();
+    }
+    return state.stageBlackout;
+  }
+
+  function isStageReadyForCurrentSelection() {
+    const item = selectedLessonItem();
+    const deck = selectedDeckItem(item);
+    const frame = currentStageFrame();
+    const deckId = deck ? deck.deck_id : '';
+    const frameMatches = Boolean(
+      frame &&
+      typeof frame.getAttribute === 'function' &&
+      frame.getAttribute('data-lesson-key') === state.selectedKey &&
+      frame.getAttribute('data-deck-id') === deckId
+    );
+    return isStageReadyForLesson({
+      selectedKey: state.selectedKey,
+      selectedDeckId: deckId,
+      mountedKey: state.mountedKey,
+      mountedDeckId: state.mountedDeckId,
+      loading: state.stageLoading,
+      error: Boolean(state.stageError),
+      hasFrame: frameMatches
+    });
+  }
+
+  function enterStagePresent() {
+    if (!isStageReadyForCurrentSelection()) return false;
+    state.pausedKeys.delete(state.selectedKey);
+    state.stagePresent = true;
+    state.stageBlackout = false;
+    if (typeof document !== 'undefined' && document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    syncStagePresentUI();
+    renderHero();
+    renderDirectory();
+    return true;
+  }
+
+  function exitStageToCover() {
+    if (!state.stagePresent) return false;
+    state.stagePresent = false;
+    state.stageBlackout = false;
+    if (state.selectedKey) {
+      const item = selectedLessonItem();
+      if (item && (item.decks || []).length > 0) {
+        state.pausedKeys.add(state.selectedKey);
+      }
+    }
+    syncStagePresentUI();
+    renderHero();
+    renderDirectory();
+    return true;
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        await document.exitFullscreen();
+      } else if (document.documentElement && typeof document.documentElement.requestFullscreen === 'function') {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch (_) {
+      showToast(t('display_hint'));
+    } finally {
+      syncStagePresentUI();
+    }
+  }
+
+  function setStageStateText(text) {
+    const val = text || '—';
+    const b1 = document.getElementById('stage-state-badge');
+    const b2 = document.getElementById('stage-hud-state');
+    if (b1) b1.textContent = val;
+    if (b2) {
+      b2.textContent = val;
+      if (b2.classList) b2.classList.toggle('is-empty', val === '—');
+    }
+  }
+
   window.addEventListener('message', function (event) {
     const frame = currentStageFrame();
     if (!frame || event.source !== frame.contentWindow) return;
     const clean = parseWhitelistedStageMessage(event.data);
     if (!clean) return;
     state.stageState = clean;
-    const badge = document.getElementById('stage-state-badge');
-    if (badge) {
-      badge.textContent =
-        'Slide ' + (clean.slideIndex + 1) + ' / ' + Math.max(1, clean.totalSlides) +
-        (clean.paused ? ' (Paused)' : '');
-    }
+    const label =
+      'Slide ' + (clean.slideIndex + 1) + ' / ' + Math.max(1, clean.totalSlides) +
+      (clean.paused ? ' (Paused)' : '');
+    setStageStateText(label);
   });
+
+  async function loadLocale(lang) {
+    const target = lang === 'en' ? 'en' : 'zh-CN';
+    try {
+      const res = await fetch('/i18n/' + target + '.json', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.projection && typeof data.projection === 'object') {
+          state.dict = { ...FALLBACK_ZH_PROJ, ...data.projection };
+          state.locale = target;
+        }
+      }
+    } catch (_) {}
+    if (state.locale !== target && target === 'zh-CN') {
+      state.dict = { ...FALLBACK_ZH_PROJ };
+      state.locale = 'zh-CN';
+    }
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+        localStorage.setItem('th-locale', state.locale);
+      }
+    } catch (_) {}
+    if (document.documentElement) document.documentElement.lang = state.locale;
+    syncStaticLabels();
+  }
+
+  function syncThemeLabel() {
+    const btn = document.getElementById('btn-theme');
+    if (!btn) return;
+    const pref = (document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute('data-theme')) || 'auto';
+    btn.textContent = pref === 'light' ? t('theme_light') : pref === 'dark' ? t('theme_dark') : t('theme_auto');
+  }
+
+  function syncStaticLabels() {
+    if (typeof document !== 'undefined') document.title = t('page_title');
+    const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setText('btn-back', t('back_console'));
+    setText('shell-title', t('brand'));
+    setText('shell-sub', '· ' + t('brand_sub'));
+    setText('schedule-stale-badge', t('stale_badge'));
+    setText('btn-lang', t('lang_toggle'));
+    setText('handout-label', t('link_worksheet'));
+    setText('stage-handout-label', t('link_worksheet'));
+    setText('calendar-label', t('link_calendar'));
+    setText('folder-label', t('link_folder'));
+    setText('home-label', t('home_btn'));
+    setText('stage-blackout-label', t('blackout_btn'));
+    setText('blackout-heading', t('blackout_heading'));
+    setText('blackout-sub', t('blackout_sub'));
+    const blkBtn = document.getElementById('btn-stage-blackout');
+    if (blkBtn) blkBtn.title = t('blackout_title');
+    setText('folder-modal-title', t('folder_modal_title'));
+    setText('folder-deck-label', t('folder_deck_label'));
+    setText('folder-handout-label', t('folder_handout_label'));
+    setText('folder-stage-label', t('folder_stage_label'));
+    setText('btn-folder-close', t('close_btn'));
+    setText('btn-folder-ok', t('close_btn'));
+    setText('btn-folder-reveal', t('folder_reveal_btn'));
+    setText('btn-stage-retry', t('retry_btn'));
+    const refBtn = document.getElementById('btn-refresh');
+    if (refBtn) refBtn.title = t('refresh_title');
+    const homeBtn = document.getElementById('thHomeBtn');
+    if (homeBtn) homeBtn.title = t('home_title');
+    if (document.querySelectorAll) {
+      document.querySelectorAll('[data-kb]').forEach((el) => {
+        const key = el.getAttribute('data-kb');
+        if (key) el.textContent = t(key);
+      });
+    }
+    syncThemeLabel();
+    syncStagePresentUI();
+  }
+
+  function renderCourseTrack() {
+    const track = document.getElementById('course-track');
+    if (!track || !state.catalog) return;
+    const { allReady, courses } = computeCourseTabs(state.catalog);
+    const tabs = [
+      '<button type="button" class="course-tab' + (!state.courseFilter ? ' active' : '') + '" data-course-tab="">' +
+        '<span>' + esc(t('all_courses')) + '</span>' +
+        (allReady > 0 ? '<span class="course-cnt">' + allReady + '</span>' : '') +
+      '</button>',
+      ...courses.map((c) =>
+        '<button type="button" class="course-tab' + (state.courseFilter === c.id ? ' active' : '') + '" data-course-tab="' + esc(c.id) + '">' +
+          '<span>' + esc(c.name) + '</span>' +
+          (c.readyCount > 0 ? '<span class="course-cnt">' + c.readyCount + '</span>' : '') +
+        '</button>'
+      )
+    ];
+    track.innerHTML = tabs.join('');
+    if (track.querySelectorAll) {
+      track.querySelectorAll('.course-tab').forEach((btn) => {
+        btn.onclick = () => {
+          state.courseFilter = btn.dataset.courseTab || '';
+          renderCourseTrack();
+          renderDirectory();
+        };
+      });
+    }
+
+    const railTitle = document.getElementById('rail-title');
+    const railBadge = document.getElementById('rail-badge');
+    const curCourse = courses.find((c) => c.id === state.courseFilter);
+    if (railTitle) railTitle.textContent = curCourse ? curCourse.name : t('all_courses');
+    if (railBadge) railBadge.textContent = t('ready_count', { count: curCourse ? curCourse.readyCount : allReady });
+  }
+
+  function renderDirectory() {
+    const dir = document.getElementById('lesson-directory');
+    if (!dir) return;
+    const lessons = visibleLessons();
+    const ptr = state.catalog && state.catalog.pointer_lesson;
+    const ptrKey = ptr ? lessonKey(ptr.course_id, ptr.lesson_id) : '';
+    const todayIso = formatLocalIsoDate();
+
+    if (!lessons.length) {
+      dir.innerHTML = '<div class="rail-empty">' + esc(t('no_lessons')) + '</div>';
+      return;
+    }
+
+    const readyItems = lessons.filter((l) => Array.isArray(l.decks) && l.decks.length > 0);
+    const plannedItems = lessons.filter((l) => !Array.isArray(l.decks) || l.decks.length === 0);
+    const chunks = [];
+
+    if (!readyItems.length) {
+      chunks.push('<div class="rail-empty">' + esc(t('empty_no_deck')) + '</div>');
+    } else {
+      for (const item of readyItems) {
+        const key = lessonKey(item.course_id, item.lesson_id);
+        const isPtr = key === ptrKey;
+        const isToday = isPtr && String(item.date || '') === todayIso;
+        const isNext = isPtr && !isToday;
+        const isSel = key === state.selectedKey;
+        const isPaused = state.pausedKeys.has(key);
+        const d0 = item.decks[0];
+        const cls = [
+          'lesson-item',
+          isSel ? 'active' : '',
+          isToday ? 'is-today' : '',
+          isNext ? 'is-next' : '',
+          isPaused ? 'is-paused' : ''
+        ].filter(Boolean).join(' ');
+
+        const metaParts = [];
+        if (!state.courseFilter && item.course_short) metaParts.push(item.course_short);
+        if (item.date) metaParts.push(item.date);
+        if (item.period) metaParts.push(item.period);
+        if (d0 && typeof d0.screens === 'number' && d0.screens > 0) {
+          metaParts.push(t('screens_count', { count: d0.screens }));
+        } else {
+          metaParts.push(t('deck_count', { count: item.decks.length }));
+        }
+
+        const tagHtml = isPaused
+          ? '<span class="mini-tag paused">' + esc(t('paused_tag')) + '</span>'
+          : isToday
+            ? '<span class="mini-tag today">' + esc(t('today_tag')) + '</span>'
+            : isNext
+              ? '<span class="mini-tag next">' + esc(t('next_tag')) + '</span>'
+              : '';
+
+        chunks.push(
+          '<button type="button" class="' + cls + '" ' +
+          'data-course-id="' + esc(item.course_id) + '" data-lesson-id="' + esc(item.lesson_id) + '">' +
+            (isPtr ? '<span class="pointer" aria-hidden="true"></span>' : '') +
+            '<span class="code-badge">' + esc(shortCodeForLesson(item)) + '</span>' +
+            '<span class="row-main">' +
+              '<span class="row-title-line">' +
+                '<span class="lesson-title-text">' + esc(item.title) + '</span>' +
+                tagHtml +
+              '</span>' +
+              '<span class="lesson-meta-text">' + esc(metaParts.join(' · ')) + '</span>' +
+            '</span>' +
+          '</button>'
+        );
+      }
+    }
+
+    if (plannedItems.length) {
+      chunks.push('<div class="planned-heading">' + esc(t('planned_heading')) + '</div>');
+      for (const item of plannedItems) {
+        const key = lessonKey(item.course_id, item.lesson_id);
+        const isSel = key === state.selectedKey;
+        const cls = ['lesson-item', 'is-planned', isSel ? 'active' : ''].filter(Boolean).join(' ');
+        chunks.push(
+          '<button type="button" class="' + cls + '" ' +
+          'data-course-id="' + esc(item.course_id) + '" data-lesson-id="' + esc(item.lesson_id) + '">' +
+            '<span class="code-badge">' + esc(shortCodeForLesson(item)) + '</span>' +
+            '<span class="lesson-title-text">' + esc(item.title) + '</span>' +
+            '<span class="planned-date">' + esc(item.date || '') + '</span>' +
+          '</button>'
+        );
+      }
+    }
+
+    dir.innerHTML = chunks.join('');
+
+    if (dir.querySelectorAll) {
+      dir.querySelectorAll('.lesson-item').forEach((btn) => {
+        btn.onclick = () => selectLesson(btn.dataset.courseId, btn.dataset.lessonId);
+      });
+    }
+  }
+
+  function renderHero() {
+    const item = selectedLessonItem();
+    const deck = selectedDeckItem(item);
+    const hasDeck = Boolean(item && deck);
+    const stageReady = isStageReadyForCurrentSelection();
+    const isPaused = Boolean(item && stageReady && state.pausedKeys.has(state.selectedKey));
+    const status = resolveCoverStatus(item, {
+      paused: isPaused,
+      loading: Boolean(hasDeck && state.stageLoading),
+      error: Boolean(state.stageError)
+    });
+
+    const badge = document.getElementById('cover-status-badge');
+    const badgeTxt = document.getElementById('cover-status-text');
+    if (badge && badge.setAttribute) badge.setAttribute('data-state', status);
+    if (badgeTxt) badgeTxt.textContent = t('status_' + status);
+
+    const eyebrow = document.getElementById('cover-eyebrow');
+    if (eyebrow) {
+      const ptr = state.catalog && state.catalog.pointer_lesson;
+      const isPtr = Boolean(item && ptr && ptr.course_id === item.course_id && ptr.lesson_id === item.lesson_id);
+      const ptrPrefix = isPtr
+        ? ((String(item.date || '') === formatLocalIsoDate() ? '▸ ' + t('today_tag') : '▸ ' + t('next_tag')) + '  ·  ')
+        : '';
+      eyebrow.textContent = ptrPrefix + formatLessonEyebrow(item);
+    }
+
+    const titleEl = document.getElementById('active-lesson-title');
+    if (titleEl) {
+      if (item) {
+        titleEl.textContent = item.title;
+      } else {
+        const curCourse = state.courseFilter && state.catalog && (state.catalog.courses || []).find((c) => c.id === state.courseFilter);
+        titleEl.textContent = curCourse ? curCourse.name : t('brand_sub');
+      }
+    }
+
+    const subEl = document.getElementById('active-lesson-subtitle');
+    if (subEl) {
+      const bits = [];
+      if (deck && deck.subtitle) bits.push(deck.subtitle);
+      else if (deck && deck.title && (!item || deck.title !== item.title)) bits.push(deck.title);
+      else if (item && item.notes) bits.push(item.notes);
+      if (deck && typeof deck.screens === 'number' && deck.screens > 0) {
+        bits.push(t('screens_count', { count: deck.screens }));
+      }
+      if (isPaused) {
+        bits.push(t('paused_timer'));
+      } else if (deck && deck.first_pool && typeof deck.first_seconds === 'number') {
+        bits.push(t('starts_with', { pool: deck.first_pool, clock: fmtClock(deck.first_seconds) }));
+      }
+      subEl.textContent = bits.join('  ·  ');
+    }
+
+    const rmEl = document.getElementById('cover-roadmap');
+    if (rmEl) {
+      const coreList = (deck && Array.isArray(deck.core)) ? deck.core : [];
+      const optList = (deck && Array.isArray(deck.optional)) ? deck.optional : [];
+      const topicList = (item && Array.isArray(item.topics)) ? item.topics : [];
+      const parts = [];
+      if (coreList.length) {
+        parts.push('<span class="rm-cap">' + esc(t('roadmap_core')) + '</span>');
+        for (const tok of coreList) {
+          parts.push('<span class="rm-pill">' + esc(tok) + '</span>');
+        }
+      }
+      const secondaryList = optList.length ? optList : topicList;
+      const secondaryLabel = optList.length ? t('roadmap_optional') : t('roadmap_topics');
+      if (secondaryList.length) {
+        if (parts.length) parts.push('<span class="rm-sep" aria-hidden="true"></span>');
+        parts.push('<span class="rm-cap">' + esc(secondaryLabel) + '</span>');
+        for (const tok of secondaryList) {
+          parts.push('<span class="rm-pill' + (coreList.length ? ' opt' : '') + '">' + esc(tok) + '</span>');
+        }
+      }
+      rmEl.innerHTML = parts.join('');
+    }
+
+    const startBtn = document.getElementById('btn-start');
+    const startLbl = document.getElementById('start-label');
+    const kbStart = document.getElementById('kb-start-text');
+    if (startBtn) startBtn.disabled = !stageReady;
+    if (startLbl) startLbl.textContent = isPaused ? t('resume_btn') : t('start_btn');
+    if (kbStart) kbStart.textContent = isPaused ? t('kb_resume') : t('kb_start');
+
+    const statusLine = document.getElementById('empty-stage');
+    if (statusLine) {
+      let tone = 'normal';
+      let msg = '';
+      if (state.stageError) {
+        tone = 'error';
+        msg = t('stage_failed') + state.stageError;
+      } else if (hasDeck && state.stageLoading) {
+        msg = t('status_msg_checking');
+      } else if (stageReady && isPaused) {
+        tone = 'paused';
+        msg = t('status_msg_paused');
+      } else if (stageReady) {
+        msg = t('status_msg_ready');
+      } else if (state.requestedNotice && !item) {
+        msg = state.requestedNotice;
+      } else if (item && !hasDeck) {
+        msg = t('empty_no_deck');
+      } else {
+        msg = t('empty_prompt');
+      }
+      statusLine.textContent = msg;
+      if (statusLine.setAttribute) statusLine.setAttribute('data-tone', tone);
+    }
+
+    const emptyActs = document.getElementById('empty-actions');
+    if (emptyActs && emptyActs.style) {
+      emptyActs.style.display = Boolean(state.stageError && hasDeck) ? 'flex' : 'none';
+    }
+
+    const btnCal = document.getElementById('btn-calendar');
+    if (btnCal) btnCal.setAttribute('href', buildCalendarLocateUrl(item));
+
+    const btnFolder = document.getElementById('btn-folder');
+    if (btnFolder) btnFolder.disabled = !item;
+
+    const btnHandout = document.getElementById('btn-handout');
+    const btnStageHandout = document.getElementById('btn-stage-handout');
+    const reasonEl = document.getElementById('handout-reason');
+    const grant = (item && item.handout_grant) || { allowed: false, reason_code: 'GRANT_MISSING', reason: 'Unavailable' };
+    const openHandout = function () {
+      if (!item) return;
+      window.open(
+        '/api/projection/handout?course_id=' +
+          encodeURIComponent(item.course_id) +
+          '&lesson_id=' +
+          encodeURIComponent(item.lesson_id),
+        '_blank',
+        'noopener,noreferrer'
+      );
+    };
+    if (item && grant.allowed) {
+      if (btnHandout) {
+        btnHandout.disabled = false;
+        btnHandout.onclick = openHandout;
+        btnHandout.title = t('handout_verified') + (grant.file_rel ? (' · ' + grant.file_rel) : '');
+      }
+      if (btnStageHandout) {
+        btnStageHandout.disabled = false;
+        btnStageHandout.onclick = openHandout;
+      }
+      if (reasonEl) reasonEl.textContent = t('handout_verified');
+    } else {
+      const rc = item ? (grant.reason_code || 'GRANT_MISSING') : '—';
+      if (btnHandout) {
+        btnHandout.disabled = true;
+        btnHandout.onclick = null;
+        btnHandout.title = grant.reason || rc;
+      }
+      if (btnStageHandout) {
+        btnStageHandout.disabled = true;
+        btnStageHandout.onclick = null;
+      }
+      if (reasonEl) reasonEl.textContent = rc;
+    }
+  }
+
+  function openFolderPopover() {
+    const item = selectedLessonItem();
+    if (!item) return;
+    const deck = selectedDeckItem(item);
+    const grant = item.handout_grant || {};
+    const deckVal = document.getElementById('folder-deck-val');
+    const hoVal = document.getElementById('folder-handout-val');
+    const noteEl = document.getElementById('folder-policy-note');
+    const revBtn = document.getElementById('btn-folder-reveal');
+    if (deckVal) deckVal.textContent = deck ? (deck.title + ' (' + deck.entry_rel + ')') : t('folder_none');
+    if (hoVal) hoVal.textContent = (grant.allowed && grant.file_rel) ? grant.file_rel : t('folder_none');
+
+    const canReveal = isLocalRevealEnabled(state.catalog) && Boolean(grant.allowed && grant.file_rel);
+    if (revBtn) {
+      revBtn.style.display = canReveal ? 'inline-flex' : 'none';
+      revBtn.onclick = canReveal
+        ? async () => {
+            try {
+              const res = await fetch('/api/reveal', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ rel: grant.file_rel })
+              });
+              const data = await res.json().catch(() => ({ ok: false, error: 'HTTP ' + res.status }));
+              if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
+              closeFolderPopover();
+              showToast(t('folder_revealed_toast'));
+            } catch (err) {
+              showToast(t('folder_reveal_fail') + err.message);
+            }
+          }
+        : null;
+    }
+    if (noteEl) {
+      noteEl.textContent = isLocalRevealEnabled(state.catalog) ? '' : t('folder_disabled_note');
+      noteEl.style.display = noteEl.textContent ? 'block' : 'none';
+    }
+    const pop = document.getElementById('folder-popover');
+    if (pop && pop.classList) pop.classList.add('open');
+  }
+
+  function closeFolderPopover() {
+    const pop = document.getElementById('folder-popover');
+    if (pop && pop.classList) pop.classList.remove('open');
+  }
 
   async function mountStageIframe(deck) {
     const host = document.getElementById('stage-host');
-    const stateBadge = document.getElementById('stage-state-badge');
+    const targetKey = state.selectedKey;
+    const targetDeckId = deck ? deck.deck_id : '';
     state.stageState = null;
-    if (stateBadge) stateBadge.textContent = '—';
+    state.stageError = '';
+    state.mountedKey = '';
+    state.mountedDeckId = '';
+    state.stagePresent = false;
+    state.stageLoading = Boolean(deck);
+    setStageStateText('—');
+    if (host) host.innerHTML = '';
+    syncStagePresentUI();
+    renderHero();
 
-    const expectedSeq = sessionController.getLatestSeq() + 1;
+    const reqPromise = sessionController.selectDeck(deck ? deck.deck_id : null);
+    const expectedSeq = sessionController.getLatestSeq();
     try {
-      const outcome = await sessionController.selectDeck(deck ? deck.deck_id : null);
-      if (!outcome.isLatest) return;
+      const outcome = await reqPromise;
+      if (!outcome.isLatest || state.selectedKey !== targetKey || state.selectedDeckId !== targetDeckId) return;
       const lease = outcome.data;
       if (!deck || !lease.stage_url) {
-        host.innerHTML = '<div class="empty-stage">No projection deck linked to this lesson.</div>';
+        state.stageLoading = false;
+        state.mountedKey = '';
+        state.mountedDeckId = '';
+        if (host) host.innerHTML = '';
+        state.stagePresent = false;
+        syncStagePresentUI();
+        renderHero();
         return;
       }
       const activeMode = state.catalog && state.catalog.mode === 'sandboxed_active';
       const iframe = document.createElement('iframe');
       iframe.id = 'stage-frame';
       iframe.referrerPolicy = 'no-referrer';
-      // Fail-closed sandbox: static_only uses empty sandbox=""; active mode adds ONLY allow-scripts
-      // (explicitly omitting allow-same-origin, allow-top-navigation, allow-popups, allow-forms, allow-modals).
+      iframe.setAttribute('data-lesson-key', targetKey);
+      iframe.setAttribute('data-deck-id', targetDeckId);
       iframe.setAttribute('sandbox', activeMode ? 'allow-scripts' : '');
-      iframe.src = lease.stage_url;
-      host.innerHTML = '';
-      host.appendChild(iframe);
+
+      const isCurrentAttempt = function () {
+        return (
+          expectedSeq === sessionController.getLatestSeq() &&
+          state.selectedKey === targetKey &&
+          state.selectedDeckId === targetDeckId &&
+          currentStageFrame() === iframe
+        );
+      };
+      const failStageLoad = function (message) {
+        state.stageLoading = false;
+        state.mountedKey = '';
+        state.mountedDeckId = '';
+        state.stagePresent = false;
+        state.stageError = message;
+        if (host) host.innerHTML = '';
+        syncStagePresentUI();
+        renderHero();
+      };
+
+      const navUrl = canonicalizeStageUrl(lease.stage_url);
+
+      iframe.onload = async function () {
+        if (!isCurrentAttempt()) return;
+        try {
+          const statusData = await postSessionStatus({
+            session_id: outcome.sessionId,
+            lease_token: lease.lease_token || '',
+            deck_id: targetDeckId,
+            seq: outcome.reqSeq
+          });
+          if (!isCurrentAttempt()) return;
+          let timingEntry = readStageTimingEntry(navUrl, iframe);
+          if (!timingEntry && typeof setTimeout === 'function') {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+            if (!isCurrentAttempt()) return;
+            timingEntry = readStageTimingEntry(navUrl, iframe);
+          }
+          const verdict = verifyStageDeliveryResult(statusData, timingEntry);
+          if (!verdict.ok) {
+            const suffix = verdict.status ? (' (HTTP ' + verdict.status + ')') : (' (' + verdict.reasonCode + ')');
+            failStageLoad(t('stage_delivery_failed') + suffix);
+            return;
+          }
+          state.stageLoading = false;
+          state.stageError = '';
+          state.mountedKey = targetKey;
+          state.mountedDeckId = targetDeckId;
+          renderHero();
+        } catch (err) {
+          if (!isCurrentAttempt()) return;
+          failStageLoad(t('stage_delivery_failed') + ' (' + String(err && err.message || err) + ')');
+        }
+      };
+      iframe.onerror = function () {
+        if (!isCurrentAttempt()) return;
+        failStageLoad(t('stage_load_error'));
+      };
+      iframe.src = navUrl;
+      if (host) {
+        host.innerHTML = '';
+        host.appendChild(iframe);
+      }
+      renderHero();
     } catch (err) {
-      if (expectedSeq !== sessionController.getLatestSeq()) return;
-      host.innerHTML = '<div class="empty-stage">Failed to authorize stage deck: ' + esc(err.message) + '</div>';
+      if (
+        expectedSeq !== sessionController.getLatestSeq() ||
+        state.selectedKey !== targetKey ||
+        state.selectedDeckId !== targetDeckId
+      ) {
+        return;
+      }
+      state.stageLoading = false;
+      state.mountedKey = '';
+      state.mountedDeckId = '';
+      state.stageError = String(err && err.message || err);
+      state.stagePresent = false;
+      if (host) host.innerHTML = '';
+      syncStagePresentUI();
+      renderHero();
     }
+  }
+
+  function syncDeckSelect(item, preferredDeckId) {
+    const decks = (item && item.decks) || [];
+    const sel = document.getElementById('deck-select');
+    const chosen = decks.find((d) => d.deck_id === preferredDeckId) || decks[0] || null;
+    state.selectedDeckId = chosen ? chosen.deck_id : '';
+    if (sel) {
+      if (decks.length) {
+        sel.disabled = false;
+        sel.innerHTML = decks
+          .map((d) => '<option value="' + esc(d.deck_id) + '">' + esc(d.title) + '</option>')
+          .join('');
+        sel.value = state.selectedDeckId;
+        sel.onchange = function () {
+          state.selectedDeckId = sel.value;
+          state.pausedKeys.delete(state.selectedKey);
+          const nextDeck = decks.find((d) => d.deck_id === state.selectedDeckId) || null;
+          renderHero();
+          renderDirectory();
+          mountStageIframe(nextDeck);
+        };
+      } else {
+        sel.disabled = true;
+        sel.innerHTML = '<option value="">' + esc(t('no_deck')) + '</option>';
+        sel.onchange = null;
+      }
+    }
+    return chosen;
   }
 
   function selectLesson(courseId, lessonId) {
@@ -333,102 +1915,227 @@ button:disabled{opacity:.48;cursor:not-allowed}
       (l) => l.course_id === courseId && l.lesson_id === lessonId
     );
     if (!item) return;
-    state.selectedKey = lessonKey(courseId, lessonId);
-
-    document.getElementById('active-lesson-title').textContent =
-      item.course_short + ' · ' + item.date + ' · ' + item.title;
-
-    const btnHandout = document.getElementById('btn-handout');
-    const reasonEl = document.getElementById('handout-reason');
-    const grant = item.handout_grant || { allowed: false, reason_code: 'GRANT_MISSING', reason: 'Unavailable' };
-    if (grant.allowed) {
-      btnHandout.disabled = false;
-      btnHandout.onclick = function () {
-        window.open(
-          '/api/projection/handout?course_id=' +
-            encodeURIComponent(item.course_id) +
-            '&lesson_id=' +
-            encodeURIComponent(item.lesson_id),
-          '_blank',
-          'noopener,noreferrer'
-        );
-      };
-      reasonEl.className = 'pill ok';
-      reasonEl.textContent = 'Handout Verified (student)';
-      reasonEl.title = grant.file_rel || '';
-    } else {
-      btnHandout.disabled = true;
-      btnHandout.onclick = null;
-      reasonEl.className = 'pill warn';
-      reasonEl.textContent = grant.reason_code || 'GRANT_MISSING';
-      reasonEl.title = grant.reason || '';
+    const nextKey = lessonKey(courseId, lessonId);
+    if (state.selectedKey && state.selectedKey !== nextKey) {
+      state.pausedKeys.delete(state.selectedKey);
     }
+    state.selectedKey = nextKey;
+    state.requestedNotice = '';
+    state.stageError = '';
 
-    const decks = item.decks || [];
-    const sel = document.getElementById('deck-select');
-    if (decks.length) {
-      sel.disabled = false;
-      sel.innerHTML = decks
-        .map((d) => '<option value="' + esc(d.deck_id) + '">' + esc(d.title) + '</option>')
-        .join('');
-      state.selectedDeckId = decks[0].deck_id;
-      sel.onchange = function () {
-        state.selectedDeckId = sel.value;
-        const chosen = decks.find((d) => d.deck_id === state.selectedDeckId) || null;
-        mountStageIframe(chosen);
-      };
-      mountStageIframe(decks[0]);
-    } else {
-      sel.disabled = true;
-      sel.innerHTML = '<option value="">(No deck)</option>';
-      state.selectedDeckId = '';
-      mountStageIframe(null);
-    }
-
+    const chosen = syncDeckSelect(item, '');
     renderDirectory();
+    mountStageIframe(chosen);
   }
 
-  function renderDirectory() {
-    const dir = document.getElementById('lesson-directory');
-    const lessons = (state.catalog && state.catalog.lessons) || [];
-    const ptr = state.catalog && state.catalog.pointer_lesson;
-    const ptrKey = ptr ? lessonKey(ptr.course_id, ptr.lesson_id) : '';
+  function applyCatalogChrome(catalog) {
+    const modeBadge = document.getElementById('mode-badge');
+    if (modeBadge) {
+      modeBadge.textContent = catalog.mode === 'sandboxed_active' ? 'sandboxed_active' : 'static_only';
+      modeBadge.className = 'meta-pill ' + (catalog.mode === 'sandboxed_active' ? 'warn' : 'ok');
+    }
+    const staleBadge = document.getElementById('schedule-stale-badge');
+    if (staleBadge && staleBadge.style) {
+      staleBadge.style.display = catalog.schedule_stale ? 'inline-flex' : 'none';
+    }
+    const originLbl = document.getElementById('stage-origin-label');
+    if (originLbl) originLbl.textContent = catalog.stage_origin || '—';
+  }
 
-    dir.innerHTML = lessons
-      .map((item) => {
-        const key = lessonKey(item.course_id, item.lesson_id);
-        const isPtr = key === ptrKey;
-        const isSel = key === state.selectedKey;
-        const grantOk = Boolean(item.handout_grant && item.handout_grant.allowed);
-        const deckCnt = (item.decks || []).length;
-        return (
-          '<button type="button" class="lesson-item ' + (isSel ? 'active' : '') + '" ' +
-          'style="--course-color:' + esc(item.course_color || '#2c5d82') + '" ' +
-          'data-course-id="' + esc(item.course_id) + '" data-lesson-id="' + esc(item.lesson_id) + '">' +
-            '<div class="lesson-row">' +
-              '<span>' + (isPtr ? '<span class="pointer" title="Today / Next">▸</span>' : '') +
-              '<strong>' + esc(item.course_short) + '</strong> · ' + esc(item.date) + '</span>' +
-              '<span class="mono">' + (deckCnt ? deckCnt + ' deck' : 'no deck') + '</span>' +
-            '</div>' +
-            '<div><strong>' + esc(item.title) + '</strong></div>' +
-            '<div class="lesson-row">' +
-              '<span class="mono">' + esc(item.lesson_id) + '</span>' +
-              '<span class="pill ' + (grantOk ? 'ok' : 'warn') + '">' +
-              esc(grantOk ? 'Handout OK' : (item.handout_grant ? item.handout_grant.reason_code : 'NO_GRANT')) +
-              '</span>' +
-            '</div>' +
-          '</button>'
-        );
-      })
-      .join('');
+  async function refreshCatalog(showToastOnOk) {
+    try {
+      const res = await fetch('/api/projection/catalog', { cache: 'no-store', credentials: 'same-origin' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const catalog = await res.json();
+      state.catalog = catalog;
+      applyCatalogChrome(catalog);
+      renderCourseTrack();
+      if (state.selectedKey) {
+        const prevKey = state.selectedKey;
+        const prevDeckId = state.selectedDeckId;
+        const curItem = selectedLessonItem();
+        if (!curItem) {
+          state.pausedKeys.delete(prevKey);
+          state.selectedKey = '';
+          syncDeckSelect(null, '');
+          state.stagePresent = false;
+          syncStagePresentUI();
+          await mountStageIframe(null);
+        } else {
+          const chosen = syncDeckSelect(curItem, prevDeckId);
+          if (!chosen) {
+            state.pausedKeys.delete(prevKey);
+            state.stagePresent = false;
+            syncStagePresentUI();
+            await mountStageIframe(null);
+          } else if (chosen.deck_id !== prevDeckId || !isStageReadyForCurrentSelection()) {
+            state.pausedKeys.delete(prevKey);
+            await mountStageIframe(chosen);
+          }
+        }
+      }
+      renderDirectory();
+      renderHero();
+      if (showToastOnOk) showToast(t('refreshed_toast'));
+    } catch (err) {
+      if (showToastOnOk) showToast(t('refresh_fail') + err.message);
+      else throw err;
+    }
+  }
 
-    dir.querySelectorAll('.lesson-item').forEach((btn) => {
-      btn.onclick = () => selectLesson(btn.dataset.courseId, btn.dataset.lessonId);
-    });
+  function wireControls() {
+    const startBtn = document.getElementById('btn-start');
+    if (startBtn) startBtn.onclick = () => enterStagePresent();
+
+    const homeBtn = document.getElementById('thHomeBtn');
+    if (homeBtn) homeBtn.onclick = () => exitStageToCover();
+
+    const blkBtn = document.getElementById('btn-stage-blackout');
+    if (blkBtn) blkBtn.onclick = () => setStageBlackout(!state.stageBlackout);
+    const curtain = document.getElementById('stage-blackout');
+    if (curtain) curtain.onclick = () => setStageBlackout(false);
+
+    const fsBtn = document.getElementById('btn-fullscreen');
+    if (fsBtn) fsBtn.onclick = () => toggleFullscreen();
+    const sfsBtn = document.getElementById('btn-stage-fullscreen');
+    if (sfsBtn) sfsBtn.onclick = () => toggleFullscreen();
+
+    const refBtn = document.getElementById('btn-refresh');
+    if (refBtn) refBtn.onclick = () => refreshCatalog(true);
+
+    const retryBtn = document.getElementById('btn-stage-retry');
+    if (retryBtn) {
+      retryBtn.onclick = () => {
+        const item = selectedLessonItem();
+        const deck = selectedDeckItem(item);
+        if (item && deck) mountStageIframe(deck);
+      };
+    }
+
+    if (typeof performance !== 'undefined' && typeof performance.setResourceTimingBufferSize === 'function') {
+      try { performance.setResourceTimingBufferSize(1000); } catch (_) {}
+    }
+
+    const folderBtn = document.getElementById('btn-folder');
+    if (folderBtn) folderBtn.onclick = () => openFolderPopover();
+    const fClose = document.getElementById('btn-folder-close');
+    if (fClose) fClose.onclick = () => closeFolderPopover();
+    const fOk = document.getElementById('btn-folder-ok');
+    if (fOk) fOk.onclick = () => closeFolderPopover();
+    const fPop = document.getElementById('folder-popover');
+    if (fPop) {
+      fPop.onclick = (e) => { if (e.target && e.target.id === 'folder-popover') closeFolderPopover(); };
+    }
+
+    const langBtn = document.getElementById('btn-lang');
+    if (langBtn) {
+      langBtn.onclick = async () => {
+        await loadLocale(state.locale === 'zh-CN' ? 'en' : 'zh-CN');
+        renderCourseTrack();
+        renderDirectory();
+        renderHero();
+      };
+    }
+
+    const themeBtn = document.getElementById('btn-theme');
+    if (themeBtn) {
+      themeBtn.onclick = () => {
+        const order = ['auto', 'light', 'dark'];
+        const cur = (document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute('data-theme')) || 'auto';
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        const sysDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        const resolved = next === 'auto' ? (sysDark ? 'dark' : 'light') : next;
+        if (document.documentElement && document.documentElement.setAttribute) {
+          document.documentElement.setAttribute('data-theme', next);
+          document.documentElement.setAttribute('data-resolved-theme', resolved);
+        }
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+            localStorage.setItem('th-ui-theme', next);
+            localStorage.setItem('th-theme', next);
+          }
+        } catch (_) {}
+        syncThemeLabel();
+      };
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('fullscreenchange', () => syncStagePresentUI());
+      document.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        const k = String(e.key || '').toLowerCase();
+        if (e.altKey && e.metaKey && k === 'r') {
+          e.preventDefault();
+          refreshCatalog(true);
+          return;
+        }
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const tag = e.target && e.target.tagName ? String(e.target.tagName).toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+        const pop = document.getElementById('folder-popover');
+        if (pop && pop.classList && pop.classList.contains('open')) {
+          if (e.key === 'Escape') { e.preventDefault(); closeFolderPopover(); }
+          return;
+        }
+
+        if (k === 'f') {
+          e.preventDefault();
+          toggleFullscreen();
+          return;
+        }
+        if (state.stagePresent) {
+          const action = resolveStageKeyAction({
+            stagePresent: state.stagePresent,
+            stageBlackout: state.stageBlackout,
+            isFullscreen: Boolean(document.fullscreenElement),
+            key: e.key
+          });
+          if (action === 'blackout_on') {
+            e.preventDefault();
+            setStageBlackout(true);
+          } else if (action === 'blackout_off') {
+            e.preventDefault();
+            setStageBlackout(false);
+          } else if (action === 'exit_home') {
+            e.preventDefault();
+            exitStageToCover();
+          }
+          return;
+        }
+        if (e.key === 'Enter') {
+          if (tag === 'BUTTON' || tag === 'A') return;
+          if (isStageReadyForCurrentSelection()) {
+            e.preventDefault();
+            enterStagePresent();
+          }
+          return;
+        }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          const list = visibleLessons();
+          if (!list.length) return;
+          e.preventDefault();
+          const idx = list.findIndex((l) => lessonKey(l.course_id, l.lesson_id) === state.selectedKey);
+          const nextIdx = e.key === 'ArrowDown'
+            ? (idx < 0 ? 0 : Math.min(list.length - 1, idx + 1))
+            : (idx <= 0 ? 0 : idx - 1);
+          const target = list[nextIdx];
+          if (target) selectLesson(target.course_id, target.lesson_id);
+        }
+      });
+    }
   }
 
   async function init() {
-    const [res] = await Promise.all([
+    wireControls();
+    let prefLang = '';
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem) {
+        prefLang = localStorage.getItem('th-locale') || '';
+      }
+    } catch (_) {}
+    const [, res] = await Promise.all([
+      loadLocale(prefLang || 'zh-CN'),
       fetch('/api/projection/catalog', { credentials: 'same-origin' }),
       sessionController.ensureSession()
     ]);
@@ -436,33 +2143,36 @@ button:disabled{opacity:.48;cursor:not-allowed}
     const catalog = await res.json();
     state.catalog = catalog;
 
-    const modeBadge = document.getElementById('mode-badge');
-    modeBadge.textContent = catalog.mode === 'sandboxed_active' ? 'sandboxed_active' : 'static_only';
-    modeBadge.className = 'pill ' + (catalog.mode === 'sandboxed_active' ? 'warn' : 'ok');
-    const staleBadge = document.getElementById('schedule-stale-badge');
-    if (staleBadge) {
-      staleBadge.style.display = catalog.schedule_stale ? 'inline-flex' : 'none';
-    }
-    document.getElementById('stage-origin-label').textContent = catalog.stage_origin || '—';
-
+    applyCatalogChrome(catalog);
+    renderCourseTrack();
     renderDirectory();
+
     const requestedTarget = parseRequestedProjectionTarget();
     const initial = selectInitialProjectionLesson(catalog, undefined, requestedTarget);
     if (initial) {
       selectLesson(initial.course_id, initial.lesson_id);
     } else if (requestedTarget) {
-      const emptyEl = document.getElementById('empty-stage');
-      if (emptyEl) {
-        const label = [requestedTarget.course_id, requestedTarget.lesson_id].filter(Boolean).join(' / ');
-        emptyEl.textContent =
-          'Requested lesson (' + label + ') has no available projection deck. Select a lesson deck to project.';
-      }
+      syncDeckSelect(null, '');
+      const label = [requestedTarget.course_id, requestedTarget.lesson_id].filter(Boolean).join(' / ');
+      state.requestedNotice = t('requested_unavailable', { label });
+      renderHero();
+    } else {
+      syncDeckSelect(null, '');
+      renderHero();
     }
   }
 
   init().catch(function (err) {
-    document.getElementById('stage-host').innerHTML =
-      '<div class="empty-stage">Projection failed to load: ' + esc(err.message) + '</div>';
+    state.stageError = String(err && err.message || err);
+    const emptyEl = document.getElementById('empty-stage');
+    if (emptyEl) {
+      emptyEl.textContent = t('load_failed') + state.stageError;
+      if (emptyEl.setAttribute) emptyEl.setAttribute('data-tone', 'error');
+    }
+    const badge = document.getElementById('cover-status-badge');
+    const badgeTxt = document.getElementById('cover-status-text');
+    if (badge && badge.setAttribute) badge.setAttribute('data-state', 'error');
+    if (badgeTxt) badgeTxt.textContent = t('status_error');
   });
 })();
 </script>
