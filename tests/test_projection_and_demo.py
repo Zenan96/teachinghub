@@ -2403,6 +2403,150 @@ class TestStageServerAndDemoCli(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_stage_live_config_single_read_never_poisons_cache_on_edit_and_revert(self) -> None:
+        from unittest.mock import patch
+
+        from teachinghub.paths import sha256_bytes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = prepare_demo_runtime(repo_root=REPO_ROOT, runtime_parent=Path(tmp))
+            cfg_path = (ws / "teachinghub.json").resolve()
+            cfg_enabled = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg_enabled["projection"]["enabled"] = True
+            bytes_enabled = (json.dumps(cfg_enabled, indent=2) + "\n").encode("utf-8")
+            sha_enabled = sha256_bytes(bytes_enabled)
+
+            cfg_disabled = json.loads(bytes_enabled.decode("utf-8"))
+            cfg_disabled["projection"]["enabled"] = False
+            bytes_disabled = (json.dumps(cfg_disabled, indent=2) + "\n").encode("utf-8")
+            sha_disabled = sha256_bytes(bytes_disabled)
+
+            bytes_corrupt = b"{not-valid-json"
+
+            cfg_path.write_bytes(bytes_enabled)
+            server = create_server(ws, host="127.0.0.1", port=0, stage_port=0, auto_build=True)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                assert server.stage_server is not None
+                assert server.stage_port is not None
+                same_origin = {
+                    "Host": f"127.0.0.1:{server.bound_port}",
+                    "Origin": f"http://127.0.0.1:{server.bound_port}",
+                    "Sec-Fetch-Site": "same-origin",
+                    "Content-Type": "application/json",
+                }
+                c_cat, _, r_cat = _http_request(server.bound_port, "GET", "/api/projection/catalog")
+                self.assertEqual(c_cat, 200)
+                decks = [d for l in json.loads(r_cat)["lessons"] for d in l.get("decks", [])]
+                self.assertGreaterEqual(len(decks), 1)
+                c_sel, _, r_sel = _http_request(
+                    server.bound_port,
+                    "POST",
+                    "/api/projection/session/select",
+                    headers=same_origin,
+                    body=json.dumps({"deck_id": decks[0]["deck_id"], "seq": 1}).encode("utf-8"),
+                )
+                self.assertEqual(c_sel, 200)
+                stage_path = urllib.parse.urlparse(json.loads(r_sel)["stage_url"]).path
+
+                orig_read_bytes = Path.read_bytes
+
+                # 1. Security-critical direction: disabled -> mutated to enabled right after 1st read -> reverted to disabled.
+                # Under a buggy two-read cache, (bytes_disabled -> enabled_cfg) would be cached and serve 200 after revert!
+                cfg_path.write_bytes(bytes_disabled)
+                read_count_1 = 0
+
+                def _mutate_to_enabled_after_first_read(path_obj: Path) -> bytes:
+                    nonlocal read_count_1
+                    data = orig_read_bytes(path_obj)
+                    if path_obj.resolve() == cfg_path:
+                        read_count_1 += 1
+                        if read_count_1 == 1:
+                            cfg_path.write_bytes(bytes_enabled)
+                    return data
+
+                with patch.object(Path, "read_bytes", _mutate_to_enabled_after_first_read):
+                    res1 = server.stage_server.live_config()
+                self.assertEqual(read_count_1, 1, "stage live_config must perform exactly one read")
+                self.assertIsNotNone(res1)
+                assert res1 is not None
+                self.assertEqual(res1.config_sha256, sha_disabled)
+                self.assertFalse(res1.projection.enabled)
+
+                # Revert disk to disabled -> stage MUST observe disabled (exact sha_disabled) and return 403!
+                cfg_path.write_bytes(bytes_disabled)
+                res1_reverted = server.stage_server.live_config()
+                self.assertIsNotNone(res1_reverted)
+                assert res1_reverted is not None
+                self.assertEqual(res1_reverted.config_sha256, sha_disabled)
+                self.assertFalse(res1_reverted.projection.enabled)
+                c_off, _, b_off = _http_request(server.stage_port, "GET", stage_path)
+                self.assertEqual(c_off, 403)
+                self.assertIn(b"projection disabled", b_off)
+
+                # 2. Reverse direction: enabled -> mutated to disabled right after 1st read -> reverted to enabled.
+                cfg_path.write_bytes(bytes_enabled)
+                read_count_2 = 0
+
+                def _mutate_to_disabled_after_first_read(path_obj: Path) -> bytes:
+                    nonlocal read_count_2
+                    data = orig_read_bytes(path_obj)
+                    if path_obj.resolve() == cfg_path:
+                        read_count_2 += 1
+                        if read_count_2 == 1:
+                            cfg_path.write_bytes(bytes_disabled)
+                    return data
+
+                with patch.object(Path, "read_bytes", _mutate_to_disabled_after_first_read):
+                    res2 = server.stage_server.live_config()
+                self.assertEqual(read_count_2, 1, "stage live_config must perform exactly one read")
+                self.assertIsNotNone(res2)
+                assert res2 is not None
+                self.assertEqual(res2.config_sha256, sha_enabled)
+                self.assertTrue(res2.projection.enabled)
+
+                # Revert disk to enabled -> stage MUST observe enabled (exact sha_enabled) and return 200!
+                cfg_path.write_bytes(bytes_enabled)
+                res2_reverted = server.stage_server.live_config()
+                self.assertIsNotNone(res2_reverted)
+                assert res2_reverted is not None
+                self.assertEqual(res2_reverted.config_sha256, sha_enabled)
+                self.assertTrue(res2_reverted.projection.enabled)
+                c_on, _, _ = _http_request(server.stage_port, "GET", stage_path)
+                self.assertEqual(c_on, 200)
+
+                # 3. Corrupt config OR read failure -> explicit config-unavailable (503), never wrong/cached config.
+                cfg_path.write_bytes(bytes_corrupt)
+                self.assertIsNone(server.stage_server.live_config())
+                c_bad, _, b_bad = _http_request(server.stage_port, "GET", stage_path)
+                self.assertEqual(c_bad, 503)
+                self.assertIn(b"workspace config unavailable", b_bad)
+
+                cfg_path.write_bytes(bytes_enabled)
+
+                def _fail_cfg_read(path_obj: Path) -> bytes:
+                    if path_obj.resolve() == cfg_path:
+                        raise OSError("simulated transient read failure")
+                    return orig_read_bytes(path_obj)
+
+                with patch.object(Path, "read_bytes", _fail_cfg_read):
+                    self.assertIsNone(server.stage_server.live_config())
+                    c_io, _, b_io = _http_request(server.stage_port, "GET", stage_path)
+                    self.assertEqual(c_io, 503)
+                    self.assertIn(b"workspace config unavailable", b_io)
+
+                # Restoring normal read immediately returns current valid enabled config (exact sha_enabled) & 200.
+                res_final = server.stage_server.live_config()
+                self.assertIsNotNone(res_final)
+                assert res_final is not None
+                self.assertEqual(res_final.config_sha256, sha_enabled)
+                c_ok, _, _ = _http_request(server.stage_port, "GET", stage_path)
+                self.assertEqual(c_ok, 200)
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

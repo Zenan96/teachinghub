@@ -447,8 +447,6 @@ class ProjectionStageServer(ThreadingHTTPServer):
         self.hub_port = int(hub_port)
         self._deck_lock = threading.Lock()
         self._deck_cache: tuple[str | None, dict[str, RegisteredDeck]] = (None, {})
-        self._live_cfg_lock = threading.Lock()
-        self._live_cfg_cache: tuple[bytes, WorkspaceConfig | None] | None = None
         self.sessions = StageSessionRegistry()
         super().__init__(server_address, ProjectionStageHandler)
         self.bound_port = int(self.server_address[1])
@@ -466,26 +464,11 @@ class ProjectionStageServer(ThreadingHTTPServer):
         return self._config_getter()
 
     def live_config(self) -> WorkspaceConfig | None:
-        """Re-read workspace config bytes from disk (cached by exact bytes); fail closed on error."""
-        base_cfg = self.config
-        cfg_file = base_cfg.config_path
+        """Re-read and validate workspace config directly in a single read; fail closed on any error."""
         try:
-            st = os.lstat(cfg_file)
-            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-                return None
-            raw_bytes = cfg_file.read_bytes()
-        except OSError:
-            return None
-        with self._live_cfg_lock:
-            if self._live_cfg_cache is not None and self._live_cfg_cache[0] == raw_bytes:
-                return self._live_cfg_cache[1]
-        try:
-            fresh: WorkspaceConfig | None = load_config(base_cfg.workspace_root)
+            return load_config(self.config.workspace_root)
         except (ConfigError, PathSecurityError, OSError):
-            fresh = None
-        with self._live_cfg_lock:
-            self._live_cfg_cache = (raw_bytes, fresh)
-        return fresh
+            return None
 
     @property
     def allowed_hosts(self) -> set[str]:
@@ -578,7 +561,10 @@ class ProjectionStageHandler(BaseHTTPRequestHandler):
             self._send_stage(403, b"forbidden\n", "text/plain; charset=utf-8")
             return
         live_cfg = self.server.live_config()
-        if live_cfg is None or not live_cfg.projection.enabled:
+        if live_cfg is None:
+            self._send_stage(503, b"workspace config unavailable\n", "text/plain; charset=utf-8")
+            return
+        if not live_cfg.projection.enabled:
             self._send_stage(403, b"projection disabled\n", "text/plain; charset=utf-8")
             return
 
