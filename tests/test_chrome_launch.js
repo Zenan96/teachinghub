@@ -26,6 +26,7 @@ const {
   findChromeBinary,
   resolveChromeBinary,
   validateExecutableFile,
+  isHostedCiEnv,
   getPlatformChromeCandidates,
   buildChromeArgs,
   extractDevToolsWsUrlFromStderr,
@@ -589,17 +590,17 @@ test('formal launchChrome() rejects invalid explicit CHROME_BIN before spawn wit
     ? ['C:', 'Users', 'sample-user', 'missing-shell', missingLeaf].join('\\')
     : ['', 'Users', 'sample-user', 'missing-shell', missingLeaf].join('/');
   const invalidCases = [
-    { label: 'nonexistent', value: fakeMissingInHome, envExtra: { CI: undefined, GITHUB_ACTIONS: undefined }, expectedReason: 'ENOENT' },
-    { label: 'nonexistent_even_in_ci', value: path.join(workDir, 'missing-in-ci'), envExtra: { CI: 'true', GITHUB_ACTIONS: 'true' }, expectedReason: 'ENOENT' },
-    { label: 'empty_string', value: '', envExtra: { CI: undefined, GITHUB_ACTIONS: undefined }, expectedReason: 'empty_path' },
-    { label: 'whitespace_only', value: '   ', envExtra: { CI: undefined, GITHUB_ACTIONS: undefined }, expectedReason: 'empty_path' },
-    { label: 'directory_path', value: workDir, envExtra: { CI: undefined, GITHUB_ACTIONS: undefined }, expectedReason: 'not_a_file' }
+    { label: 'nonexistent', value: fakeMissingInHome, envExtra: { CI: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined }, expectedReason: 'ENOENT' },
+    { label: 'nonexistent_even_in_hosted_ci', value: path.join(workDir, 'missing-in-ci'), envExtra: { CI: 'true', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }, expectedReason: 'ENOENT' },
+    { label: 'empty_string', value: '', envExtra: { CI: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined }, expectedReason: 'empty_path' },
+    { label: 'whitespace_only', value: '   ', envExtra: { CI: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined }, expectedReason: 'empty_path' },
+    { label: 'directory_path', value: workDir, envExtra: { CI: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined }, expectedReason: 'not_a_file' }
   ];
   if (process.platform !== 'win32') {
     invalidCases.push({
       label: 'non_executable_file',
       value: nonExecFile,
-      envExtra: { CI: undefined, GITHUB_ACTIONS: undefined },
+      envExtra: { CI: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined },
       expectedReason: 'EACCES'
     });
   }
@@ -633,43 +634,61 @@ test('formal launchChrome() rejects invalid explicit CHROME_BIN before spawn wit
   }
 });
 
-test('formal launchChrome() refuses auto-launching desktop Chrome on local macOS when CHROME_BIN is unset', async () => {
-  // Cross-platform policy check (always runs on Linux/macOS/Windows CI):
-  assert.throws(
-    () => resolveChromeBinary({
-      env: {},
-      platform: 'darwin',
-      validateBin: () => ({ ok: true })
-    }),
-    (err) => {
-      assert.match(err.message, /NOT_RUN:/);
-      assert.match(err.message, /phase=resolve_binary/);
-      assert.equal(err.chromeDiagnostics.kind, 'not_run_no_isolated_browser');
-      return true;
-    }
-  );
-  assert.equal(findChromeBinary({}, 'darwin'), null);
+test('formal launchChrome() refuses auto-launching desktop Chrome on local, CI-only, and self-hosted macOS when CHROME_BIN is unset', async (t) => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'th-unhosted-mac-'));
+  const logFile = path.join(workDir, 'resources.jsonl');
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
 
-  // Live host check on macOS via zero-arg launchChrome(): strictly 0 spawns, never launches desktop Chrome.
-  if (process.platform === 'darwin') {
-    const beforeDirs = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-')));
-    await withEnvAndSpawnSpy(
-      { CHROME_BIN: undefined, CI: undefined, GITHUB_ACTIONS: undefined },
-      async (spawnCalls) => {
-        await assert.rejects(
-          () => launchChrome(),
-          (err) => {
-            assert.match(err.message, /NOT_RUN:/);
-            assert.equal(err.chromeDiagnostics.kind, 'not_run_no_isolated_browser');
-            assert.equal(err.chromeDiagnostics.phase, 'resolve_binary');
-            return true;
-          }
-        );
-        assert.equal(spawnCalls.length, 0, 'Unset CHROME_BIN on local macOS must trigger strictly 0 spawn calls');
+  const rejectedMacEnvs = [
+    { label: 'local_unhosted', env: { CI: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined } },
+    { label: 'ci_only', env: { CI: 'true', GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined } },
+    { label: 'github_actions_missing_runner_env', env: { CI: 'true', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: undefined } },
+    { label: 'self_hosted_mac_runner', env: { CI: 'true', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' } },
+    { label: 'runner_env_without_github_actions', env: { CI: 'true', GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: 'github-hosted' } }
+  ];
+
+  // Cross-platform policy check (runs on Linux/macOS/Windows CI):
+  for (const tc of rejectedMacEnvs) {
+    assert.equal(isHostedCiEnv(tc.env), false, `isHostedCiEnv must be false for ${tc.label}`);
+    assert.throws(
+      () => resolveChromeBinary({
+        env: tc.env,
+        platform: 'darwin',
+        validateBin: () => ({ ok: true })
+      }),
+      (err) => {
+        assert.match(err.message, /NOT_RUN:/);
+        assert.match(err.message, /phase=resolve_binary/);
+        assert.equal(err.chromeDiagnostics.kind, 'not_run_no_isolated_browser', `case=${tc.label}`);
+        return true;
       }
     );
-    const afterDirs = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-') && !beforeDirs.has(n));
-    assert.deepEqual(afterDirs, []);
+    assert.equal(findChromeBinary(tc.env, 'darwin'), null, `findChromeBinary must be null for ${tc.label}`);
+  }
+
+  // Live formal zero-arg launchChrome() check on macOS: strictly 0 spawns, 0 resource logs, 0 temp dirs.
+  if (process.platform === 'darwin') {
+    for (const tc of rejectedMacEnvs) {
+      const beforeDirs = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-')));
+      await withEnvAndSpawnSpy(
+        { CHROME_BIN: undefined, TEACHINGHUB_E2E_RESOURCE_LOG: logFile, ...tc.env },
+        async (spawnCalls) => {
+          await assert.rejects(
+            () => launchChrome(),
+            (err) => {
+              assert.match(err.message, /NOT_RUN:/);
+              assert.equal(err.chromeDiagnostics.kind, 'not_run_no_isolated_browser', `case=${tc.label}`);
+              assert.equal(err.chromeDiagnostics.phase, 'resolve_binary', `case=${tc.label}`);
+              return true;
+            }
+          );
+          assert.equal(spawnCalls.length, 0, `${tc.label} on macOS must trigger strictly 0 spawn calls`);
+        }
+      );
+      assert.equal(fs.existsSync(logFile), false, `${tc.label} must not log any spawned resource or tmpdir`);
+      const afterDirs = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-') && !beforeDirs.has(n));
+      assert.deepEqual(afterDirs, [], `${tc.label} leaked temp dirs: ${afterDirs.join(', ')}`);
+    }
   }
 });
 
@@ -691,7 +710,7 @@ test('formal launchChrome() selects ONLY valid explicit CHROME_BIN isolated shel
   );
 
   await withEnvAndSpawnSpy(
-    { CHROME_BIN: shellBin, TEACHINGHUB_CHROME_STARTUP_TIMEOUT_MS: '5000', CI: undefined, GITHUB_ACTIONS: undefined },
+    { CHROME_BIN: shellBin, TEACHINGHUB_CHROME_STARTUP_TIMEOUT_MS: '5000', CI: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined },
     async (spawnCalls) => {
       // Zero-arg formal launchChrome() call — no private test options!
       const chrome = await launchChrome();
@@ -724,15 +743,19 @@ test('formal launchChrome() spawns ONLY explicit CHROME_BIN cross-platform (proc
   );
 });
 
-test('hosted CI (CI=true or GITHUB_ACTIONS=true) preserves original OS browser auto-discovery without spawning personal Chrome', async () => {
-  const ciEnvs = [{ CI: 'true' }, { GITHUB_ACTIONS: 'true' }, { CI: 'true', GITHUB_ACTIONS: 'true' }];
+test('GitHub-hosted CI (GITHUB_ACTIONS=true + RUNNER_ENVIRONMENT=github-hosted) preserves OS browser auto-discovery without spawning personal Chrome', async () => {
+  const hostedCiEnvs = [
+    { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' },
+    { CI: 'true', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }
+  ];
   const matrix = [
     { platform: 'darwin', expectedFirst: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', expectedSecond: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
     { platform: 'linux', expectedFirst: '/usr/bin/google-chrome', expectedSecond: '/usr/bin/chromium' },
     { platform: 'win32', expectedFirst: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', expectedSecond: 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe' }
   ];
 
-  for (const env of ciEnvs) {
+  for (const env of hostedCiEnvs) {
+    assert.equal(isHostedCiEnv(env), true);
     for (const row of matrix) {
       const allCandidates = getPlatformChromeCandidates(row.platform);
       assert.ok(allCandidates.includes(row.expectedFirst));
@@ -757,16 +780,18 @@ test('hosted CI (CI=true or GITHUB_ACTIONS=true) preserves original OS browser a
     (p) => validateExecutableFile(p, process.platform).ok
   );
   if (existingSystemCandidate) {
-    // Also exercise the formal zero-arg launchChrome() entry point under hosted CI env
+    // Also exercise the formal zero-arg launchChrome() entry point under GitHub-hosted CI env
     // while intercepting childProcess.spawn so personal/system Chrome is NEVER actually spawned.
     const savedEnv = {
       CHROME_BIN: process.env.CHROME_BIN,
       CI: process.env.CI,
-      GITHUB_ACTIONS: process.env.GITHUB_ACTIONS
+      GITHUB_ACTIONS: process.env.GITHUB_ACTIONS,
+      RUNNER_ENVIRONMENT: process.env.RUNNER_ENVIRONMENT
     };
     delete process.env.CHROME_BIN;
     process.env.CI = 'true';
     process.env.GITHUB_ACTIONS = 'true';
+    process.env.RUNNER_ENVIRONMENT = 'github-hosted';
     const origSpawn = childProcess.spawn;
     const intercepted = [];
     childProcess.spawn = function interceptedSpawn(command) {

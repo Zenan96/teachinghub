@@ -21,7 +21,11 @@ const childProcess = require('node:child_process');
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 function isHostedCiEnv(env = process.env) {
-  return Boolean(env && (env.CI === 'true' || env.GITHUB_ACTIONS === 'true'));
+  return Boolean(
+    env &&
+    env.GITHUB_ACTIONS === 'true' &&
+    env.RUNNER_ENVIRONMENT === 'github-hosted'
+  );
 }
 
 function getPlatformChromeCandidates(platform = process.platform) {
@@ -99,18 +103,18 @@ function resolveChromeBinary({
     return check.path || candidate;
   }
 
-  // On local macOS outside hosted CI, never silently fall back to desktop Chrome.
+  // On non-hosted or self-hosted macOS without explicit CHROME_BIN, never auto-launch desktop Chrome.
   if (platform === 'darwin' && !isHostedCiEnv(env)) {
     const err = new Error(
-      'NOT_RUN: Refusing to auto-launch desktop Chrome on local macOS without explicit CHROME_BIN ' +
+      'NOT_RUN: Refusing to auto-launch desktop Chrome on non-hosted/self-hosted macOS without explicit CHROME_BIN ' +
       '(phase=resolve_binary); set CHROME_BIN to an isolated headless shell binary ' +
-      '(hosted CI with CI=true/GITHUB_ACTIONS=true keeps automatic browser discovery).'
+      '(only GitHub-hosted runners with GITHUB_ACTIONS=true and RUNNER_ENVIRONMENT=github-hosted keep automatic macOS discovery).'
     );
     err.chromeDiagnostics = {
       kind: 'not_run_no_isolated_browser',
       phase: 'resolve_binary',
       source: 'auto',
-      reason: 'local_macos_requires_explicit_chrome_bin'
+      reason: 'unhosted_or_self_hosted_macos_requires_explicit_chrome_bin'
     };
     throw err;
   }
