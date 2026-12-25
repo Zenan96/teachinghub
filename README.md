@@ -47,9 +47,9 @@ pip install ".[pdf]"
 
 ### Web Projection vs. Planned Native macOS Wrapper (`v0.2`)
 
-The cross-platform `v0.1.0` browser shell intentionally degrades OS-only AppKit capabilities instead of pretending browser equivalence:
+The cross-platform `v0.1.x` browser shell intentionally degrades OS-only AppKit capabilities instead of pretending browser equivalence:
 
-| Capability | `v0.1.0` Cross-Platform Web Shell | Planned `v0.2` Native macOS Wrapper |
+| Capability | `v0.1.x` Cross-Platform Web Shell | Planned `v0.2` Native macOS Wrapper |
 |---|---|---|
 | External display selection | Browser window drag + `[F]` fullscreen hint | `NSScreen` display picker |
 | Fullscreen presentation | Standard Web Fullscreen API (`F`) | Dedicated macOS Space fullscreen |
@@ -102,7 +102,8 @@ PDF text extraction is pluggable (`--pdf-backend auto|pypdf|pdfminer|stdlib|pymu
 
 ## Scope & Roadmap
 
-- **v0.1.0 (Current)**: Cross-platform local Web console (`en` / `zh-CN`), two-column Projection Cover & isolated two-origin Web projection stage with trusted-shell Blackout (`B`), explicit student handout grant ledger, CSV/JSON/XLSX adapters, atomic snapshot engine, offline QA, and fail-closed repository leak/provenance audit gate.
+- **v0.1.1 (Current)**: Hardens cross-process ledger and audit locking, live config validation on stage requests, startup restart banners for projection toggles, time-aware projection pointers, recent-collapse scoping, snapshot prune retries, modal focus trapping, and Ubuntu/cross-platform Chrome CDP E2E startup readiness diagnostics.
+- **v0.1.0**: Initial public release with cross-platform local Web console (`en` / `zh-CN`), two-column Projection Cover & isolated two-origin Web projection stage with trusted-shell Blackout (`B`), explicit student handout grant ledger, CSV/JSON/XLSX adapters, atomic snapshot engine, offline QA, and fail-closed repository leak/provenance audit gate.
 - **v0.2 (Planned)**: Optional native macOS dual-display projection wrapper sharing the exact same `projection_grants.py` fail-closed contract.
 - **Explicit Non-Goals**: No cloud hosting, multi-user SaaS sync, bundling of private school schedules/student records or third-party copyrighted curricula, or automatic execution of workspace-declared scripts.
 

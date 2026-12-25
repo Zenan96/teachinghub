@@ -441,11 +441,16 @@ class TestOssLeakAuditNegativeControls(unittest.TestCase):
         for runner in ("ubuntu-latest", "macos-latest", "windows-latest"):
             self.assertIn(runner, ci_text)
 
-        forbidden_chrome_flags = ("--no-" + "sandbox", "--disable-setuid-" + "sandbox")
+        forbidden_chrome_flags = (
+            "--no-" + "sandbox",
+            "--disable-setuid-" + "sandbox",
+            "--disable-web-" + "security",
+        )
         e2e_text = (REPO_ROOT / "tests" / "e2e_chrome_isolation.js").read_text(encoding="utf-8")
         for flag in forbidden_chrome_flags:
-            self.assertNotIn(flag, e2e_text, f"Chrome native sandbox must stay enabled: {flag}")
-            self.assertNotIn(flag, ci_text, f"CI must not disable Chrome sandbox: {flag}")
+            self.assertNotIn(flag, e2e_text, f"Chrome native sandbox/security must stay enabled: {flag}")
+            self.assertNotIn(flag, ci_text, f"CI must not weaken Chrome sandbox/security: {flag}")
+        self.assertIn("tests/test_chrome_launch.js", ci_text)
 
         gitattributes_path = REPO_ROOT / ".gitattributes"
         self.assertTrue(gitattributes_path.is_file(), "missing required file: .gitattributes")
@@ -482,6 +487,26 @@ class TestOssLeakAuditNegativeControls(unittest.TestCase):
         pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn("THIRD_PARTY_NOTICES.md", pyproject_text)
         self.assertIn("LICENSES/OFL-1.1.txt", pyproject_text)
+
+        # Version consistency across pyproject.toml, teachinghub.__version__, CLI, and READMEs.
+        import teachinghub
+
+        ver_match = re.search(r'(?m)^version\s*=\s*"([^"]+)"\s*$', pyproject_text)
+        self.assertIsNotNone(ver_match, "pyproject.toml missing project version")
+        self.assertEqual(ver_match.group(1), teachinghub.__version__)
+        ver_proc = subprocess.run(
+            [sys.executable, "-B", "-m", "teachinghub", "--version"],
+            cwd=str(REPO_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ver_proc.returncode, 0, ver_proc.stderr)
+        self.assertEqual(ver_proc.stdout.strip(), f"teachinghub {teachinghub.__version__}")
+        for doc_rel in ("README.md", "README.zh-CN.md"):
+            doc_body = (REPO_ROOT / doc_rel).read_text(encoding="utf-8")
+            self.assertIn(f"v{teachinghub.__version__}", doc_body, f"{doc_rel} missing v{teachinghub.__version__}")
 
     def test_author_original_sample_origin_type_accepted_and_unknown_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

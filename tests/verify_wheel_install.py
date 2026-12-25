@@ -98,6 +98,22 @@ def _verify_installed_demo(
         assert inst_lic.is_file(), f"[{label}] installed package missing offline license file: {inst_lic}"
         assert inst_lic.read_bytes() == (REPO_ROOT / rel_lic).read_bytes()
 
+    cli_version = subprocess.check_output(
+        [str(vcli), "--version"],
+        cwd=str(outside_dir),
+        env=clean_env,
+        text=True,
+    ).strip()
+    expected_cli_ver = subprocess.check_output(
+        [str(vpy), "-B", "-c", "import teachinghub; print(teachinghub.__version__)"],
+        cwd=str(outside_dir),
+        env=clean_env,
+        text=True,
+    ).strip()
+    assert cli_version == f"teachinghub {expected_cli_ver}", (
+        f"[{label}] CLI --version mismatch: {cli_version!r} vs {expected_cli_ver!r}"
+    )
+
     before_install_snap = _snapshot_tree(pkg_dir, ignore_pycache=True)
 
     t0 = time.monotonic()
@@ -166,6 +182,19 @@ def _verify_installed_demo(
 
 
 def main() -> int:
+    expected_version = subprocess.check_output(
+        [sys.executable, "-B", "-c", "import teachinghub; print(teachinghub.__version__)"],
+        cwd=str(REPO_ROOT),
+        text=True,
+    ).strip()
+    pyproject_ver = re.search(
+        r'(?m)^version\s*=\s*"([^"]+)"\s*$',
+        (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"),
+    )
+    assert pyproject_ver is not None and pyproject_ver.group(1) == expected_version, (
+        f"pyproject.toml version mismatch vs teachinghub.__version__ ({expected_version})"
+    )
+
     expected_demo = _snapshot_tree(DEMO_SRC, ignore_pycache=False)
     assert len(expected_demo) == 21, f"expected 21 demo template files, found {len(expected_demo)}"
 
@@ -223,6 +252,9 @@ def main() -> int:
             dist_info = dist_info_dirs[0]
 
             meta_text = zf.read(f"{dist_info}/METADATA").decode("utf-8")
+            assert f"Version: {expected_version}\n" in meta_text, (
+                f"wheel METADATA missing Version: {expected_version}"
+            )
             assert "License-Expression: MIT AND OFL-1.1" in meta_text, "wheel METADATA missing MIT AND OFL-1.1"
             for rel_lic in expected_license_relpaths:
                 assert f"License-File: {rel_lic}" in meta_text, f"wheel METADATA missing License-File: {rel_lic}"
@@ -382,6 +414,9 @@ def main() -> int:
             top_prefix = sorted({n.split("/", 1)[0] for n in members})[0] + "/"
             assert not any(n.endswith("/classic.html") for n in members), "sdist unexpectedly contains classic.html"
             pkg_info_raw = tf.extractfile(members[f"{top_prefix}PKG-INFO"]).read().decode("utf-8")
+            assert f"Version: {expected_version}\n" in pkg_info_raw, (
+                f"sdist PKG-INFO missing Version: {expected_version}"
+            )
             assert "License-Expression: MIT AND OFL-1.1" in pkg_info_raw
             for rel_lic in expected_license_relpaths:
                 key = f"{top_prefix}{rel_lic}"
