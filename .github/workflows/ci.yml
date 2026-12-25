@@ -80,8 +80,8 @@ jobs:
       - name: Run frontend search and projection session unit tests
         run: node --test tests/test_search.js
 
-      - name: Run E2E startup-failure cleanup regression
-        run: node --test tests/e2e_cleanup_regression.js
+      - name: Run E2E startup-failure cleanup and Chrome launch deterministic tests
+        run: node --test tests/e2e_cleanup_regression.js tests/test_chrome_launch.js
 
       - name: Verify wheel packaging and out-of-repo installed demo
         run: python -B tests/verify_wheel_install.py
@@ -118,4 +118,6 @@ jobs:
           node-version: "22"
 
       - name: Run real Chrome CDP E2E and zero-egress active-deck isolation tests
+        env:
+          TEACHINGHUB_E2E_TRACE: "1"
         run: node --test tests/e2e_chrome_isolation.js

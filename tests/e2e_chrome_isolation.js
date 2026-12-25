@@ -43,7 +43,7 @@ function sleep(ms) {
 }
 
 async function stopProcess(proc, graceMs = 5000) {
-  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  if (!proc || !proc.pid || proc.exitCode !== null || proc.signalCode !== null) return;
   const exited = new Promise((r) => proc.once('exit', r));
   if (process.platform === 'win32') proc.kill();
   else proc.kill('SIGTERM');
@@ -95,18 +95,66 @@ class CDPClient {
     this.nextId = 1;
     this.pending = new Map();
     this.listeners = new Map();
+    this._closedErr = null;
   }
 
-  async connect() {
+  _rejectAllPending(err) {
+    if (!this._closedErr) this._closedErr = err;
+    for (const { reject, timer } of this.pending.values()) {
+      if (timer) clearTimeout(timer);
+      reject(err);
+    }
+    this.pending.clear();
+  }
+
+  async connect(timeoutMs = 15000) {
     await new Promise((resolve, reject) => {
-      this.ws = new WebSocket(this.wsUrl);
-      this.ws.addEventListener('open', resolve, { once: true });
-      this.ws.addEventListener('error', reject, { once: true });
-      this.ws.addEventListener('message', (evt) => {
+      let settled = false;
+      const ws = new WebSocket(this.wsUrl);
+      this.ws = ws;
+      const timer = timeoutMs > 0 ? setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { ws.close(); } catch (_) {}
+        reject(new Error(`CDP WebSocket connect timeout after ${timeoutMs}ms`));
+      }, timeoutMs) : null;
+
+      const finishOk = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        ws.addEventListener('close', (evt) => {
+          this._rejectAllPending(new Error(`CDP WebSocket closed (code=${evt && evt.code != null ? evt.code : 'unknown'})`));
+        });
+        ws.addEventListener('error', (evt) => {
+          const msg = (evt && evt.message) || (evt && evt.error && evt.error.message) || 'CDP WebSocket error';
+          this._rejectAllPending(new Error(msg));
+        });
+        resolve();
+      };
+
+      const finishErr = (err) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        try { ws.close(); } catch (_) {}
+        reject(err instanceof Error ? err : new Error(String(err)));
+      };
+
+      ws.addEventListener('open', finishOk, { once: true });
+      ws.addEventListener('error', (evt) => {
+        const msg = (evt && evt.message) || (evt && evt.error && evt.error.message) || 'CDP WebSocket connect error';
+        finishErr(new Error(msg));
+      }, { once: true });
+      ws.addEventListener('close', (evt) => {
+        finishErr(new Error(`CDP WebSocket closed before open (code=${evt && evt.code != null ? evt.code : 'unknown'})`));
+      }, { once: true });
+      ws.addEventListener('message', (evt) => {
         const msg = JSON.parse(String(evt.data));
         if (msg.id && this.pending.has(msg.id)) {
-          const { resolve: res, reject: rej } = this.pending.get(msg.id);
+          const { resolve: res, reject: rej, timer: reqTimer } = this.pending.get(msg.id);
           this.pending.delete(msg.id);
+          if (reqTimer) clearTimeout(reqTimer);
           if (msg.error) rej(new Error(msg.error.message || JSON.stringify(msg.error)));
           else res(msg.result || {});
         } else if (msg.method) {
@@ -123,11 +171,28 @@ class CDPClient {
     this.listeners.set(method, arr);
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, timeoutMs = null) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(this._closedErr || new Error(`CDP WebSocket is not open when sending ${method}`));
+    }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      let timer = null;
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (!this.pending.has(id)) return;
+          this.pending.delete(id);
+          reject(new Error(`CDP command ${method} timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (err) {
+        this.pending.delete(id);
+        if (timer) clearTimeout(timer);
+        reject(err);
+      }
     });
   }
 
@@ -144,17 +209,29 @@ class CDPClient {
   }
 
   async close() {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       this.ws.close();
     }
+    this._rejectAllPending(new Error('CDP WebSocket closed by client'));
   }
 }
 
-async function launchChrome() {
-  const chromeBin = findChromeBinary();
-  assert.ok(chromeBin, 'Google Chrome or Chromium binary must be available for browser E2E');
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-chrome-'));
-  logResource({ kind: 'tmpdir', path: userDataDir });
+const DEFAULT_CHROME_STARTUP_TIMEOUT_MS = 45000;
+const MIN_CHROME_STARTUP_TIMEOUT_MS = 100;
+const MAX_CHROME_STARTUP_TIMEOUT_MS = 120000;
+const MAX_DIAGNOSTIC_BUFFER_CHARS = 8192;
+const MAX_DIAGNOSTIC_EXCERPT_CHARS = 2000;
+
+function parseChromeStartupTimeoutMs(raw) {
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_CHROME_STARTUP_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < MIN_CHROME_STARTUP_TIMEOUT_MS || parsed > MAX_CHROME_STARTUP_TIMEOUT_MS) {
+    return DEFAULT_CHROME_STARTUP_TIMEOUT_MS;
+  }
+  return Math.floor(parsed);
+}
+
+function buildChromeArgs(userDataDir, platform = process.platform) {
   const chromeArgs = [
     '--headless=new',
     '--remote-debugging-port=0',
@@ -163,98 +240,523 @@ async function launchChrome() {
     '--disable-gpu',
     '--disable-extensions',
     '--disable-background-networking',
+    '--disable-default-apps',
+    '--disable-sync',
+    '--disable-component-update',
+    '--metrics-recording-only',
+    '--mute-audio',
+    '--no-service-autorun',
+    '--use-mock-keychain',
     `--user-data-dir=${userDataDir}`,
     'about:blank'
   ];
-  if (process.platform === 'linux') {
-    // Keep Chromium's native sandbox enabled; never disable it to make CI pass.
-    chromeArgs.unshift('--disable-dev-shm-usage');
+  if (platform === 'linux') {
+    // Keep Chromium's native sandbox enabled; avoid D-Bus keyring stalls on headless Linux CI.
+    chromeArgs.unshift('--disable-dev-shm-usage', '--password-store=basic');
   }
-  const proc = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
-  logResource({ kind: 'chrome', pid: proc.pid });
+  return chromeArgs;
+}
 
-  const killChrome = () => {
-    if (proc.exitCode === null && proc.signalCode === null) {
-      if (process.platform === 'win32') proc.kill();
-      else proc.kill('SIGKILL');
-    }
-  };
-  let client;
-  let debugPort;
+function appendBounded(current, chunk, maxChars = MAX_DIAGNOSTIC_BUFFER_CHARS) {
+  const next = current + chunk;
+  if (next.length <= maxChars) return next;
+  return next.slice(next.length - maxChars);
+}
+
+function extractDevToolsWsUrlFromStderr(text) {
+  const m = text.match(/DevTools listening on (ws:\/\/[^\r\n\s]+)[\r\n]/);
+  return m ? m[1] : null;
+}
+
+function readDevToolsActivePort(userDataDir) {
+  const activePortFile = path.join(userDataDir, 'DevToolsActivePort');
+  let raw;
   try {
-    let stderrBuf = '';
-    const wsBrowserUrl = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        killChrome();
-        reject(new Error('Chrome CDP startup timeout: ' + stderrBuf));
-      }, 15000);
-      proc.stderr.on('data', (chunk) => {
-        stderrBuf += chunk.toString('utf8');
-        const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-        if (m) {
-          clearTimeout(timer);
-          resolve(m[1]);
-        }
-      });
-      proc.once('error', (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-      proc.once('exit', (code) => {
-        clearTimeout(timer);
-        reject(new Error(`Chrome exited prematurely (${code}): ${stderrBuf}`));
-      });
-    });
+    raw = fs.readFileSync(activePortFile, 'utf8');
+  } catch (_) {
+    return null;
+  }
+  if (!raw.includes('\n')) return null;
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 2) return null;
+  if (!/^\d{1,5}$/.test(lines[0])) return null;
+  const port = Number(lines[0]);
+  if (port < 1 || port > 65535) return null;
+  const wsPath = lines[1];
+  if (!wsPath.startsWith('/')) return null;
+  // Require trailing newline or a complete /devtools/browser/<id> path to avoid half-written reads.
+  if (!raw.endsWith('\n') && !raw.endsWith('\r') && !/^\/devtools\/browser\/[^\s]+$/.test(wsPath)) {
+    return null;
+  }
+  return `ws://127.0.0.1:${port}${wsPath}`;
+}
 
-    debugPort = new URL(wsBrowserUrl).port;
-    const targetsRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
-    const targets = await targetsRes.json();
-    const pageTarget = targets.find((t) => t.type === 'page');
-    assert.ok(pageTarget && pageTarget.webSocketDebuggerUrl, 'No Chrome page target found');
-
-    client = new CDPClient(pageTarget.webSocketDebuggerUrl);
-    await client.connect();
-    await client.send('Page.enable');
-    await client.send('Runtime.enable');
-    await client.send('Log.enable');
-  } catch (e) {
+function sanitizeDiagnosticText(text, { userDataDir = null, maxChars = MAX_DIAGNOSTIC_EXCERPT_CHARS } = {}) {
+  let out = String(text || '');
+  const replacements = [];
+  if (userDataDir) {
+    replacements.push([userDataDir, '<user-data-dir>']);
     try {
-      if (client) await client.close();
+      const realUserDataDir = fs.realpathSync(userDataDir);
+      if (realUserDataDir && realUserDataDir !== userDataDir) {
+        replacements.push([realUserDataDir, '<user-data-dir>']);
+      }
     } catch (_) {}
-    await stopProcess(proc);
+  }
+  try {
+    const homeDir = os.homedir();
+    if (homeDir && homeDir.length > 1) {
+      replacements.push([homeDir, '<home>']);
+    }
+  } catch (_) {}
+  for (const [needle, token] of replacements) {
+    if (needle) out = out.split(needle).join(token);
+  }
+  out = out.replace(/(^|[^A-Za-z0-9_])\/(?:Users|home)\/[^/\s:'"]+\//g, '$1<home>/');
+  out = out.replace(/[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\\\s:'"]+\\/g, '<home>\\');
+  out = out.trim();
+  if (out.length > maxChars) {
+    const omitted = out.length - maxChars;
+    out = `...[truncated ${omitted} chars]...\n` + out.slice(out.length - maxChars);
+  }
+  return out;
+}
+
+function formatChromeTimings(timings) {
+  return [
+    `spawn=${timings.spawnMs}ms`,
+    `endpoint=${timings.endpointMs !== null ? `${timings.endpointMs}ms(${timings.endpointSource})` : 'none'}`,
+    `targets=${timings.targetsMs !== null ? `${timings.targetsMs}ms` : 'none'}`,
+    `cdp=${timings.cdpConnectedMs !== null ? `${timings.cdpConnectedMs}ms` : 'none'}`
+  ].join(' ');
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs, externalAbortSignal) {
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (externalAbortSignal) {
+    if (externalAbortSignal.aborted) controller.abort();
+    else externalAbortSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), Math.max(50, timeoutMs));
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+    if (externalAbortSignal) {
+      externalAbortSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
+async function launchChrome(options = {}) {
+  const chromeBin = options.chromeBin !== undefined ? options.chromeBin : findChromeBinary();
+  assert.ok(chromeBin, 'Google Chrome or Chromium binary must be available for browser E2E');
+  const startupTimeoutMs = options.startupTimeoutMs !== undefined
+    ? parseChromeStartupTimeoutMs(options.startupTimeoutMs)
+    : parseChromeStartupTimeoutMs(process.env.TEACHINGHUB_CHROME_STARTUP_TIMEOUT_MS);
+  const pollIntervalMs = Number.isFinite(options.pollIntervalMs) && options.pollIntervalMs >= 10
+    ? Math.floor(options.pollIntervalMs)
+    : 100;
+  const stopGraceMs = Number.isFinite(options.stopGraceMs) && options.stopGraceMs >= 50
+    ? Math.floor(options.stopGraceMs)
+    : 5000;
+  const platform = options.platform || process.platform;
+  const argsPrefix = Array.isArray(options.argsPrefix) ? options.argsPrefix : [];
+
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-chrome-'));
+  logResource({ kind: 'tmpdir', path: userDataDir });
+  const chromeArgs = [...argsPrefix, ...buildChromeArgs(userDataDir, platform)];
+
+  const startedAt = Date.now();
+  const deadline = startedAt + startupTimeoutMs;
+  const timings = {
+    spawnMs: 0,
+    endpointMs: null,
+    endpointSource: null,
+    targetsMs: null,
+    cdpConnectedMs: null,
+    exitedMs: null,
+    exitCode: null,
+    exitSignal: null,
+    cleanupMs: null
+  };
+
+  let proc;
+  try {
+    proc = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (err) {
     try {
       fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     } catch (_) {}
+    const wrapped = new Error(
+      `Chrome launch failed to spawn (phase=spawn, code=${err && err.code ? err.code : 'unknown'}): ` +
+      sanitizeDiagnosticText(err && err.message ? err.message : String(err), { userDataDir })
+    );
+    wrapped.chromeDiagnostics = { kind: 'spawn_error', phase: 'spawn', timings };
+    throw wrapped;
+  }
+
+  if (Number.isInteger(proc.pid)) {
+    logResource({ kind: 'chrome', pid: proc.pid });
+  }
+
+  let phase = 'wait_endpoint';
+  let stderrBuf = '';
+  let stdoutBuf = '';
+  let spawnErr = null;
+  let exitInfo = null;
+  let stdioClosed = false;
+  const exitAbort = new AbortController();
+  const exitWaiters = new Set();
+  const closeWaiters = new Set();
+
+  const notifyExitWaiters = () => {
+    exitAbort.abort();
+    for (const fn of exitWaiters) fn();
+    exitWaiters.clear();
+  };
+
+  const onStdoutData = (chunk) => {
+    stdoutBuf = appendBounded(stdoutBuf, chunk.toString('utf8'));
+  };
+  const onStderrData = (chunk) => {
+    stderrBuf = appendBounded(stderrBuf, chunk.toString('utf8'));
+  };
+  const onProcError = (err) => {
+    if (!spawnErr) spawnErr = err;
+    notifyExitWaiters();
+  };
+  const onProcExit = (code, signal) => {
+    if (!exitInfo) {
+      exitInfo = { code, signal };
+      timings.exitedMs = Date.now() - startedAt;
+      timings.exitCode = code;
+      timings.exitSignal = signal;
+    }
+    notifyExitWaiters();
+  };
+  const onProcClose = () => {
+    stdioClosed = true;
+    for (const fn of closeWaiters) fn();
+    closeWaiters.clear();
+  };
+
+  if (proc.stdout) proc.stdout.on('data', onStdoutData);
+  if (proc.stderr) proc.stderr.on('data', onStderrData);
+  proc.once('error', onProcError);
+  proc.once('exit', onProcExit);
+  proc.once('close', onProcClose);
+
+  const waitForStdioDrain = async (capMs = 250) => {
+    if (stdioClosed) return;
+    await new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        closeWaiters.delete(done);
+        resolve();
+      };
+      const t = setTimeout(done, capMs);
+      closeWaiters.add(done);
+    });
+  };
+
+  const sleepInterruptible = (ms) => {
+    if (ms <= 0 || exitInfo || spawnErr) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        exitWaiters.delete(done);
+        resolve();
+      };
+      const t = setTimeout(done, ms);
+      exitWaiters.add(done);
+    });
+  };
+
+  const raceWithExit = (promise) => {
+    if (spawnErr || exitInfo) {
+      return Promise.reject(new Error('__chrome_exited__'));
+    }
+    let onExit;
+    const exitPromise = new Promise((_, reject) => {
+      onExit = () => reject(new Error('__chrome_exited__'));
+      exitWaiters.add(onExit);
+    });
+    return Promise.race([promise, exitPromise]).finally(() => {
+      if (onExit) exitWaiters.delete(onExit);
+    });
+  };
+
+  const buildDiagnosticTail = () => {
+    const parts = [];
+    const errTail = sanitizeDiagnosticText(stderrBuf, { userDataDir });
+    const outTail = sanitizeDiagnosticText(stdoutBuf, { userDataDir, maxChars: 600 });
+    if (errTail) parts.push(`stderr=${errTail}`);
+    if (outTail) parts.push(`stdout=${outTail}`);
+    return parts.length ? parts.join(' | ') : '(no stdio output)';
+  };
+
+  const makeFailure = async (kind, detail) => {
+    if (exitInfo) await waitForStdioDrain(250);
+    const elapsedMs = Date.now() - startedAt;
+    const timingStr = formatChromeTimings(timings);
+    const diagTail = buildDiagnosticTail();
+    let msg;
+    if (kind === 'spawn_error') {
+      const code = spawnErr && spawnErr.code ? spawnErr.code : 'unknown';
+      const errMsg = sanitizeDiagnosticText(spawnErr && spawnErr.message ? spawnErr.message : detail || '', { userDataDir });
+      msg = `Chrome launch failed to spawn (phase=spawn, code=${code}, elapsedMs=${elapsedMs}): ${errMsg}`;
+    } else if (kind === 'premature_exit') {
+      msg = `Chrome exited prematurely (code=${exitInfo ? exitInfo.code : 'unknown'}, signal=${exitInfo ? exitInfo.signal : 'unknown'}, phase=${phase}, elapsedMs=${elapsedMs}, ${timingStr}): ${diagTail}`;
+    } else if (kind === 'timeout') {
+      const extra = detail ? ` last=${detail}` : '';
+      msg = `Chrome CDP startup timeout after ${elapsedMs}ms (limitMs=${startupTimeoutMs}, phase=${phase}, ${timingStr}${extra}): ${diagTail}`;
+    } else {
+      msg = `Chrome CDP startup failed (phase=${phase}, elapsedMs=${elapsedMs}, ${timingStr}, detail=${detail}): ${diagTail}`;
+    }
+    const err = new Error(msg);
+    err.chromeDiagnostics = {
+      kind,
+      phase,
+      elapsedMs,
+      startupTimeoutMs,
+      timings: { ...timings }
+    };
+    return err;
+  };
+
+  let client;
+  let debugPort;
+  let debugHost;
+  try {
+    // Stage 1: Wait for DevTools WebSocket URL via newline-terminated stderr OR DevToolsActivePort file.
+    const wsBrowserUrl = await new Promise((resolve, reject) => {
+      let settled = false;
+      let pollTimer = null;
+      let deadlineTimer = null;
+
+      const finish = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        if (pollTimer) clearInterval(pollTimer);
+        if (deadlineTimer) clearTimeout(deadlineTimer);
+        if (proc.stderr) proc.stderr.off('data', checkStderr);
+        exitWaiters.delete(onExitOrErr);
+        fn(val);
+      };
+
+      const checkStderr = () => {
+        const found = extractDevToolsWsUrlFromStderr(stderrBuf);
+        if (found) {
+          timings.endpointMs = Date.now() - startedAt;
+          timings.endpointSource = 'stderr';
+          finish(resolve, found);
+        }
+      };
+
+      const checkActivePort = () => {
+        const found = readDevToolsActivePort(userDataDir);
+        if (found) {
+          timings.endpointMs = Date.now() - startedAt;
+          timings.endpointSource = 'devtools-active-port';
+          finish(resolve, found);
+        }
+      };
+
+      const onExitOrErr = () => {
+        finish(reject, new Error('__chrome_exited__'));
+      };
+
+      if (spawnErr || exitInfo) {
+        onExitOrErr();
+        return;
+      }
+
+      if (proc.stderr) proc.stderr.on('data', checkStderr);
+      exitWaiters.add(onExitOrErr);
+      // Check immediately in case data/file arrived before listeners registered.
+      checkStderr();
+      if (!settled) checkActivePort();
+      if (!settled) {
+        pollTimer = setInterval(checkActivePort, pollIntervalMs);
+        deadlineTimer = setTimeout(() => {
+          finish(reject, new Error('__chrome_timeout__'));
+        }, Math.max(1, deadline - Date.now()));
+      }
+    }).catch(async (err) => {
+      if (spawnErr) throw await makeFailure('spawn_error');
+      if (exitInfo) throw await makeFailure('premature_exit');
+      if (err && err.message === '__chrome_timeout__') {
+        throw await makeFailure('timeout', 'endpoint_not_ready');
+      }
+      throw err;
+    });
+
+    const parsedWs = new URL(wsBrowserUrl);
+    debugPort = parsedWs.port;
+    debugHost = parsedWs.host;
+
+    // Stage 2: Poll /json/list within remaining deadline until an attachable page target appears.
+    phase = 'wait_page_target';
+    let pageTarget = null;
+    let lastTargetDiag = 'no_attempt';
+    while (!pageTarget) {
+      if (spawnErr) throw await makeFailure('spawn_error');
+      if (exitInfo) throw await makeFailure('premature_exit');
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw await makeFailure('timeout', lastTargetDiag);
+      }
+      try {
+        const targets = await fetchJsonWithTimeout(
+          `http://${debugHost}/json/list`,
+          Math.min(2000, remaining),
+          exitAbort.signal
+        );
+        if (Array.isArray(targets)) {
+          const candidate = targets.find((t) => t && t.type === 'page' && t.webSocketDebuggerUrl);
+          if (candidate) {
+            pageTarget = candidate;
+            timings.targetsMs = Date.now() - startedAt;
+            break;
+          }
+          lastTargetDiag = `targets=${targets.length},no_page_target`;
+        } else {
+          lastTargetDiag = 'non_array_targets_response';
+        }
+      } catch (err) {
+        if (spawnErr) throw await makeFailure('spawn_error');
+        if (exitInfo) throw await makeFailure('premature_exit');
+        lastTargetDiag = sanitizeDiagnosticText(err && err.message ? err.message : String(err), { userDataDir, maxChars: 200 });
+      }
+      const afterRemaining = deadline - Date.now();
+      if (afterRemaining <= 0) {
+        throw await makeFailure('timeout', lastTargetDiag);
+      }
+      await sleepInterruptible(Math.min(pollIntervalMs, afterRemaining));
+    }
+
+    // Stage 3: Connect CDP WebSocket and enable required domains within remaining deadline.
+    phase = 'cdp_connect';
+    const connectRemaining = deadline - Date.now();
+    if (connectRemaining <= 0) {
+      throw await makeFailure('timeout', 'deadline_before_cdp_connect');
+    }
+    client = new CDPClient(pageTarget.webSocketDebuggerUrl);
+    try {
+      await raceWithExit(client.connect(connectRemaining));
+      for (const method of ['Page.enable', 'Runtime.enable', 'Log.enable']) {
+        const cmdRemaining = deadline - Date.now();
+        if (cmdRemaining <= 0) {
+          throw new Error('__chrome_timeout__');
+        }
+        await raceWithExit(client.send(method, {}, cmdRemaining));
+      }
+      timings.cdpConnectedMs = Date.now() - startedAt;
+      phase = 'ready';
+    } catch (err) {
+      if (spawnErr) throw await makeFailure('spawn_error');
+      if (exitInfo) throw await makeFailure('premature_exit');
+      if (err && (err.message === '__chrome_timeout__' || /timed? ?out/i.test(err.message))) {
+        throw await makeFailure('timeout', sanitizeDiagnosticText(err.message, { userDataDir, maxChars: 200 }));
+      }
+      // Give SIGCHLD a brief window so a browser crash that dropped the socket first
+      // is classified as premature_exit rather than a generic cdp_error.
+      await sleepInterruptible(100);
+      if (exitInfo) throw await makeFailure('premature_exit');
+      throw await makeFailure('cdp_error', sanitizeDiagnosticText(err && err.message ? err.message : String(err), { userDataDir, maxChars: 300 }));
+    }
+  } catch (e) {
+    const tCleanup = Date.now();
+    if (proc.stdout) proc.stdout.off('data', onStdoutData);
+    if (proc.stderr) proc.stderr.off('data', onStderrData);
+    proc.off('error', onProcError);
+    proc.off('exit', onProcExit);
+    proc.off('close', onProcClose);
+    if (proc.stdout) proc.stdout.resume();
+    if (proc.stderr) proc.stderr.resume();
+    try {
+      if (client) await client.close();
+    } catch (_) {}
+    await stopProcess(proc, stopGraceMs);
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch (_) {}
+    timings.cleanupMs = Date.now() - tCleanup;
+    if (e && e.chromeDiagnostics) {
+      e.chromeDiagnostics.timings = { ...timings };
+    }
+    if (typeof options.onTiming === 'function') {
+      options.onTiming({ ok: false, phase, timings: { ...timings } });
+    }
+    if (process.env.TEACHINGHUB_E2E_TRACE === '1') {
+      process.stderr.write(`[chrome-launch] fail phase=${phase} ${formatChromeTimings(timings)} cleanup=${timings.cleanupMs}ms\n`);
+    }
     throw e;
   }
 
+  // Startup succeeded: release startup diagnostic buffers while keeping stdio pipes drained.
+  if (proc.stdout) {
+    proc.stdout.off('data', onStdoutData);
+    proc.stdout.resume();
+  }
+  if (proc.stderr) {
+    proc.stderr.off('data', onStderrData);
+    proc.stderr.resume();
+  }
+  proc.off('error', onProcError);
+  proc.off('exit', onProcExit);
+  proc.off('close', onProcClose);
+  stderrBuf = '';
+  stdoutBuf = '';
+
+  if (typeof options.onTiming === 'function') {
+    options.onTiming({ ok: true, phase: 'ready', timings: { ...timings } });
+  }
+  if (process.env.TEACHINGHUB_E2E_TRACE === '1') {
+    process.stderr.write(`[chrome-launch] ok ${formatChromeTimings(timings)}\n`);
+  }
+
+  let stopped = false;
   return {
     client,
     debugPort,
+    timings: { ...timings },
     async openSecondTab() {
       const created = await client.send('Target.createTarget', { url: 'about:blank' });
-      const listRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
-      const allTargets = await listRes.json();
+      const allTargets = await fetchJsonWithTimeout(`http://${debugHost}/json/list`, 10000);
       const tab2Target = allTargets.find((t) => t.id === created.targetId);
       assert.ok(tab2Target && tab2Target.webSocketDebuggerUrl, 'No second Chrome tab target found');
       const client2 = new CDPClient(tab2Target.webSocketDebuggerUrl);
-      await client2.connect();
-      await client2.send('Page.enable');
-      await client2.send('Runtime.enable');
-      await client2.send('Log.enable');
+      await client2.connect(10000);
+      await client2.send('Page.enable', {}, 10000);
+      await client2.send('Runtime.enable', {}, 10000);
+      await client2.send('Log.enable', {}, 10000);
       return client2;
     },
     async stop() {
+      if (stopped) return;
+      stopped = true;
+      const tCleanup = Date.now();
       try {
-        await client.send('Page.navigate', { url: 'about:blank' });
+        await client.send('Page.navigate', { url: 'about:blank' }, 2000);
       } catch (_) {}
       try {
         await client.close();
       } catch (_) {}
-      await stopProcess(proc);
+      await stopProcess(proc, stopGraceMs);
       try {
         fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       } catch (_) {}
+      const cleanupMs = Date.now() - tCleanup;
+      if (process.env.TEACHINGHUB_E2E_TRACE === '1') {
+        process.stderr.write(`[chrome-stop] cleanup=${cleanupMs}ms\n`);
+      }
     }
   };
 }
@@ -3557,4 +4059,15 @@ test('Real Chrome E2E (Deep Audit P2-1): enabling projection after startup shows
 });
 }
 
-module.exports = { withCleanup, stopProcess };
+module.exports = {
+  withCleanup,
+  stopProcess,
+  CDPClient,
+  launchChrome,
+  buildChromeArgs,
+  extractDevToolsWsUrlFromStderr,
+  readDevToolsActivePort,
+  sanitizeDiagnosticText,
+  parseChromeStartupTimeoutMs,
+  DEFAULT_CHROME_STARTUP_TIMEOUT_MS
+};
