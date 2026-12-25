@@ -252,7 +252,7 @@ def main() -> int:
             dist_info = dist_info_dirs[0]
 
             meta_text = zf.read(f"{dist_info}/METADATA").decode("utf-8")
-            assert f"Version: {expected_version}\n" in meta_text, (
+            assert f"Version: {expected_version}" in meta_text.splitlines(), (
                 f"wheel METADATA missing Version: {expected_version}"
             )
             assert "License-Expression: MIT AND OFL-1.1" in meta_text, "wheel METADATA missing MIT AND OFL-1.1"
@@ -414,7 +414,7 @@ def main() -> int:
             top_prefix = sorted({n.split("/", 1)[0] for n in members})[0] + "/"
             assert not any(n.endswith("/classic.html") for n in members), "sdist unexpectedly contains classic.html"
             pkg_info_raw = tf.extractfile(members[f"{top_prefix}PKG-INFO"]).read().decode("utf-8")
-            assert f"Version: {expected_version}\n" in pkg_info_raw, (
+            assert f"Version: {expected_version}" in pkg_info_raw.splitlines(), (
                 f"sdist PKG-INFO missing Version: {expected_version}"
             )
             assert "License-Expression: MIT AND OFL-1.1" in pkg_info_raw
