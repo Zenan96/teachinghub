@@ -11,6 +11,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -22,6 +23,10 @@ process.env.TEACHINGHUB_E2E_LIB_ONLY = '1';
 const {
   CDPClient,
   launchChrome,
+  findChromeBinary,
+  resolveChromeBinary,
+  validateExecutableFile,
+  getPlatformChromeCandidates,
   buildChromeArgs,
   extractDevToolsWsUrlFromStderr,
   readDevToolsActivePort,
@@ -31,6 +36,30 @@ const {
 } = require('./e2e_chrome_isolation.js');
 if (prevLibOnly === undefined) delete process.env.TEACHINGHUB_E2E_LIB_ONLY;
 else process.env.TEACHINGHUB_E2E_LIB_ONLY = prevLibOnly;
+
+async function withEnvAndSpawnSpy(envOverrides, body) {
+  const savedEnv = {};
+  for (const key of Object.keys(envOverrides)) {
+    savedEnv[key] = Object.prototype.hasOwnProperty.call(process.env, key) ? process.env[key] : undefined;
+    if (envOverrides[key] === undefined) delete process.env[key];
+    else process.env[key] = envOverrides[key];
+  }
+  const origSpawn = childProcess.spawn;
+  const spawnCalls = [];
+  childProcess.spawn = function spiedSpawn(command, args, options) {
+    spawnCalls.push({ command, args: Array.isArray(args) ? [...args] : [] });
+    return origSpawn.call(this, command, args, options);
+  };
+  try {
+    return await body(spawnCalls);
+  } finally {
+    childProcess.spawn = origSpawn;
+    for (const [key, val] of Object.entries(savedEnv)) {
+      if (val === undefined) delete process.env[key];
+      else process.env[key] = val;
+    }
+  }
+}
 
 function isPidGone(pid) {
   try {
@@ -548,19 +577,248 @@ test('launchChrome classifies browser crash during CDP handshake as premature_ex
   assert.equal(fs.existsSync(procInfo.userDataDir), false);
 });
 
-test('launchChrome reports distinct spawn error and cleans up userDataDir when binary does not exist', async () => {
-  const missingBin = path.join(os.tmpdir(), `definitely-missing-chrome-${process.pid}-${Date.now()}`);
-  const beforeDirs = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-')));
-  await assert.rejects(
-    () => launchChrome({
-      chromeBin: missingBin,
-      startupTimeoutMs: 3000
+test('formal launchChrome() rejects invalid explicit CHROME_BIN before spawn with zero spawns and zero desktop fallback', async (t) => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'th-invalid-bin-'));
+  const logFile = path.join(workDir, 'resources.jsonl');
+  const nonExecFile = path.join(workDir, 'not-executable.txt');
+  fs.writeFileSync(nonExecFile, 'plain-text\n', { mode: 0o644 });
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
+
+  const missingLeaf = `chrome-headless-shell-${process.pid}-${Date.now()}`;
+  const fakeMissingInHome = process.platform === 'win32'
+    ? ['C:', 'Users', 'sample-user', 'missing-shell', missingLeaf].join('\\')
+    : ['', 'Users', 'sample-user', 'missing-shell', missingLeaf].join('/');
+  const invalidCases = [
+    { label: 'nonexistent', value: fakeMissingInHome, envExtra: { CI: undefined, GITHUB_ACTIONS: undefined }, expectedReason: 'ENOENT' },
+    { label: 'nonexistent_even_in_ci', value: path.join(workDir, 'missing-in-ci'), envExtra: { CI: 'true', GITHUB_ACTIONS: 'true' }, expectedReason: 'ENOENT' },
+    { label: 'empty_string', value: '', envExtra: { CI: undefined, GITHUB_ACTIONS: undefined }, expectedReason: 'empty_path' },
+    { label: 'whitespace_only', value: '   ', envExtra: { CI: undefined, GITHUB_ACTIONS: undefined }, expectedReason: 'empty_path' },
+    { label: 'directory_path', value: workDir, envExtra: { CI: undefined, GITHUB_ACTIONS: undefined }, expectedReason: 'not_a_file' }
+  ];
+  if (process.platform !== 'win32') {
+    invalidCases.push({
+      label: 'non_executable_file',
+      value: nonExecFile,
+      envExtra: { CI: undefined, GITHUB_ACTIONS: undefined },
+      expectedReason: 'EACCES'
+    });
+  }
+
+  for (const tc of invalidCases) {
+    const beforeDirs = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-')));
+    await withEnvAndSpawnSpy(
+      { CHROME_BIN: tc.value, TEACHINGHUB_E2E_RESOURCE_LOG: logFile, ...tc.envExtra },
+      async (spawnCalls) => {
+        // Call the real zero-argument production entry point launchChrome() without private test parameters.
+        await assert.rejects(
+          () => launchChrome(),
+          (err) => {
+            assert.match(err.message, /Chrome binary validation failed before spawn/);
+            assert.match(err.message, /phase=resolve_binary/);
+            assert.match(err.message, /source=CHROME_BIN/);
+            assert.equal(err.chromeDiagnostics.kind, 'invalid_binary', `case=${tc.label}`);
+            assert.equal(err.chromeDiagnostics.phase, 'resolve_binary', `case=${tc.label}`);
+            assert.equal(err.chromeDiagnostics.reason, tc.expectedReason, `case=${tc.label}`);
+            assert.equal(err.message.includes('sample-user'), false, 'Home path in invalid CHROME_BIN must be redacted');
+            return true;
+          }
+        );
+        assert.equal(spawnCalls.length, 0, `Invalid CHROME_BIN (${tc.label}) must trigger strictly 0 spawn calls`);
+        assert.equal(findChromeBinary(), null, `findChromeBinary() must never fall back on invalid CHROME_BIN (${tc.label})`);
+      }
+    );
+    assert.equal(fs.existsSync(logFile), false, `No resource log entries may be created on pre-spawn rejection (${tc.label})`);
+    const afterDirs = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-') && !beforeDirs.has(n));
+    assert.deepEqual(afterDirs, [], `Invalid CHROME_BIN (${tc.label}) leaked temp dirs: ${afterDirs.join(', ')}`);
+  }
+});
+
+test('formal launchChrome() refuses auto-launching desktop Chrome on local macOS when CHROME_BIN is unset', async () => {
+  // Cross-platform policy check (always runs on Linux/macOS/Windows CI):
+  assert.throws(
+    () => resolveChromeBinary({
+      env: {},
+      platform: 'darwin',
+      validateBin: () => ({ ok: true })
     }),
     (err) => {
-      assert.match(err.message, /Chrome launch failed to spawn/);
-      assert.match(err.message, /phase=spawn/);
-      assert.equal(err.chromeDiagnostics.kind, 'spawn_error');
+      assert.match(err.message, /NOT_RUN:/);
+      assert.match(err.message, /phase=resolve_binary/);
+      assert.equal(err.chromeDiagnostics.kind, 'not_run_no_isolated_browser');
       return true;
+    }
+  );
+  assert.equal(findChromeBinary({}, 'darwin'), null);
+
+  // Live host check on macOS via zero-arg launchChrome(): strictly 0 spawns, never launches desktop Chrome.
+  if (process.platform === 'darwin') {
+    const beforeDirs = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-')));
+    await withEnvAndSpawnSpy(
+      { CHROME_BIN: undefined, CI: undefined, GITHUB_ACTIONS: undefined },
+      async (spawnCalls) => {
+        await assert.rejects(
+          () => launchChrome(),
+          (err) => {
+            assert.match(err.message, /NOT_RUN:/);
+            assert.equal(err.chromeDiagnostics.kind, 'not_run_no_isolated_browser');
+            assert.equal(err.chromeDiagnostics.phase, 'resolve_binary');
+            return true;
+          }
+        );
+        assert.equal(spawnCalls.length, 0, 'Unset CHROME_BIN on local macOS must trigger strictly 0 spawn calls');
+      }
+    );
+    const afterDirs = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-') && !beforeDirs.has(n));
+    assert.deepEqual(afterDirs, []);
+  }
+});
+
+test('formal launchChrome() selects ONLY valid explicit CHROME_BIN isolated shell via zero-arg entry point (POSIX)', { skip: process.platform === 'win32' }, async (t) => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'th-valid-shell-'));
+  const pidFile = path.join(workDir, 'proc.json');
+  const cdp = await startMockCdpServer({ emptyListCount: 1 });
+  t.after(async () => {
+    await cdp.close();
+    fs.rmSync(workDir, { recursive: true, force: true });
+  });
+
+  const jsScript = writeMockChromeScript(workDir, 'delayed_stderr_split', { port: cdp.port, delayMs: 80, pidFile });
+  const shellBin = path.join(workDir, 'isolated-mock-chrome-shell');
+  fs.writeFileSync(
+    shellBin,
+    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(jsScript)} "$@"\n`,
+    { mode: 0o755 }
+  );
+
+  await withEnvAndSpawnSpy(
+    { CHROME_BIN: shellBin, TEACHINGHUB_CHROME_STARTUP_TIMEOUT_MS: '5000', CI: undefined, GITHUB_ACTIONS: undefined },
+    async (spawnCalls) => {
+      // Zero-arg formal launchChrome() call — no private test options!
+      const chrome = await launchChrome();
+      try {
+        assert.equal(spawnCalls.length, 1, 'Expected exactly 1 spawn call');
+        assert.equal(spawnCalls[0].command, shellBin, 'launchChrome() must spawn ONLY the specified CHROME_BIN');
+        assert.equal(chrome.debugPort, String(cdp.port));
+      } finally {
+        await chrome.stop();
+      }
+    }
+  );
+
+  const procInfo = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
+  await assertPidGoneWithin(procInfo.pid);
+  assert.equal(fs.existsSync(procInfo.userDataDir), false);
+});
+
+test('formal launchChrome() spawns ONLY explicit CHROME_BIN cross-platform (process.execPath fails fast)', async () => {
+  await withEnvAndSpawnSpy(
+    { CHROME_BIN: process.execPath, TEACHINGHUB_CHROME_STARTUP_TIMEOUT_MS: '5000' },
+    async (spawnCalls) => {
+      await assert.rejects(
+        () => launchChrome(),
+        /Chrome exited prematurely/
+      );
+      assert.equal(spawnCalls.length, 1);
+      assert.equal(spawnCalls[0].command, process.execPath);
+    }
+  );
+});
+
+test('hosted CI (CI=true or GITHUB_ACTIONS=true) preserves original OS browser auto-discovery without spawning personal Chrome', async () => {
+  const ciEnvs = [{ CI: 'true' }, { GITHUB_ACTIONS: 'true' }, { CI: 'true', GITHUB_ACTIONS: 'true' }];
+  const matrix = [
+    { platform: 'darwin', expectedFirst: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', expectedSecond: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
+    { platform: 'linux', expectedFirst: '/usr/bin/google-chrome', expectedSecond: '/usr/bin/chromium' },
+    { platform: 'win32', expectedFirst: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', expectedSecond: 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe' }
+  ];
+
+  for (const env of ciEnvs) {
+    for (const row of matrix) {
+      const allCandidates = getPlatformChromeCandidates(row.platform);
+      assert.ok(allCandidates.includes(row.expectedFirst));
+      assert.ok(allCandidates.includes(row.expectedSecond));
+
+      const first = resolveChromeBinary({
+        env,
+        platform: row.platform,
+        validateBin: (p) => (p === row.expectedFirst ? { ok: true, path: p } : { ok: false, reason: 'ENOENT' })
+      });
+      assert.equal(first, row.expectedFirst);
+
+      const second = resolveChromeBinary({
+        env,
+        platform: row.platform,
+        validateBin: (p) => (p === row.expectedSecond ? { ok: true, path: p } : { ok: false, reason: 'ENOENT' })
+      });
+      assert.equal(second, row.expectedSecond);
+    }
+  }
+  const existingSystemCandidate = getPlatformChromeCandidates(process.platform).find(
+    (p) => validateExecutableFile(p, process.platform).ok
+  );
+  if (existingSystemCandidate) {
+    // Also exercise the formal zero-arg launchChrome() entry point under hosted CI env
+    // while intercepting childProcess.spawn so personal/system Chrome is NEVER actually spawned.
+    const savedEnv = {
+      CHROME_BIN: process.env.CHROME_BIN,
+      CI: process.env.CI,
+      GITHUB_ACTIONS: process.env.GITHUB_ACTIONS
+    };
+    delete process.env.CHROME_BIN;
+    process.env.CI = 'true';
+    process.env.GITHUB_ACTIONS = 'true';
+    const origSpawn = childProcess.spawn;
+    const intercepted = [];
+    childProcess.spawn = function interceptedSpawn(command) {
+      intercepted.push(command);
+      const err = new Error('hosted-ci-spawn-intercepted');
+      err.code = 'EINTERCEPT';
+      throw err;
+    };
+    const beforeDirs = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-')));
+    try {
+      await assert.rejects(
+        () => launchChrome(),
+        (err) => {
+          assert.match(err.message, /Chrome launch failed to spawn/);
+          assert.match(err.message, /code=EINTERCEPT/);
+          return true;
+        }
+      );
+      assert.deepEqual(intercepted, [existingSystemCandidate]);
+    } finally {
+      childProcess.spawn = origSpawn;
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+    const afterDirs = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-') && !beforeDirs.has(n));
+    assert.deepEqual(afterDirs, []);
+  }
+});
+
+test('launchChrome reports kernel spawn_error and cleans up userDataDir if an executable file fails at exec (POSIX)', { skip: process.platform === 'win32' }, async (t) => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'th-bad-interp-'));
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
+  const brokenExec = path.join(workDir, 'broken-interp-shell');
+  fs.writeFileSync(brokenExec, '#!/nonexistent-teachinghub-interpreter-path\n', { mode: 0o755 });
+
+  const beforeDirs = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-')));
+  await withEnvAndSpawnSpy(
+    { CHROME_BIN: brokenExec, TEACHINGHUB_CHROME_STARTUP_TIMEOUT_MS: '3000' },
+    async (spawnCalls) => {
+      await assert.rejects(
+        () => launchChrome(),
+        (err) => {
+          assert.match(err.message, /Chrome launch failed to spawn/);
+          assert.match(err.message, /phase=spawn/);
+          assert.equal(err.chromeDiagnostics.kind, 'spawn_error');
+          return true;
+        }
+      );
+      assert.equal(spawnCalls.length, 1);
+      assert.equal(spawnCalls[0].command, brokenExec);
     }
   );
   const afterDirs = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('teachinghub-chrome-') && !beforeDirs.has(n));

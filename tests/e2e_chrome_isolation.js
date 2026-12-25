@@ -16,26 +16,128 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const childProcess = require('node:child_process');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-function findChromeBinary() {
-  const candidates = [
-    process.env.CHROME_BIN,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    '/usr/bin/google-chrome',
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
-  ].filter(Boolean);
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
+function isHostedCiEnv(env = process.env) {
+  return Boolean(env && (env.CI === 'true' || env.GITHUB_ACTIONS === 'true'));
+}
+
+function getPlatformChromeCandidates(platform = process.platform) {
+  if (platform === 'darwin') {
+    return [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium'
+    ];
   }
-  return null;
+  if (platform === 'linux') {
+    return [
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser'
+    ];
+  }
+  if (platform === 'win32') {
+    return [
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
+    ];
+  }
+  return [];
+}
+
+function validateExecutableFile(candidate, platform = process.platform) {
+  if (typeof candidate !== 'string' || !candidate.trim()) {
+    return { ok: false, reason: 'empty_path' };
+  }
+  let stat;
+  try {
+    stat = fs.statSync(candidate);
+  } catch (err) {
+    return { ok: false, reason: err && err.code ? err.code : 'ENOENT' };
+  }
+  if (!stat.isFile()) {
+    return { ok: false, reason: 'not_a_file' };
+  }
+  if (platform !== 'win32') {
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+    } catch (err) {
+      return { ok: false, reason: err && err.code ? err.code : 'EACCES' };
+    }
+  }
+  return { ok: true, path: candidate };
+}
+
+function resolveChromeBinary({
+  explicitBin = undefined,
+  env = process.env,
+  platform = process.platform,
+  validateBin = validateExecutableFile
+} = {}) {
+  const hasExplicitOption = explicitBin !== undefined;
+  const hasExplicitEnv = !hasExplicitOption && Boolean(env) && Object.prototype.hasOwnProperty.call(env, 'CHROME_BIN') && env.CHROME_BIN !== undefined;
+  if (hasExplicitOption || hasExplicitEnv) {
+    const candidate = hasExplicitOption ? explicitBin : env.CHROME_BIN;
+    const source = hasExplicitOption ? 'options.chromeBin' : 'CHROME_BIN';
+    const check = validateBin(candidate, platform);
+    if (!check.ok) {
+      const safePath = sanitizeDiagnosticText(String(candidate || ''), { maxChars: 240 }) || '<empty>';
+      const err = new Error(
+        `Chrome binary validation failed before spawn (phase=resolve_binary, source=${source}, reason=${check.reason}): ${safePath}`
+      );
+      err.chromeDiagnostics = {
+        kind: 'invalid_binary',
+        phase: 'resolve_binary',
+        source,
+        reason: check.reason
+      };
+      throw err;
+    }
+    return check.path || candidate;
+  }
+
+  // On local macOS outside hosted CI, never silently fall back to desktop Chrome.
+  if (platform === 'darwin' && !isHostedCiEnv(env)) {
+    const err = new Error(
+      'NOT_RUN: Refusing to auto-launch desktop Chrome on local macOS without explicit CHROME_BIN ' +
+      '(phase=resolve_binary); set CHROME_BIN to an isolated headless shell binary ' +
+      '(hosted CI with CI=true/GITHUB_ACTIONS=true keeps automatic browser discovery).'
+    );
+    err.chromeDiagnostics = {
+      kind: 'not_run_no_isolated_browser',
+      phase: 'resolve_binary',
+      source: 'auto',
+      reason: 'local_macos_requires_explicit_chrome_bin'
+    };
+    throw err;
+  }
+
+  for (const candidate of getPlatformChromeCandidates(platform)) {
+    const check = validateBin(candidate, platform);
+    if (check.ok) return check.path || candidate;
+  }
+
+  const err = new Error(
+    `Google Chrome or Chromium binary must be available for browser E2E (phase=resolve_binary, platform=${platform})`
+  );
+  err.chromeDiagnostics = {
+    kind: 'binary_not_found',
+    phase: 'resolve_binary',
+    source: 'auto',
+    reason: 'not_found'
+  };
+  throw err;
+}
+
+function findChromeBinary(env = process.env, platform = process.platform) {
+  try {
+    return resolveChromeBinary({ env, platform });
+  } catch (_) {
+    return null;
+  }
 }
 
 function sleep(ms) {
@@ -354,8 +456,12 @@ async function fetchJsonWithTimeout(url, timeoutMs, externalAbortSignal) {
 }
 
 async function launchChrome(options = {}) {
-  const chromeBin = options.chromeBin !== undefined ? options.chromeBin : findChromeBinary();
-  assert.ok(chromeBin, 'Google Chrome or Chromium binary must be available for browser E2E');
+  const platform = options.platform || process.platform;
+  const chromeBin = resolveChromeBinary({
+    explicitBin: options.chromeBin,
+    env: process.env,
+    platform
+  });
   const startupTimeoutMs = options.startupTimeoutMs !== undefined
     ? parseChromeStartupTimeoutMs(options.startupTimeoutMs)
     : parseChromeStartupTimeoutMs(process.env.TEACHINGHUB_CHROME_STARTUP_TIMEOUT_MS);
@@ -365,7 +471,6 @@ async function launchChrome(options = {}) {
   const stopGraceMs = Number.isFinite(options.stopGraceMs) && options.stopGraceMs >= 50
     ? Math.floor(options.stopGraceMs)
     : 5000;
-  const platform = options.platform || process.platform;
   const argsPrefix = Array.isArray(options.argsPrefix) ? options.argsPrefix : [];
 
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teachinghub-chrome-'));
@@ -388,7 +493,7 @@ async function launchChrome(options = {}) {
 
   let proc;
   try {
-    proc = spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+    proc = childProcess.spawn(chromeBin, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (err) {
     try {
       fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -719,7 +824,7 @@ async function launchChrome(options = {}) {
     options.onTiming({ ok: true, phase: 'ready', timings: { ...timings } });
   }
   if (process.env.TEACHINGHUB_E2E_TRACE === '1') {
-    process.stderr.write(`[chrome-launch] ok ${formatChromeTimings(timings)}\n`);
+    process.stderr.write(`[chrome-launch] ok bin=${path.basename(chromeBin)} ${formatChromeTimings(timings)}\n`);
   }
 
   let stopped = false;
@@ -763,7 +868,7 @@ async function launchChrome(options = {}) {
 
 async function startTeachingHub(args) {
   const pythonBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
-  const proc = spawn(pythonBin, ['-B', '-m', 'teachinghub', ...args], {
+  const proc = childProcess.spawn(pythonBin, ['-B', '-m', 'teachinghub', ...args], {
     env: { ...process.env, PYTHONPATH: REPO_ROOT },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -4064,6 +4169,11 @@ module.exports = {
   stopProcess,
   CDPClient,
   launchChrome,
+  findChromeBinary,
+  resolveChromeBinary,
+  validateExecutableFile,
+  isHostedCiEnv,
+  getPlatformChromeCandidates,
   buildChromeArgs,
   extractDevToolsWsUrlFromStderr,
   readDevToolsActivePort,
